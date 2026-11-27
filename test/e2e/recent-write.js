@@ -13,6 +13,7 @@ await test.pen([[180,250,.5],[430,280,.5]],3);await choices({saves:['рабоч�
 const working=await recent();assert(working.endsWith('/рабочий.svg'),'сохранение меняет последний файл');
 await choices({saves:[null]});assert(!await app.files.save(true)&&await recent()===working,'отмена сохранения не меняет выбор');
 app.settings.export.format='svg';await choices({saves:['экспорт.svg']});const exporting=app.files.export();
+document.querySelector('.export-version button[value="2.0"]').click();
 [...document.querySelector('.export-dialog').querySelectorAll('button')].find(b=>b.textContent==='Экспортировать').click();
 assert(await exporting&&await recent()===working,'экспорт копии не подменяет рабочий файл');
 // Сохранение другого, ещё безымянного рисунка не меняет уже выбранную цель Cmd+R.

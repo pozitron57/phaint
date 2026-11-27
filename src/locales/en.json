@@ -321,6 +321,7 @@
     "file.startWithABlankCanvas": "Start with a blank canvas",
     "file.svgDrawing": "SVG drawing",
     "file.svgFileName": "SVG file name",
+    "file.svgVersion": "SVG version",
     "file.textCopied": "Text copied",
     "file.textRecognition": "Text recognition",
     "file.textRecognitionCanceled": "Text recognition canceled",

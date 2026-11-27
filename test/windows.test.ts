@@ -45,12 +45,27 @@ test('язык: прежний профиль, соседнее окно и по
     const store=new WindowSettings(path);
     const first=await store.load(1),other=await store.load(2);
     assert.equal(first.language,null);
-    await store.save(1,first,'en');
+    await store.save(1,first,{language:'en'});
     other.pen.width=8;
     await store.save(2,other);
     const saved=await new WindowSettings(path).load(3);
     assert.equal(saved.language,'en');
     assert.equal(saved.pen.width,8);
     assert.deepEqual(saved.keys,{'file.save':['Cmd+KeyU']});
+  } finally { await rm(root,{recursive:true,force:true}); }
+});
+
+test('версия SVG: один выбор между окнами и перезапусками', async () => {
+  const root=await mkdtemp(join(tmpdir(),'phaint-svg-version-'));
+  try {
+    const path=join(root,'settings.json');
+    await writeFile(path,JSON.stringify({svgVersion:'3.0'}));
+    const store=new WindowSettings(path),a=await store.load(1),b=await store.load(2);
+    assert.equal(a.svgVersion,'1.1');
+    await store.save(1,a,{svgVersion:'2.0'});
+    await store.save(2,b);
+    assert.equal((await new WindowSettings(path).load(3)).svgVersion,'2.0');
+    await store.save(2,b,{svgVersion:'1.1'});
+    assert.equal((await store.load(4)).svgVersion,'1.1');
   } finally { await rm(root,{recursive:true,force:true}); }
 });

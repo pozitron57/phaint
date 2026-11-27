@@ -321,6 +321,7 @@
     "file.startWithABlankCanvas": "Начать с пустого холста",
     "file.svgDrawing": "Рисунок SVG",
     "file.svgFileName": "Название SVG-файла",
+    "file.svgVersion": "Версия SVG",
     "file.textCopied": "Текст скопирован",
     "file.textRecognition": "Распознавание текста",
     "file.textRecognitionCanceled": "Распознавание отменено",

@@ -21,10 +21,11 @@ assert(!await evaluate(second,`const {app,test}=window.__phaint;await test.pen([
 assert(await native.testFiles('read',{name:'общий.svg'})===saved,'запись первого окна сохранена точно');
 assert(await evaluate(second,'return window.__phaint.app.files.dirty;'),'неудачное сохранение не сбросило изменения');
 const errors=await native.testFiles('errors');assert(errors.length===1&&errors[0].includes('изменён другой программой'),'причина отказа показана');
-await native.testFiles('choices',{choices:{saves:['другой.svg']}});
+await native.testFiles('choices',{choices:{saves:['другой.svg'],svgVersions:['2.0']}});
 assert(await evaluate(second,'return window.__phaint.app.files.save(true);'),'Сохранить как сохраняет второй рисунок');
 assert(await native.testFiles('read',{name:'другой.svg'})!==saved,'получились разные рисунки');
 assert(await native.testWindows('close',{id:second}),'второе окно закрыто после сохранения');
+assert(app.settings.svgVersion==='2.0','выбор версии в соседнем окне применяется к первому');
 assert(app.doc.size===2&&!app.files.dirty,'первое окно продолжает работу с сохранённым рисунком');
 await test.idle();await test.shot('saved');
 return {ok:true,protected:true};

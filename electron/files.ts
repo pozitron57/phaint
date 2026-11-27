@@ -9,13 +9,14 @@ import { mkdir, rm, stat, realpath, readFile, writeFile, readdir } from 'node:fs
 import { randomUUID } from 'node:crypto';
 import type { ExportFormat, FileRef, OpenFile, RecoveryFile, UnsavedChoice } from '../src/files/api.ts';
 import { MAX_FILE_BYTES } from '../src/files/codec.ts';
+import { SVG_VERSIONS, isSvgVersion, type SvgVersion } from '../src/files/svg-version.ts';
 import { AtomicWriter, atomicWrite, readLimited, readOptional, WriteQueue } from './storage.ts';
 import { renderPdf, renderAnnotatedPdf } from './pdf.ts';
 import { imageTypes } from '../src/files/binary.ts';
 import { cancelled } from '../src/core/cancel.ts';
 
 interface Entry { path: string; stamp: string | null }
-interface TestChoices { opens?: Array<string | null>; saves?: Array<string | null>; unsaved?: UnsavedChoice[]; recovery?: boolean }
+interface TestChoices { opens?: Array<string | null>; saves?: Array<string | null>; svgVersions?: Array<SvgVersion | null>; unsaved?: UnsavedChoice[]; recovery?: boolean }
 const stamp = async (path: string): Promise<string | null> => {
   try { const s = await stat(path); return `${s.mtimeMs}:${s.size}:${s.ino}`; }
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
@@ -35,7 +36,7 @@ export function installFiles(testing: boolean, recoverForTest = false) {
   const testRoot = join(app.getPath('userData'), 'files');
   let choices: TestChoices = { recovery: recoverForTest };
   const errors: string[] = [];
-  let lastDialog:{defaultPath:string;format:string}|null=null;
+  let lastDialog:{defaultPath:string;format:string;svgVersion?:SvgVersion}|null=null;
   const writers = new Map<string, { writer: AtomicWriter; entry: Entry; initialStamp: string | null; owner: Electron.WebContents; recovery?: boolean }>();
   const allowedClose = new WeakSet<BrowserWindow>();
   const closing = new Map<BrowserWindow, { promise: Promise<boolean>; resolve: (closed: boolean) => void }>();
@@ -98,12 +99,22 @@ export function installFiles(testing: boolean, recoverForTest = false) {
     if (!path) return null;
     return openPath(path);
   });
-  ipcMain.handle('files:choose-save', async (e, current: FileRef | null, saveAs: boolean, selection=false) => {
+  ipcMain.handle('files:choose-save', async (e, current: FileRef | null, saveAs: boolean, selection=false, initialVersion?:SvgVersion) => {
     const win = windowOf(e);
     if (!saveAs && !selection && current && entries.has(current.handle) && /\.svg$/i.test(current.name)) return current;
     const previous = current ? entries.get(current.handle)?.path : undefined;
     const defaultPath=join(previous?dirname(previous):'',selection?exportName(current?.name,'svg',true):workingName(current?.name));
-    if(testing)lastDialog={defaultPath,format:'svg'};
+    if(testing)lastDialog={defaultPath,format:'svg',svgVersion:initialVersion};
+    let svgVersion:SvgVersion|undefined;
+    if (!selection && isSvgVersion(initialVersion)) {
+      if (testing) svgVersion=choices.svgVersions?.length ? choices.svgVersions.shift() ?? undefined : initialVersion;
+      else {
+        const {response}=await dialog.showMessageBox(win,{message:t('file.svgVersion'),type:'question',
+          buttons:[...SVG_VERSIONS.map(v=>'SVG '+v),t('settings.cancel')],defaultId:SVG_VERSIONS.indexOf(initialVersion),cancelId:SVG_VERSIONS.length});
+        svgVersion=SVG_VERSIONS[response];
+      }
+      if (!svgVersion) return null;
+    }
     let path: string | undefined;
     if (testing) { const name = choices.saves?.shift(); if (name) path = testPath(name); }
     else {
@@ -116,7 +127,7 @@ export function installFiles(testing: boolean, recoverForTest = false) {
       const [target,source]=await Promise.all([realpath(path).catch(()=>resolve(path!)),realpath(previous).catch(()=>resolve(previous))]);
       if(target===source)throw new Error(t('file.selectionOverwritesSource'));
     }
-    return register(path);
+    return {...await register(path),svgVersion};
   });
   ipcMain.handle('files:export-formats', async (_e, current: FileRef) => {
     const source = entries.get(current.handle)?.path;

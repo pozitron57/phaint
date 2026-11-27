@@ -1,7 +1,7 @@
 // Мост между страницей и главным процессом. Страница видит только window.phaintNative
 // (см. src/platform.ts) и не имеет доступа к Node.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { Language } from '../src/core/language.ts';
+import type { SharedSettings } from '../src/core/settings.ts';
 import type { FileApi } from '../src/files/api.ts';
 import type { ImageTextSource } from '../src/platform.ts';
 
@@ -10,7 +10,7 @@ const files: FileApi = {
   recent:()=>ipcRenderer.invoke('files:recent'),
   read:file=>ipcRenderer.invoke('files:read',file),
   remember:file=>ipcRenderer.invoke('files:remember',file),
-  chooseSave: (current, saveAs, selection) => ipcRenderer.invoke('files:choose-save', current, saveAs, selection),
+  chooseSave: (current, saveAs, selection, svgVersion) => ipcRenderer.invoke('files:choose-save', current, saveAs, selection, svgVersion),
   chooseExport: (current, format, selection, previous) => ipcRenderer.invoke('files:choose-export', current, format, selection, previous),
   exportFormats: current => ipcRenderer.invoke('files:export-formats', current),
   rememberExport: (current, selected, target) => ipcRenderer.invoke('files:remember-export', current, selected, target),
@@ -53,8 +53,8 @@ contextBridge.exposeInMainWorld('phaintNative', {
   testWindows:(action:string,data:unknown={}):Promise<unknown>=>ipcRenderer.invoke('test:windows',action,data),
   testFiles: (action: string, data: unknown = {}): Promise<unknown> => ipcRenderer.invoke('test:files', action, data),
   loadSettings: (): Promise<unknown> => ipcRenderer.invoke('settings:load'),
-  onLanguage: (cb:(value:Language)=>void) => { ipcRenderer.on('settings:language', (_event, value) => cb(value)); },
-  saveSettings: (data: unknown, language?:Language): Promise<void> => ipcRenderer.invoke('settings:save', data, language),
+  onSharedSettings: (cb:(value:SharedSettings)=>void) => { ipcRenderer.on('settings:shared', (_event, value) => cb(value)); },
+  saveSettings: (data: unknown, shared?:SharedSettings): Promise<void> => ipcRenderer.invoke('settings:save', data, shared),
   toggleFullscreen: (): Promise<void> => ipcRenderer.invoke('window:toggle-fullscreen'),
   isFullscreen: (): Promise<boolean> => ipcRenderer.invoke('window:is-fullscreen'),
   onFullscreen: (cb: (on: boolean) => void): void => {

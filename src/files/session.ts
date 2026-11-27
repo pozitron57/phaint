@@ -13,8 +13,9 @@ import { bboxUnion, bboxIntersects } from '../core/geom.ts';
 import { prepareObjects } from '../view/draw.ts';
 import { isPdfPage, usesMultiply, type Obj } from '../core/types.ts';
 import { exportSize } from './codec.ts';
-import { browserPdf, chooseExport, rasterExport } from './export.ts';
-import { VECTOR_QUALITY, vectorOptions, exportHasGrid, type ExportSettings } from './export-options.ts';
+import { browserPdf, chooseExport, rasterExport, type ExportChoice } from './export.ts';
+import { VECTOR_QUALITY, vectorOptions, exportHasGrid } from './export-options.ts';
+import type { SvgVersion } from './svg-version.ts';
 import type { FileWriteStats, LastFileWrite, SvgFileResult } from './file-stats.ts';
 import { preferredExport } from './names.ts';
 import { openImage } from './image-import.ts';
@@ -155,13 +156,19 @@ export class DocumentSession {
       return this.exportData(data,selected.length);
     });
   }
-  private rememberExport(choice:ExportSettings,svgOnly:boolean):void {
+  private async rememberSvgVersion(svgVersion:SvgVersion):Promise<void> {
+    this.app.settings.svgVersion=svgVersion;
+    try { await this.app.flushSettings({svgVersion}); }
+    catch (error) { console.error(error); }
+  }
+  private async rememberExport({svgVersion,...choice}:ExportChoice,svgOnly:boolean):Promise<void> {
     const format=svgOnly?this.app.settings.export.format:choice.format;
     this.app.settings.export={...choice,format};this.app.settingsChanged();
+    if(choice.format==='svg')await this.rememberSvgVersion(svgVersion);
   }
   private async exportData(data:DocumentData,selected:number,svgOnly=false):Promise<boolean> {
     const scope = selected ? 'selection' : 'drawing';
-    const initial={...this.app.settings.export,format:this.exportFormats[scope] ?? preferredExport(this.file?.name,this.app.settings.export.format)};
+    const initial={...this.app.settings.export,svgVersion:this.app.settings.svgVersion,format:this.exportFormats[scope] ?? preferredExport(this.file?.name,this.app.settings.export.format)};
     const pdfPages=data.pdf&&this.app.platform.files.annotatedPdf?data.objects.filter(isPdfPage).length:0;
     const withoutGrid=exportSize({...data,grid:{...data.grid,save:false}}),withGrid=exportSize({...data,grid:{...data.grid,save:true}});
     const choice=await chooseExport(withoutGrid.width,withoutGrid.height,selected,initial,svgOnly,{visible:data.grid.enabled,...withGrid},pdfPages);
@@ -169,14 +176,14 @@ export class DocumentSession {
     data={...data,grid:{...data.grid,save:exportHasGrid(choice,data.grid.enabled,pdfPages)}};
     const {width,height}=exportSize(data);
     const {format}=choice,api=this.app.platform.files;
-    if(format==='svg')data={...data,exportOptions:{...choice.svg}};
+    if(format==='svg')data={...data,svgVersion:choice.svgVersion,exportOptions:{...choice.svg}};
     if(format==='pdf')data={...data,exportOptions:{...choice.pdf,editable:false,grid:'paths',vectorMasks:true}};
     if(format==='pdf'&&!api.pdf){
       await this.process(t('file.preparingPdf'), async op => {
         const svg=await op.worker.run<string>('visual',data,op.signal);
         await browserPdf(svg,width,height,op.signal);
       });
-      this.rememberExport(choice,svgOnly);return true;
+      await this.rememberExport(choice,svgOnly);return true;
     }
     const file = svgOnly ? await api.chooseSave(this.file, true, true)
       : await api.chooseExport(this.file, format, !!selected, this.exportTargets[scope]);
@@ -208,7 +215,7 @@ export class DocumentSession {
         if (this.file) await this.persistExport(this.file, !!selected, file);
       }
       this.lastWrite={...stats,name:file.name,action:'export'};
-      this.rememberExport(choice,svgOnly);this.app.hud.toast(t('file.exported', {name:file.name}));return true;
+      await this.rememberExport(choice,svgOnly);this.app.hud.toast(t('file.exported', {name:file.name}));return true;
     });
   }
 
@@ -242,11 +249,13 @@ export class DocumentSession {
   }
   private async saveCore(saveAs: boolean): Promise<boolean> {
     this.app.input.finishCurrent();
-    const file = await this.app.platform.files.chooseSave(this.file, saveAs);
-    if (!file) return false;
+    const target = await this.app.platform.files.chooseSave(this.file, saveAs, false, this.app.settings.svgVersion);
+    if (!target) return false;
+    const {svgVersion,...file}=target;
     const state = this.app.history.state, grid = this.gridKey();
-    const data = this.snapshot();
+    const data = {...this.snapshot(),svgVersion:svgVersion ?? this.app.settings.svgVersion};
     const stats=await this.process(t('file.saving'), op=>this.write(file,data,op));
+    if(svgVersion)await this.rememberSvgVersion(svgVersion);
     this.lastWrite={...stats,name:file.name,action:'save'};
     if (!this.file) {
       for (const scope of ['drawing', 'selection'] as const) {

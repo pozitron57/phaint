@@ -1,7 +1,6 @@
 // Общие настройки на диске: окно записывает только свои изменения относительно прочитанного снимка.
 // Так закрытие старого окна не возвращает чужие цвета, толщины и назначения клавиш назад.
-import { isLanguage, type Language } from '../src/core/language.ts';
-import { mergeSettings, type Settings } from '../src/core/settings.ts';
+import { mergeSettings, type Settings, type SharedSettings } from '../src/core/settings.ts';
 import { atomicWrite, readOptional, WriteQueue } from './storage.ts';
 
 type RecordValue = Record<string, unknown>;
@@ -39,13 +38,14 @@ export class WindowSettings {
     });
   }
 
-  save(owner: number, data: unknown, language?: Language): Promise<void> {
+  save(owner: number, data: unknown, shared:SharedSettings = {}): Promise<void> {
     return this.queue.run(async () => {
       const current = await this.current, before = this.snapshots.get(owner) ?? current;
       const after = mergeSettings(data);
       const next = mergeSettings(mergeWindowSettings(current, before, after));
-      // Только явный выбор языка может изменить его для всего приложения.
-      next.language = isLanguage(language) ? language : current.language;
+      // Обычная запись настроек окна не отменяет последний выбор в другом окне.
+      next.language = shared.language ?? current.language;
+      next.svgVersion = shared.svgVersion ?? current.svgVersion;
       await atomicWrite(this.file, JSON.stringify(next, null, 2));
       this.current = Promise.resolve(next);
       this.snapshots.set(owner, after);

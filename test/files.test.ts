@@ -41,19 +41,28 @@ test('SVG: пустой рисунок и встроенный сторонни�
 });
 
 test('SVG: исходник и PNG записываются один раз; маски и масштаб переживают сохранение и восстановление', async () => {
-  const source='<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><path d="M0 0H800V600H0Z"/></svg>';
+  const source='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="600"><defs><path id="p" d="M0 0H800V600H0Z"/></defs><use xlink:href="#p"/></svg>';
   const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6foAAAAASUVORK5CYII=';
   const data: DocumentData={...fixture(),baseScale:0.4,objects:[
     {...makeSvg(1,1,-20,30,800,600,source),erasures:[[15,20,90,45,12],[100,80,100,80,6]]},
     makeImage(2,2,40,50,250,125,png),
   ]};
-  const svg=await encodeSvg(data);
-  assert.equal(svg.split(source).length,2);
-  assert.equal(svg.split(png).length,2);
-  assert.match(svg,/<mask /); assert.match(svg,/xlink:href="data:image\/png/);
-  assert.deepEqual(await nativeSvgData(svg),data);
+  for(const svgVersion of ['1.1','2.0'] as const){
+    const svg=await encodeSvg({...data,svgVersion});
+    assert.equal(svg.split(source).length,2);
+    assert.equal(svg.split(png).length,2);
+    assert.match(svg,/<mask /);
+    if(svgVersion==='1.1'){
+      assert.match(svg,/<svg\b[^>]* version="1\.1"[^>]* xmlns:xlink=/);
+      assert.match(svg,/ xlink:href="data:image\/png/);
+    }else{
+      assert.doesNotMatch(svg.match(/<svg\b[^>]*>/)![0],/ version=|xlink/);
+      assert.match(svg,/ href="data:image\/png/);
+    }
+    assert.deepEqual(await nativeSvgData(svg),data);
+    assert.equal(await nativeSvgData(svg.replace('stroke-width="24"','stroke-width="30"')),null);
+  }
   assert.deepEqual(decodeData(encodeData(data)),data);
-  assert.equal(await nativeSvgData(svg.replace('stroke-width="24"','stroke-width="30"')),null);
 });
 
 test('документ: повреждённые данные не создают частичный рисунок', () => {

@@ -1,7 +1,9 @@
 // Платформа: всё, что зависит от оболочки. В Electron функции даёт preload (window.phaintNative),
 // в обычном браузере — заменители на веб-API. Благодаря этому рендерер можно открыть и проверить
 // в любом браузере без Electron.
-import { isLanguage, type Language, t } from './core/language.ts';
+import { t } from './core/language.ts';
+import { sharedSettings, type SharedSettings } from './core/settings.ts';
+import { DEFAULT_SVG_VERSION } from './files/svg-version.ts';
 import type { FileApi } from './files/api.ts';
 import { browserFiles } from './files/browser.ts';
 import { abortable, checkCancelled } from './core/cancel.ts';
@@ -27,8 +29,8 @@ export interface Platform {
   /** true — работаем внутри Electron. */
   readonly native: boolean;
   loadSettings(): Promise<unknown>;
-  onLanguage(cb:(value:Language)=>void):void;
-  saveSettings(data: unknown, language?:Language): Promise<void>;
+  onSharedSettings(cb:(value:SharedSettings)=>void):void;
+  saveSettings(data: unknown, shared?:SharedSettings): Promise<void>;
   toggleFullscreen(): void;
   /** Подписка на вход и выход из полноэкранного режима; текущее состояние сообщается сразу. */
   onFullscreen(cb: (on: boolean) => void): void;
@@ -51,8 +53,8 @@ interface NativeApi {
   files: FileApi;
   tabletStats(): Promise<Record<string, number> | null>;
   loadSettings(): Promise<unknown>;
-  onLanguage(cb:(value:Language)=>void):void;
-  saveSettings(data: unknown, language?:Language): Promise<void>;
+  onSharedSettings(cb:(value:SharedSettings)=>void):void;
+  saveSettings(data: unknown, shared?:SharedSettings): Promise<void>;
   toggleFullscreen(): Promise<void>;
   isFullscreen(): Promise<boolean>;
   onFullscreen(cb: (on: boolean) => void): void;
@@ -61,7 +63,7 @@ interface NativeApi {
 
 const STORAGE_KEY = 'phaint.settings';
 
-function browserSettings():{language?:unknown}|null {
+function browserSettings():unknown {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'); }
   catch { return null; }
 }
@@ -89,8 +91,8 @@ export function getPlatform(): Platform {
       files: native.files,
       tabletStats: () => native.tabletStats(),
       loadSettings: () => native.loadSettings(),
-      onLanguage: cb => native.onLanguage(cb),
-      saveSettings: (data,language) => native.saveSettings(data,language),
+      onSharedSettings: cb => native.onSharedSettings(cb),
+      saveSettings: (data,shared) => native.saveSettings(data,shared),
       toggleFullscreen: () => void native.toggleFullscreen(),
       onFullscreen: (cb) => {
         native.onFullscreen(cb);
@@ -120,20 +122,13 @@ export function getPlatform(): Platform {
     files: browserFiles(),
     tabletStats: async () => null,
     loadSettings: async () => browserSettings(),
-    onLanguage: cb => window.addEventListener('storage', e => {
-      if (e.key === STORAGE_KEY && e.newValue) {
-        const value = browserSettings()?.language;
-        if (isLanguage(value)) cb(value);
-      }
+    onSharedSettings: cb => window.addEventListener('storage', e => {
+      if (e.key === STORAGE_KEY && e.newValue) cb(sharedSettings(browserSettings()));
     }),
-    saveSettings: async (data, language) => {
+    saveSettings: async (data, choice) => {
       try {
-        let selected=language;
-        if (!selected) {
-          const stored=browserSettings();
-          if(isLanguage(stored?.language))selected=stored.language;
-        }
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({...data as object, language:selected ?? null}));
+        const shared={...sharedSettings(browserSettings()),...choice};
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({...data as object, language:shared.language ?? null, svgVersion:shared.svgVersion ?? DEFAULT_SVG_VERSION}));
       } catch {
         // Хранилище недоступно — настройки просто не сохранятся.
       }

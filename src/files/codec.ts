@@ -15,12 +15,15 @@ import { gridSvg } from './grid-svg.ts';
 import { matrixScale, vectorOptions, contourDetailLoss, type SvgExportOptions } from './export-options.ts';
 import { compactContours } from './contour-export.ts';
 import type { PdfSource } from './pdf-types.ts';
+import { DEFAULT_SVG_VERSION, SVG11_VERSION, XLINK_NAMESPACE, pdfPageSvgVersion, type SvgVersion } from './svg-version.ts';
 
 export const MAX_FILE_BYTES = 256 * 1024 * 1024;
 export interface SavedView { scale: number; rotSteps: number; x: number; y: number }
 export interface DocumentData {
   objects: Obj[]; grid: GridSettings; view: SavedView; baseScale?: number; emptyBounds?:BBox;
   pdf?:PdfSource;
+  /** Версия только для текущей записи SVG, независимо от сжатия и metadata. */
+  svgVersion?:SvgVersion;
   /** Точная рамка только для прозрачного слоя пометок PDF. */
   exportBounds?:BBox;
   /** Только для записи области: в metadata остаются локальные clip каждого объекта. */
@@ -265,7 +268,10 @@ export async function svgArtwork(data:DocumentData,precision:number) {
   const area=data.exportArea;
   const exportPrecision=data.exportOptions?precision:undefined;
   const {x,y,width,height}=exportSize(data);
-  const head = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}">\n`;
+  const version = data.svgVersion ?? DEFAULT_SVG_VERSION;
+  const legacy = version === '1.1';
+  const xlink = legacy && data.objects.some(o => o.kind === 'image') ? XLINK_NAMESPACE : '';
+  const head = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg"${legacy ? SVG11_VERSION : ''}${xlink} width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}">\n`;
   const parts: string[] = [];
   const erase=data.exportOptions?.vectorMasks?vectorErasedSvg:maskedSvg;
   const areaTransform=area?` transform="${transform(area.matrix,exportPrecision)}"`:'';
@@ -299,7 +305,9 @@ export async function svgArtwork(data:DocumentData,precision:number) {
       // Самостоятельный SVG остаётся SVG: никакой растеризации при записи.
       const source=o.kind==='svg'&&data.exportOptions?.vectorMasks&&/<mask\b/.test(o.source)
         ?(await import('./svg-optimize.ts')).vectorizeEraserMasks(o.source,matrixScale(o.matrix)):o.source;
-      const content=o.kind==='svg' ? source : `<image xmlns:xlink="http://www.w3.org/1999/xlink" width="${o.width}" height="${o.height}" xlink:href="${o.source}"/>`;
+      const content=o.kind==='image'
+        ? `<image width="${o.width}" height="${o.height}" ${legacy ? 'xlink:href' : 'href'}="${o.source}"/>`
+        : isPdfPage(o) ? pdfPageSvgVersion(source,version) : source;
       const asset=`<!--phaint-asset-${o.id}-->${content}<!--phaint-end-${o.id}-->`;
       const body=o.kind==='svg' ? erase(asset,o.width,o.height,o.erasures,`${prefix}mask-${o.id}`,0,0,matrixScale(o.matrix)) : asset;
       parts.push(`<g${o.kind==='svg'&&o.multiply?multiplyStyle:''} transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);

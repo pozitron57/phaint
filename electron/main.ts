@@ -17,6 +17,7 @@ import { installFiles } from './files.ts';
 import { installClipboard, type TextRecognitionNative } from './clipboard.ts';
 import { languages, multilingual, preferredLanguage, isLanguage, currentLanguage, setLanguage, t } from '../src/core/language.ts';
 import { WindowSettings } from './settings.ts';
+import { sharedSettings } from '../src/core/settings.ts';
 import { recoverySlots } from './recovery.ts';
 import { cascadeBounds } from './window-position.ts';
 import { menuAccelerator, validCombo } from '../src/core/actions.ts';
@@ -389,13 +390,14 @@ ipcMain.handle('clipboard:image', async () => {
 });
 ipcMain.handle('settings:load', event => settings.load(event.sender.id));
 ipcMain.handle('settings:save', async (event, data: unknown, choice: unknown) => {
-  const selected = isLanguage(choice) ? choice : undefined;
+  const selected = sharedSettings(choice);
   await settings.save(event.sender.id, data, selected);
-  if (selected && selected !== currentLanguage()) {
-    setLanguage(selected);
+  if (selected.language && selected.language !== currentLanguage()) {
+    setLanguage(selected.language);
     buildMenu(menuWindow ? windowShortcuts.get(menuWindow) : undefined);
-    for (const win of documentWindows) win.webContents.send('settings:language', selected);
   }
+  if (selected.language || selected.svgVersion)
+    for (const win of documentWindows) win.webContents.send('settings:shared', selected);
 });
 ipcMain.handle('window:toggle-fullscreen', (event) => {
   const win = windowOf(event);
@@ -443,7 +445,7 @@ void app.whenReady().then(async () => {
       detail:multilingual('startup.detail','\n'), buttons:languages.map(item=>item.name),
       defaultId:languages.findIndex(item=>item.code===preferredLanguage(app.getLocale())), noLink:true,
     })].code;
-    try { await settings.save(0, profile, selected); }
+    try { await settings.save(0, profile, {language:selected}); }
     catch (error) {
       dialog.showErrorBox(multilingual('startup.saveError',' / '), String(error));
       app.quit(); return;

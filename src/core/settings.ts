@@ -5,6 +5,13 @@ import { DEFAULT_ARROW_HEAD, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA, type ArrowHead
 import { validCombo, normalizeCombo } from './actions.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
 import { defaultExportSettings, normalizeExportSettings, type ExportSettings } from '../files/export-options.ts';
+import { DEFAULT_SVG_VERSION, isSvgVersion, type SvgVersion } from '../files/svg-version.ts';
+export interface SharedSettings { language?:Language; svgVersion?:SvgVersion }
+export function sharedSettings(raw:unknown):SharedSettings {
+  const value=raw as SharedSettings|null;
+  return {...(isLanguage(value?.language)?{language:value.language}:{}),
+    ...(isSvgVersion(value?.svgVersion)?{svgVersion:value.svgVersion}:{})};
+}
 export interface GridSettings { enabled:boolean; step:number; save?:boolean }
 export interface InkStyle { color:string; dashed:boolean; dotted:boolean; dotSpacing:number; dashLength:number; dashGap:number; round:boolean }
 export interface InkSettings extends InkStyle { width:number }
@@ -12,6 +19,7 @@ export type DrawingTool = 'pen' | 'marker' | ShapeKind;
 export interface Settings {
   version:number;
   language:Language|null;
+  svgVersion:SvgVersion;
   stylePerTool:boolean;
   sharedStyle:InkStyle;
   pen:PenSettings & InkSettings;
@@ -44,7 +52,7 @@ export const DEFAULT_COLOR_CYCLE=PALETTE.slice(0,3);
 const style=():InkStyle=>({color:PALETTE[0],dashed:false,dotted:false,dotSpacing:3,dashLength:4,dashGap:3,round:true});
 const ink=():InkSettings=>({width:2.6,...style()});
 export function defaultSettings():Settings {
-  return {version:14,language:null,stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),pen:{...ink(),pressure:.5,curve:0,smoothing:.25,taper:0,speed:0},
+  return {version:14,language:null,svgVersion:DEFAULT_SVG_VERSION,stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),pen:{...ink(),pressure:.5,curve:0,smoothing:.25,taper:0,speed:0},
     line:ink(),arrow:{...ink(),...DEFAULT_ARROW_HEAD,both:false,doubleHead:{...DEFAULT_ARROW_HEAD}},ellipse:ink(),
     sine:{...ink(),amplitude:72,period:192},parabola:ink(),hyperbola:{...ink(),gamma:DEFAULT_GAMMA},marker:{...ink(),width:48,color:PALETTE[1],opacity:.5},
     eraser:{width:24,original:false},selection:{keepWidth:true},palette:[...PALETTE],colorCycle:[...DEFAULT_COLOR_CYCLE],customColor:'#ffffff',
@@ -61,6 +69,7 @@ export function mergeSettings(raw:unknown):Settings {
     ?profile.colorCycle.filter(color=>typeof color==='string'&&/^#[\da-f]{6}$/i.test(color)).map(color=>color.toLowerCase()):[];
   base.colorCycle=cycle.length?cycle:[...DEFAULT_COLOR_CYCLE];
   base.language=isLanguage(profile?.language)?profile.language:null;
+  base.svgVersion=isSvgVersion(profile?.svgVersion)?profile.svgVersion:DEFAULT_SVG_VERSION;
   // Новые исходные размеры один раз применяются и к прежнему профилю, в его клетках.
   if(!raw||typeof raw!=='object'||Number((raw as {version?:number}).version??0)<10){
     const step=base.grid.step>0?base.grid.step:DEFAULT_GRID_STEP;

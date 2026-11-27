@@ -44,6 +44,37 @@ test('SVG-сохранение обновляет старые PDF-подлож�
   assert.doesNotMatch(compact.text,/<metadata/);assert.equal((compact.text.match(/<image\b/g)||[]).length,1);
 });
 
+test('страницы PDF при смене версии SVG сохраняют ссылки на символы и встроенную картинку',async()=>{
+  const data=await fixture();
+  const modern=await serializeSvg({...data,svgVersion:'2.0'},true);
+  const restored=await nativeSvgData(modern.text);
+  assert.ok(restored);
+  for(const page of restored.objects.filter(isPdfPage)){
+    assert.equal(page.kind,'svg');
+    assert.doesNotMatch(page.source,/xlink| version="1\.1"/);
+  }
+  assert.match(modern.text,/<use\b[^>]* href="#/);
+  assert.match(modern.text,/<image\b[^>]* href="data:image/);
+  for(const svgVersion of ['1.1','2.0'] as const){
+    for(const svgo of [false,true]){
+      const out=await serializeSvg({...restored,svgVersion,exportOptions:{quality:'maximum',editable:false,svgo}},true);
+      const root=out.text.match(/<svg\b[^>]*>/)![0];
+      const refs=[...out.text.matchAll(/<use\b[^>]*? (xlink:href|href)="#([^"]+)"/g)];
+      assert.ok(refs.length);
+      assert.equal(root.includes(' version="1.1"'),svgVersion==='1.1');
+      for(const [,attr,id] of refs){
+        assert.equal(attr,svgVersion==='1.1'?'xlink:href':'href');
+        assert.ok(out.text.includes(`id="${id}"`));
+      }
+    }
+  }
+  const legacy=await nativeSvgData((await serializeSvg({...restored,svgVersion:'1.1'},true)).text);
+  assert.ok(legacy);
+  for(const page of legacy.objects.filter(isPdfPage)){
+    if(page.source.includes(' xlink:href='))assert.match(page.source,/<svg\b[^>]* xmlns:xlink="http:\/\/www\.w3\.org\/1999\/xlink"/);
+  }
+});
+
 test('малые координаты PDF не склеиваются с предыдущим числом при сжатии SVG',()=>{
   const d='M-8.15 -20.45C-8.116666 -20.550002 -8.066666 -20.65 -7.9999997 -20.75 -7.9333336 -20.85 -7.9 -20.9 -7.8999998 -20.9 -7.899999 -20.9 -7.8833324 -20.916666 -7.8499996 -20.949999';
   const svg=`<svg xmlns="http://www.w3.org/2000/svg"><path d="${d}"/></svg>`;

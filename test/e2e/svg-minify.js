@@ -26,7 +26,9 @@ let job=await begin('до-SVGO.svg'),editable=job.dialog.querySelector('[aria-la
 const before=await finish(job);assert(app.files.lastWrite.bytes===size(before)&&!app.files.lastWrite.processing,'размер обычного SVG без обработчика');
 job=await begin('после-SVGO.svg');editable=job.dialog.querySelector('[aria-label="Сохранить редактирование в Phaint"]');editable.click();
 const box=job.dialog.querySelector('[aria-label="Дополнительное сжатие SVG"]');box.click();assert(editable.disabled&&!editable.checked,'SVGO отключает полное редактирование');
-box.click();assert(!editable.disabled&&editable.checked,'отключение SVGO возвращает прежний выбор');box.click();await test.shot('settings');
+box.click();assert(!editable.disabled&&editable.checked,'отключение SVGO возвращает прежний выбор');box.click();
+const content=job.dialog.querySelector('.export-content');assert(content.scrollHeight<=content.clientHeight,'версия SVG и пояснение SVGO помещаются в обычном окне');
+await test.shot('settings');
 const after=await finish(job),stats=app.files.lastWrite;
 assert(stats.processing?.name==='SVGO'&&stats.processing.before===size(before),'размер до SVGO относится к тем же контурам без metadata');
 assert(stats.bytes===size(after)&&stats.bytes<=stats.processing.before&&stats.processing.after>=stats.bytes,'размеры совпадают с записанным файлом');

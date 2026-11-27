@@ -20,12 +20,24 @@ const transparent=canvas.toDataURL();app.platform.clipboardImage=async()=>({data
 app.platform.clipboardImage=clipboardImage;
 tool('arrow');await drag([160,380],[500,380]);const arrow=last();
 tool('pen');const points=Array.from({length:500},(_,i)=>[160+i*.7,430+25*Math.sin(i*.035),.4+.2*Math.sin(i*.017)]);await test.pen(points,0);await test.idle();const ink=last();
-await choose({saves:['рабочий.svg']});assert(await app.files.save(),'сохранён исходный рабочий SVG');
+await choose({saves:['рабочий.svg'],svgVersions:['2.0']});assert(await app.files.save(),'сохранён исходный рабочий SVG');
 const original=await read('рабочий.svg'),file=app.files.file,state=app.history.state,dirty=app.files.dirty,originalObjects=[...app.doc.values()];
-const change=(dialog,label,value)=>{if(label==='Формат'){const button=dialog.querySelector(`[data-format="${value}"]`);button.click();return button;}const input=dialog.querySelector(`[aria-label="${label}"]`);input.value=String(value);input.dispatchEvent(new Event(input.type==='range'?'input':'change'));return input;};
+assert((await native.testFiles('lastDialog')).svgVersion==='1.1'&&app.settings.svgVersion==='2.0','первое сохранение предлагает 1.1 и запоминает выбранную 2.0');
+assert(!original.includes('version="1.1"')&&original.includes(' href="data:image/png')&&!original.includes('xlink:'),'рабочий SVG 2 с картинками');
+const change=(dialog,label,value)=>{
+  const input=dialog.querySelector(`[aria-label="${label}"]`);
+  if(input.getAttribute('role')==='radiogroup'){
+    const button=input.querySelector(`button[value="${value}"]`);button.click();return button;
+  }
+  input.value=String(value);input.dispatchEvent(new Event(input.type==='range'?'input':'change'));return input;
+};
 const begin=async(format,name,save=false)=>{
   await choose({saves:[name]});const pending=save?app.files.save():app.files.export(),dialog=document.querySelector('.export-dialog');
   assert(dialog?.open,'настройки появились до выбора файла');change(dialog,'Формат',format);
+  const version=dialog.querySelector('[aria-label="Версия SVG"]');
+  assert(version.closest('.export-version').hidden===(format!=='svg'),'кнопки версии видны только для SVG');
+  assert([...version.querySelectorAll('button')].map(b=>b.textContent).join('|')==='SVG 1.1|SVG 2.0','две отдельные кнопки версий');
+  assert(version.querySelector('button[aria-checked=true]').value===app.settings.svgVersion,'нажата кнопка последней версии');
   assert(dialog.querySelector('.export-compression').hidden===(format==='png'||format==='jpg'),'настройки качества зависят от формата');
   assert(dialog.querySelector('[aria-label="Качество JPG"]').closest('label').hidden===(format!=='jpg'),'ползунок только у JPG');
   return {pending,dialog};
@@ -91,6 +103,28 @@ assert(app.settings.export.format==='png'&&!((await read('стрелка.svg')).
 // Обычное сохранение всегда содержит полный исходник, независимо от качества экспорта.
 tool('pen');assert(await app.files.save(),'обычное сохранение без окна экспорта');assert(await read('рабочий.svg')===original,'полное сохранение сохраняет максимальную точность и картинки');
 assert((await native.testFiles('errors')).length===0,'ошибок экспорта нет');
-job=await begin('svg','рабочий.svg');await finish(job,false);const errors=await native.testFiles('errors');
+job=await begin('svg','рабочий.svg');change(job.dialog,'Версия SVG','1.1');await finish(job,false);const errors=await native.testFiles('errors');
 assert(errors.length===1&&errors[0].includes('другое имя')&&await read('рабочий.svg')===original,'экспорт защищает рабочий исходник');
+assert(app.settings.svgVersion==='2.0','ошибка экспорта сохраняет прежнюю версию');
+job=await begin('svg','отмена-версии.svg');
+const buttons=job.dialog.querySelectorAll('.export-version button');
+buttons[1].focus();buttons[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
+assert(document.activeElement===buttons[0]&&buttons[0].tabIndex===0&&buttons[0].getAttribute('aria-checked')==='true'&&buttons[1].tabIndex===-1,'стрелка переносит фокус и выбирает SVG 1.1');
+job.dialog.querySelector('.export-cancel').click();assert(!await job.pending&&app.settings.svgVersion==='2.0','отмена диалога сохраняет прежнюю версию');
+await choose({svgVersions:[null]});assert(!await app.files.save(true),'отмена выбора версии');
+await choose({svgVersions:['1.1'],saves:[null]});assert(!await app.files.save(true)&&app.settings.svgVersion==='2.0','отмена имени файла сохраняет прежнюю версию');
+tool('select');app.selection.show(originalAlpha);job=await begin('svg','картинка.svg',true);
+change(job.dialog,'Версия SVG','1.1');await finish(job);
+assert((await read('картинка.svg')).includes(' xlink:href="data:image/png')&&app.settings.svgVersion==='1.1','выделение записано в SVG 1.1');
+tool('pen');await choose({svgVersions:[null]});assert(await app.files.save(),'повторный Cmd+S пропускает выбор версии');
+const legacy=await read('рабочий.svg');
+assert(legacy.includes('version="1.1"')&&legacy.includes(' xlink:href="data:image/png'),'обычный Cmd+S следует выбору при экспорте выделения');
+const rendered=async svg=>{
+  const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+  try{
+    const image=await decodeImage(url);canvas.width=image.width;canvas.height=image.height;
+    ctx.drawImage(image,0,0);return canvas.toDataURL();
+  }finally{URL.revokeObjectURL(url);}
+};
+assert(await rendered(legacy)===await rendered(original),'оба рабочих SVG дают одинаковые пиксели');
 return {ok:true,sizes,paths};

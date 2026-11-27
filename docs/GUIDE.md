@@ -39,6 +39,7 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 
 - **⌘O** opens an SVG, image or PDF. External SVG paths can be edited separately. Some elements, including filter effects and complex groups, stay together as vector artwork. Embed external images in the SVG before opening it.
 - **⌘S** saves the board as an editable SVG with pen pressure and shape parameters. With an active selection it saves those objects to a separate SVG. Press **Esc** first to save the whole board.
+- Click **SVG 1.1** or **SVG 2.0** on the first save, with **⌘⇧S**, or when exporting SVG. All windows remember the version used for the last successful SVG save or export. **⌘S** uses that version automatically.
 - **⌘E** exports the selection or the whole board as SVG, PDF, PNG or JPG. The dialog includes grid and compression options. When you reopen a compressed SVG from Phaint, **X** selects individual paths and **G** toggles the grid at its original spacing. For an annotated PDF, choose the original page layout to keep the pages and their vector content.
 - **⌘T** opens a separate canvas. Each window keeps its own undo history and crash recovery. After an interruption, reopen Phaint and accept the recovery prompt.
 

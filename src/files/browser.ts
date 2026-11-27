@@ -3,6 +3,7 @@ import { languages, multilingual, type Language, t } from '../core/language.ts';
 import type { FileApi, RecoveryFile, UnsavedChoice } from './api.ts';
 import { imageTypes } from './binary.ts';
 import { exportName, repeatExportName, workingName } from './names.ts';
+import { SVG_VERSIONS } from './svg-version.ts';
 
 async function recovery(write: boolean, value?: RecoveryFile | null): Promise<RecoveryFile | null> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -22,7 +23,7 @@ async function recovery(write: boolean, value?: RecoveryFile | null): Promise<Re
   } finally { db.close(); }
 }
 
-function choose(message: string, labels: string[], cancellable=true): Promise<number> {
+function choose(message: string, labels: string[], cancellable=true, defaultIndex=0): Promise<number> {
   return new Promise(resolve => {
     const dialog = document.createElement('dialog');
     dialog.className = 'file-dialog';
@@ -30,6 +31,7 @@ function choose(message: string, labels: string[], cancellable=true): Promise<nu
     const finish = (i: number): void => { dialog.close(); dialog.remove(); resolve(i); };
     labels.forEach((label, i) => {
       const button = document.createElement('button'); button.className = 'btn'; button.textContent = label;
+      button.autofocus = i === defaultIndex;
       button.onclick = () => finish(i); dialog.append(button);
     });
     dialog.oncancel = event => { event.preventDefault(); if(cancellable)finish(labels.length - 1); };
@@ -58,12 +60,18 @@ export function browserFiles(): FileApi {
       input.oncancel = () => resolve(null);
       input.click();
     }),
-    chooseSave: async (current, saveAs, selection) => {
+    chooseSave: async (current, saveAs, selection, initialVersion) => {
       if (current && !saveAs&&!selection&&/\.svg$/i.test(current.name)) return current;
+      let svgVersion=initialVersion;
+      if (!selection && initialVersion) {
+        const index=await choose(t('file.svgVersion'),[...SVG_VERSIONS.map(v=>'SVG '+v),t('settings.cancel')],true,SVG_VERSIONS.indexOf(initialVersion));
+        svgVersion=SVG_VERSIONS[index];
+        if (!svgVersion) return null;
+      }
       let name = window.prompt(selection?t('file.saveSelectionAs'):t('file.svgFileName'), selection?exportName(current?.name,'svg',true):workingName(current?.name));
       if (!name?.trim()) return null;
       name = name.trim(); if (!/\.svg$/i.test(name)) name += '.svg';
-      return { handle: crypto.randomUUID(), name };
+      return { handle: crypto.randomUUID(), name, svgVersion };
     },
     write: async (file, text) => {
       const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));

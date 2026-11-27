@@ -6,7 +6,7 @@ import { stepWidth } from './core/brush.ts';
 import { ImageSnap } from './core/image-snap.ts';
 import { Doc } from './core/doc.ts';
 import { History } from './core/history.ts';
-import type { Settings, DrawingTool, InkSettings, InkStyle } from './core/settings.ts';
+import type { Settings, SharedSettings, DrawingTool, InkSettings, InkStyle } from './core/settings.ts';
 import { PointerInput } from './input/pointer.ts';
 import type { Platform } from './platform.ts';
 import { PenTool } from './tools/pen.ts';
@@ -156,10 +156,10 @@ export class App {
     this.hud.refreshInk();
   }
 
-  async flushSettings(): Promise<void> {
+  async flushSettings(shared?:SharedSettings): Promise<void> {
     window.clearTimeout(this.saveTimer);
     this.saveTimer = 0;
-    await this.platform.saveSettings(this.settings);
+    await this.platform.saveSettings(this.settings,shared);
   }
 
   changeLanguage(value:Language):void {
@@ -178,7 +178,7 @@ export class App {
   async applyShortcuts(keys:Record<string,string[]>, choice?:Language, colors=this.settings.colorCycle):Promise<void> {
     const copy=this.actions.preserveCustomBindings(keys);window.clearTimeout(this.saveTimer);this.saveTimer=0;
     const colorCycle=[...colors];
-    await this.platform.saveSettings({...this.settings,keys:copy,colorCycle},choice);
+    await this.platform.saveSettings({...this.settings,keys:copy,colorCycle},choice ? {language:choice} : undefined);
     this.settings.colorCycle=colorCycle;
     if(choice)this.changeLanguage(choice);
     this.settings.keys=copy;this.actions.setOverrides(copy);this.input.clearModifiers();

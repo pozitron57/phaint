@@ -277,7 +277,7 @@ input[type='range'] {
 .file-dialog::backdrop { background: rgba(0,0,0,0.2); }
 .file-dialog .btn { margin: 8px 8px 0 0; }
 /* Высота самого полного SVG-варианта; на маленьком экране прокручивается содержимое. */
-.export-dialog { width:430px; max-width:calc(100vw - 32px); height:540px; max-height:calc(100vh - 32px); overflow:hidden; }
+.export-dialog { width:430px; max-width:calc(100vw - 32px); height:588px; max-height:calc(100vh - 32px); overflow:hidden; }
 .export-dialog[open] { display:flex; flex-direction:column; }
 .export-content { flex:1; min-height:0; overflow:auto; }
 .export-actions { display:flex; flex:none; gap:8px; padding-top:8px; }
@@ -422,12 +422,16 @@ input[type='range'] {
 .toast-color { flex:none; width:36px; height:36px; border:2px solid rgba(255,255,255,.65); border-radius:50%; }
 .toast-tool-detail { display:flex; flex-direction:column; min-width:0; }
 
-/* Формат экспорта выбирается одним нажатием; стрелки клавиатуры меняют активную кнопку. */
-.export-formats { display:flex; gap:6px; margin:16px 0; }
-.export-formats button { flex:1; min-width:0; padding:9px 12px; border:1px solid var(--ui-border); border-radius:7px; background:var(--ui-bg); color:var(--ui-text); font:inherit; cursor:pointer; }
-.export-formats button[aria-checked=true] { background:#3266ad; border-color:#3266ad; color:white; }
-.export-formats button:disabled { opacity:.35; cursor:default; }
-.export-formats button:focus-visible { outline:2px solid #3266ad; outline-offset:2px; }
+/* Формат и версия SVG выбираются кнопками, включая переключение с клавиатуры. */
+.export-formats { margin:16px 0; }
+.export-option-buttons { display:flex; gap:6px; }
+.export-option-buttons button { flex:1; min-width:0; padding:9px 12px; border:1px solid var(--ui-border); border-radius:7px; background:var(--ui-bg); color:var(--ui-text); font:inherit; cursor:pointer; }
+.export-option-buttons button[aria-checked=true] { background:#3266ad; border-color:#3266ad; color:white; }
+.export-option-buttons button:disabled { opacity:.35; cursor:default; }
+.export-option-buttons button:focus-visible { outline:2px solid #3266ad; outline-offset:2px; }
+.export-version { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:12px 0; }
+.export-version .export-option-buttons { min-width:160px; }
+.export-version button { padding:5px 10px; }
 .file-progress {
   position: fixed; right: 20px; bottom: 20px; z-index: 1000;
   display: flex; align-items: center; gap: 16px;

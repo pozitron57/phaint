@@ -3,6 +3,7 @@
 import { t } from '../core/language.ts';
 import { abortable, cancellationPoint, checkCancelled } from '../core/cancel.ts';
 import { vectorOptions, vectorCompression, compressionLevel, MAX_VECTOR_COMPRESSION, rasterSize, rasterWidthLimit, exportHasGrid, DETAIL_LOSS_TOLERANCE, type ExportSettings } from './export-options.ts';
+import { SVG_VERSIONS, type SvgVersion } from './svg-version.ts';
 export {rasterSize} from './export-options.ts';
 
 /** Курсор может уйти выше/ниже полосы: значение следует только горизонтальному движению. */
@@ -19,7 +20,42 @@ function captureSlider(input:HTMLInputElement,signal:AbortSignal):void {
   window.addEventListener('blur',stop,{signal});signal.addEventListener('abort',stop,{once:true});
 }
 
-export function chooseExport(width:number,height:number,selected:number,settings:ExportSettings,svgOnly=false,grid?:{visible:boolean;width:number;height:number},pdfPages=0):Promise<ExportSettings|null> {
+/** У каждой группы одна остановка Tab. Стрелки перебирают доступные варианты. */
+function optionButtons<T extends string>(label:string,values:readonly T[],title:(value:T)=>string,choose:(value:T)=>void) {
+  const group=document.createElement('div');
+  group.className='export-option-buttons';
+  group.setAttribute('role','radiogroup');
+  group.setAttribute('aria-label',label);
+  const buttons=values.map(value=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.value=value;
+    button.textContent=title(value);
+    button.setAttribute('role','radio');
+    button.onclick=()=>choose(value);
+    group.append(button);
+    return button;
+  });
+  group.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    e.preventDefault();e.stopPropagation();
+    const available=buttons.filter(button=>!button.disabled);
+    const index=available.indexOf(document.activeElement as HTMLButtonElement);
+    const next=e.key==='Home'?0:e.key==='End'?available.length-1:(index+(e.key==='ArrowRight'?1:-1)+available.length)%available.length;
+    available[next].click();available[next].focus();
+  };
+  const select=(value:T)=>{
+    for(const button of buttons){
+      const active=button.value===value;
+      button.setAttribute('aria-checked',String(active));
+      button.tabIndex=active?0:-1;
+    }
+  };
+  return {group,buttons,select};
+}
+
+export type ExportChoice = ExportSettings & {svgVersion:SvgVersion};
+export function chooseExport(width:number,height:number,selected:number,settings:ExportChoice,svgOnly=false,grid?:{visible:boolean;width:number;height:number},pdfPages=0):Promise<ExportChoice|null> {
   return new Promise(resolve=>{
     const withoutGrid={width,height};
     const draft=structuredClone(settings);if(svgOnly)draft.format='svg';
@@ -36,19 +72,14 @@ export function chooseExport(width:number,height:number,selected:number,settings
       for(const [value,text] of options){const option=document.createElement('option');option.value=value;option.textContent=text;input.append(option);}
       label.append(input);dialog.append(label);return {label,input};
     };
-    const formats=document.createElement('div');formats.className='export-formats';formats.setAttribute('role','radiogroup');formats.setAttribute('aria-label',t('export.format'));
-    const formatButtons=(['svg','pdf','png','jpg'] as const).map(f=>{
-      const button=document.createElement('button');button.type='button';button.textContent=f.toUpperCase();button.dataset.format=f;
-      button.setAttribute('role','radio');button.disabled=svgOnly&&f!=='svg';
-      button.onclick=()=>{draft.format=f;sync();};formats.append(button);return button;
-    });
-    formats.onkeydown=e=>{
-      if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
-      e.preventDefault();e.stopPropagation();const available=formatButtons.filter(b=>!b.disabled),at=available.indexOf(document.activeElement as HTMLButtonElement);
-      const next=e.key==='Home'?0:e.key==='End'?available.length-1:(at+(e.key==='ArrowRight'?1:-1)+available.length)%available.length;
-      available[next].click();available[next].focus();
-    };
-    dialog.append(formats);
+    const formats=optionButtons(t('export.format'),['svg','pdf','png','jpg'] as const,f=>f.toUpperCase(),f=>{draft.format=f;sync();});
+    formats.group.classList.add('export-formats');
+    for(const button of formats.buttons){button.dataset.format=button.value;button.disabled=svgOnly&&button.value!=='svg';}
+    dialog.append(formats.group);
+    const versionRow=document.createElement('div');versionRow.className='export-version';
+    const versionLabel=document.createElement('span');versionLabel.textContent=t('file.svgVersion');
+    const versions=optionButtons(versionLabel.textContent,SVG_VERSIONS,v=>'SVG '+v,v=>{draft.svgVersion=v;sync();});
+    versionRow.append(versionLabel,versions.group);dialog.append(versionRow);
     const pdfLayout=select(t('export.pdfPages'),[['pages',t('export.originalPages', {count:pdfPages})],['sheet',t('export.oneLongPage')]]);
     pdfLayout.input.value=draft.pdf.layout;pdfLayout.input.addEventListener('change',()=>{draft.pdf.layout=pdfLayout.input.value as 'pages'|'sheet';sync();});
     const gridLabel=document.createElement('label');gridLabel.className='export-editable';
@@ -82,13 +113,13 @@ export function chooseExport(width:number,height:number,selected:number,settings
     content.append(...dialog.childNodes);dialog.append(content);
     const sync=()=>{
       const f=draft.format,vector=f==='svg'||f==='pdf';
-      for(const button of formatButtons){const active=button.dataset.format===f;button.setAttribute('aria-checked',String(active));button.tabIndex=active?0:-1;}
+      formats.select(f);versions.select(draft.svgVersion);
       const originalPages=f==='pdf'&&pdfPages>0&&draft.pdf.layout==='pages',gridIncluded=exportHasGrid(draft,grid?.visible??false,pdfPages);
       ({width,height}=gridIncluded&&grid?grid:withoutGrid);
       includeGrid.disabled=!grid?.visible||originalPages;includeGrid.checked=gridIncluded;gridLabel.style.opacity=includeGrid.disabled?'.5':'';
       includeGrid.title=originalPages?t('export.gridUnavailableForPages'):!grid?.visible?t('export.theGridIsHiddenPressGOnThe'):'';
       widthSlider.max=widthNumber.max=String(rasterWidthLimit(width,height));
-      pdfLayout.label.hidden=f!=='pdf'||!pdfPages;
+      versionRow.hidden=f!=='svg';pdfLayout.label.hidden=f!=='pdf'||!pdfPages;
       compressionGroup.hidden=geometryNote.hidden=!vector;widthLabel.hidden=vector;jpegLabel.hidden=f!=='jpg';pngLabel.hidden=f!=='png';editLabel.hidden=svgoLabel.hidden=editingNote.hidden=f!=='svg';
       if(vector){
         const options=draft[f],level=vectorCompression(options),values=vectorOptions(options);
@@ -119,7 +150,7 @@ export function chooseExport(width:number,height:number,selected:number,settings
     png.oninput=()=>{draft.png.compression=Number(png.value);sync();};
     for(const input of [widthSlider,jpeg,png,compression])captureSlider(input,events.signal);
     editable.onchange=()=>{draft.svg.editable=editable.checked;sync();};svgo.onchange=()=>{draft.svg.svgo=svgo.checked;sync();};sync();
-    const finish=(value:ExportSettings|null)=>{events.abort();dialog.close();dialog.remove();resolve(value);};
+    const finish=(value:ExportChoice|null)=>{events.abort();dialog.close();dialog.remove();resolve(value);};
     const cancel=document.createElement('button');cancel.className='btn export-cancel';cancel.textContent=t('settings.cancel');cancel.onclick=()=>finish(null);
     const save=document.createElement('button');save.className='btn';save.textContent=svgOnly?t('settings.save'):t('file.export');save.onclick=()=>finish(draft);
     const actions=document.createElement('div');actions.className='export-actions';actions.append(cancel,save);dialog.append(actions);
