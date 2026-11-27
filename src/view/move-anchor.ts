@@ -1,4 +1,4 @@
-// Опорная точка для переноса в M. Выбирается по первому касанию и сохраняется на весь жест.
+// Опора для переноса в X выбирается по первому касанию. Рукописные штрихи движутся свободно.
 import { boxPolygon, insideClip } from '../core/clip.ts';
 import { matApply, matInvert, matMul, type Mat, type Pt } from '../core/geom.ts';
 import { objectMatrix } from '../core/transform.ts';
@@ -47,9 +47,10 @@ function anchors(o: Obj): Pt[] {
   return points.length ? points : boxPolygon(o.bbox);
 }
 
-export function selectionMoveAnchor(objects: readonly Obj[], grab: Pt): Pt {
-  let best = grab, distance = Infinity;
+export function selectionMoveAnchor(objects: readonly Obj[], grab: Pt): Pt | null {
+  let best: Pt | null = null, distance = Infinity;
   for (const o of objects) {
+    if (o.kind === 'stroke' && !o.shape) continue;
     const b = o.bbox;
     const dx = Math.max(0,b.minX-grab.x,grab.x-b.maxX), dy = Math.max(0,b.minY-grab.y,grab.y-b.maxY);
     if (dx*dx + dy*dy >= distance) continue;

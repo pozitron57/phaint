@@ -107,6 +107,29 @@ app.doc.replace([path]);app.selection.show(path);
 down(225,247);move(246,263);const moved=app.doc.get(path.id);
 check([moved.ox+13,moved.oy+61],[240,288],'узел под настоящим концом внешнего контура');
 lift(246,263);
+
+// Каждый отсчёт внутри одной клетки двигает рукопись, в том числе выделенную целиком.
+app.doc.replace([arrow]);app.settings.grid.enabled=true;
+app.selectTool('pen',false);down(383,390);move(405,418);move(429,375);lift(429,375);
+const pen=[...app.doc.values()].at(-1);
+app.selectTool('marker',false);down(378,431);move(443,433);lift(443,433);
+const marker=[...app.doc.values()].at(-1);
+app.selectTool('select',false);
+for(const objects of [[pen],[pen,marker]]){
+  app.selection.showObjects(objects);
+  down(392,399);
+  for(const dx of [8,9,10]){
+    move(392+dx,406);
+    for(const o of objects){
+      const current=app.doc.get(o.id);
+      check([current.ox-o.ox,current.oy-o.oy],[dx,7],'штрих следует за каждым движением пера');
+    }
+  }
+  lift(402,406);
+  if(objects.length===2){await test.idle();await test.shot('freehand',{x:335,y:260,width:270,height:220});}
+  app.undo();assert(objects.every(o=>app.doc.get(o.id)===o),'одна отмена переноса рукописи');
+}
+
 // Сетка остаётся в координатах холста после поворота вида, в том числе у группы и при отражении.
 app.settings.snapToImages=false;
 const onGrid=v=>near(v/24,Math.round(v/24));

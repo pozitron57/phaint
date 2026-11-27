@@ -27,7 +27,7 @@ export class SelectTool implements Tool {
   objects:Obj[]=[];
   private moveStarted=false;
   private imageSnap:ImageSnap|null=null;
-  private moveAnchor:Pt|null=null;
+  private moveAnchor?:Pt|null; // undefined до первого поиска, null у рукописного выделения.
   private lastResize:Mat|null=null;
   get selected():Obj|null{return this.objects[0]??null;}
   private app:App;
@@ -139,7 +139,7 @@ export class SelectTool implements Tool {
   begin(s:PenSample,additiveOverride?:boolean):void {
     this.finishNudge();
     const additive=additiveOverride??this.app.input.held('gesture.addSelection',s);
-    this.moveStarted=false;this.imageSnap=null;this.moveAnchor=null;this.lastResize=null;
+    this.moveStarted=false;this.imageSnap=null;this.moveAnchor=undefined;this.lastResize=null;
     this.initialManualPivot=this.pivot!==null;
     this.start=this.last={x:s.x,y:s.y};this.group={};this.add=additive;this.originals=[...this.objects];this.box=this.screenBox();this.initialPivot=this.objects.length?this.center():null;
     const distance=(p:Pt)=>Math.hypot(p.x-s.x,p.y-s.y);
@@ -218,9 +218,12 @@ export class SelectTool implements Tool {
         m.e=offset.x;m.f=offset.y;
         this.app.renderer.invalidateLive();
       }else if(gridStep){
-        const anchor=this.moveAnchor??=selectionMoveAnchor(this.originals,a);
-        const point=snapPoint({x:anchor.x+m.e,y:anchor.y+m.f},gridStep);
-        m.e=point.x-anchor.x;m.f=point.y-anchor.y;
+        if(this.moveAnchor===undefined)this.moveAnchor=selectionMoveAnchor(this.originals,a);
+        const anchor=this.moveAnchor;
+        if(anchor){
+          const point=snapPoint({x:anchor.x+m.e,y:anchor.y+m.f},gridStep);
+          m.e=point.x-anchor.x;m.f=point.y-anchor.y;
+        }
       }
       unchanged ||= m.e===0&&m.f===0;
       // Много отсчётов пера могут указывать на один узел. Геометрия уже на месте.
