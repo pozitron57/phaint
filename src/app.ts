@@ -175,12 +175,12 @@ export class App {
   private syncShortcuts():void {
     this.platform.updateShortcuts(Object.fromEntries(this.actions.list().filter(d=>!d.kind||d.kind==='action').map(d=>[d.id,this.actions.keysOf(d.id)])));
   }
-  async applyShortcuts(keys:Record<string,string[]>, choice?:Language, colors=this.settings.colorCycle):Promise<void> {
+  async applyShortcuts(keys:Record<string,string[]>, choices:SharedSettings={}, colors=this.settings.colorCycle):Promise<void> {
     const copy=this.actions.preserveCustomBindings(keys);window.clearTimeout(this.saveTimer);this.saveTimer=0;
     const colorCycle=[...colors];
-    await this.platform.saveSettings({...this.settings,keys:copy,colorCycle},choice ? {language:choice} : undefined);
+    await this.platform.saveSettings({...this.settings,keys:copy,colorCycle},choices);
     this.settings.colorCycle=colorCycle;
-    if(choice)this.changeLanguage(choice);
+    if(choices.language)this.changeLanguage(choices.language);
     this.settings.keys=copy;this.actions.setOverrides(copy);this.input.clearModifiers();
     this.toolbar.update();this.syncShortcuts();this.palette.sync();
   }

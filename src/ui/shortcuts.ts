@@ -1,4 +1,5 @@
 // Настройки клавиш: черновик до сохранения, запись нажатием, явное разрешение конфликтов.
+import type { SharedSettings } from '../core/settings.ts';
 import { languages, currentLanguage, t, type Language } from '../core/language.ts';
 import type { App } from '../app.ts';
 import { comboLabel, comboOf, modifierCombo, modifierName, normalizeCombo, shortcutSearchBindings, validCombo, type ActionDef } from '../core/actions.ts';
@@ -22,7 +23,11 @@ export class ShortcutSettings {
   private search!:HTMLInputElement;
   private save!:HTMLButtonElement;
   private busy=false;
-  private languageChoice?:Language;
+  private choices:SharedSettings={};
+  private startFullscreen?:HTMLInputElement;
+  syncStartFullscreen():void {
+    if(this.startFullscreen)this.startFullscreen.checked=this.choices.startFullscreen??this.app.settings.startFullscreen;
+  }
   private recording:{def:ActionDef;index:number;combo:string}|null=null;
   constructor(app:App){this.app=app;}
   get open():boolean {return !!this.dialog?.open;}
@@ -31,7 +36,7 @@ export class ShortcutSettings {
     this.app.input.finishCurrent();this.app.closePanels();this.app.input.clearModifiers();
     this.draft=structuredClone(this.app.settings.keys);this.group='all';this.filter='';this.changedOnly=false;
     this.colors=[...this.app.settings.colorCycle];this.section='keys';
-    this.languageChoice=undefined;
+    this.choices={};
     this.buildDialog();
   }
   /** Из соседнего окна может прийти новый язык, пока пользователь правит черновик. */
@@ -50,11 +55,17 @@ export class ShortcutSettings {
     const dialog=h('dialog',{class:'shortcut-dialog','aria-label':t('panel.settings')});this.dialog=dialog;
     const title=h('h2',{},t('panel.settings'));
     const close=h('button',{class:'shortcut-close',title:t('settings.closeWithoutSaving'),'aria-label':t('settings.closeWithoutSaving'),onclick:()=>this.close()},icon('close'));
-    const select=h('select',{onchange:()=>{this.languageChoice=select.value as Language;}},
+    const select=h('select',{onchange:()=>{this.choices.language=select.value as Language;}},
       ...languages.map(({code,name})=>h('option',{value:code,lang:code},name)));
-    select.value=this.languageChoice??currentLanguage();
+    select.value=this.choices.language??currentLanguage();
     const languageLabel=h('label',{class:'settings-language'},t('settings.language'),select);
     dialog.append(h('header',{class:'shortcut-header'},title,languageLabel,close));
+    if(this.app.platform.native){
+      const checkbox=h('input',{type:'checkbox',name:'startFullscreen',onchange:()=>{this.choices.startFullscreen=checkbox.checked;}});
+      this.startFullscreen=checkbox;
+      this.syncStartFullscreen();
+      dialog.append(h('label',{class:'settings-startup'},checkbox,t('settings.startFullscreen')));
+    }
     this.search=h('input',{type:'search',value:this.filter,placeholder:t('settings.findAnActionOrShortcut'),'aria-label':t('settings.searchShortcuts'),oninput:()=>{this.filter=this.search.value;this.rows.scrollTop=0;this.renderRows();}});
     const changed=h('input',{type:'checkbox',checked:this.changedOnly,onchange:()=>{this.changedOnly=changed.checked;this.rows.scrollTop=0;this.renderRows();}});
     const filters=h('div',{class:'shortcut-filters'},this.search,h('label',{},changed,t('settings.modifiedOnly')));
@@ -174,11 +185,11 @@ export class ShortcutSettings {
   }
   private async commit():Promise<void> {
     if(this.recording||this.busy)return;this.busy=true;this.save.disabled=true;
-    try{await this.app.applyShortcuts(this.draft,this.languageChoice,this.colors);this.busy=false;this.close();this.app.hud.toast(t('settings.settingsSaved'));}
+    try{await this.app.applyShortcuts(this.draft,this.choices,this.colors);this.busy=false;this.close();this.app.hud.toast(t('settings.settingsSaved'));}
     catch(error){this.status.hidden=false;this.status.textContent=t('settings.saveError', {error:String(error)});this.busy=false;this.save.disabled=false;}
   }
   private close():void {
     if(this.busy)return;this.recording=null;window.removeEventListener('keydown',this.capture,true);
-    this.dialog?.close();this.dialog?.remove();this.dialog=null;this.app.input.clearModifiers();
+    this.dialog?.close();this.dialog?.remove();this.dialog=null;this.startFullscreen=undefined;this.app.input.clearModifiers();
   }
 }

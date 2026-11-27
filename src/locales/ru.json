@@ -560,6 +560,7 @@
     "settings.invalidShortcut": "Это сочетание недоступно. Нажмите другую клавишу.",
     "settings.keyboardShortcuts": "Клавиши и сочетания",
     "settings.keysTaken": "Эти клавиши сейчас заняты: {actions}.",
+    "settings.startFullscreen": "Переходить в полноэкранный режим при старте",
     "settings.language": "Язык",
     "settings.modified": "Изменено",
     "settings.modifiedCount": "Изменено действий: {count}",

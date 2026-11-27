@@ -12,7 +12,7 @@ const penKeys=app.actions.keysOf('tool.pen').length;
 row('tool.pen').querySelector('.shortcut-add').click();test.key('KeyU');editor.querySelector('.primary').click();
 assert(row('tool.pen').querySelectorAll('.shortcut-key').length===penKeys+1,'можно добавить ещё одно сочетание');
 row('tool.pen').querySelector('.shortcut-key-remove').click();assert(row('tool.pen').querySelectorAll('.shortcut-key').length===penKeys,'удаляется только одно сочетание');
-const changed=dialog.querySelector('input[type=checkbox]');changed.click();assert(dialog.querySelectorAll('.shortcut-row').length===1,'фильтр изменённых назначений');
+const changed=dialog.querySelector('.shortcut-filters input[type=checkbox]');changed.click();assert(dialog.querySelectorAll('.shortcut-row').length===1,'фильтр изменённых назначений');
 row('tool.pen').querySelector('.shortcut-default').click();assert(dialog.querySelectorAll('.shortcut-row').length===0,'сброс одного действия возвращает все стандартные сочетания');changed.click();
 row('tool.pen').querySelector('.shortcut-key').click();test.key('KeyL');await test.frames(2);
 assert(inside(editor)&&editor.scrollWidth<=editor.clientWidth,'окно конфликта помещается по ширине');await test.shot('compact-conflict');

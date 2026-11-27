@@ -46,6 +46,7 @@ export class WindowSettings {
       // Обычная запись настроек окна не отменяет последний выбор в другом окне.
       next.language = shared.language ?? current.language;
       next.svgVersion = shared.svgVersion ?? current.svgVersion;
+      next.startFullscreen = shared.startFullscreen ?? current.startFullscreen;
       await atomicWrite(this.file, JSON.stringify(next, null, 2));
       this.current = Promise.resolve(next);
       this.snapshots.set(owner, after);

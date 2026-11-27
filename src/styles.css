@@ -443,6 +443,7 @@ input[type='range'] {
 .file-progress span { overflow-wrap: anywhere; }
 .file-progress button { flex-shrink: 0; }
 
+.settings-startup { display:flex; align-items:center; gap:8px; margin:12px 24px 4px; cursor:pointer; }
 .settings-language { margin-left:auto; margin-right:16px; display:flex; align-items:center; gap:8px; }
 .settings-language select { font:inherit; color:inherit; background:#fff; border:1px solid var(--ui-border); border-radius:6px; padding:5px 8px; }
 

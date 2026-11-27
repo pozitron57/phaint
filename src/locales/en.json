@@ -560,6 +560,7 @@
     "settings.invalidShortcut": "This shortcut is unavailable. Press a different key.",
     "settings.keyboardShortcuts": "Keyboard shortcuts",
     "settings.keysTaken": "These keys are assigned to {actions}.",
+    "settings.startFullscreen": "Enter full screen on startup",
     "settings.language": "Language",
     "settings.modified": "Modified",
     "settings.modifiedCount": "Modified actions: {count}",

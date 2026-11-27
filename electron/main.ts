@@ -245,7 +245,7 @@ function syncFullscreen(win: BrowserWindow): void {
   win.webContents.send('window:fullscreen', on);
 }
 
-function createWindow(recoverySlot?: string): BrowserWindow {
+function createWindow(recoverySlot?: string, startFullscreen = false): BrowserWindow {
   const offscreen = testing && !visible;
   const previous=menuWindow??[...documentWindows].at(-1);
   const bounds=previous?.getNormalBounds();
@@ -295,6 +295,7 @@ function createWindow(recoverySlot?: string): BrowserWindow {
     openingEnabled = true;
     if (!testing) win.show();
     else if (visible) win.showInactive();
+    if (startFullscreen && !offscreen) win.setFullScreen(true);
   });
   win.on('enter-full-screen', () => syncFullscreen(win));
   win.on('leave-full-screen', () => syncFullscreen(win));
@@ -396,7 +397,7 @@ ipcMain.handle('settings:save', async (event, data: unknown, choice: unknown) =>
     setLanguage(selected.language);
     buildMenu(menuWindow ? windowShortcuts.get(menuWindow) : undefined);
   }
-  if (selected.language || selected.svgVersion)
+  if (Object.keys(selected).length)
     for (const win of documentWindows) win.webContents.send('settings:shared', selected);
 });
 ipcMain.handle('window:toggle-fullscreen', (event) => {
@@ -463,7 +464,7 @@ void app.whenReady().then(async () => {
   }
   if (testing && !visible) app.dock?.hide();
   const slots=await recoverySlots(app.getPath('userData'));
-  const win = createWindow(slots[0]);
+  const win = createWindow(slots[0], profile.startFullscreen);
   for(const slot of slots.slice(1))createWindow(slot);
   // loadFile уже запущен: пока рендерер загружает интерфейс, AppKit готовит файловую панель.
   // В автоматических сценариях диалоги подменены, поэтому лишняя инициализация не нужна.

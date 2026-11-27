@@ -12,6 +12,10 @@ async function start(): Promise<void> {
   const latest:SharedSettings={};
   platform.onSharedSettings(value => {
     Object.assign(latest,value);
+    if(app && value.startFullscreen!==undefined){
+      app.settings.startFullscreen=value.startFullscreen;
+      app.shortcuts.syncStartFullscreen();
+    }
     if(app && value.language)app.changeLanguage(value.language);
     if(app && value.svgVersion)app.settings.svgVersion=value.svgVersion;
   });
@@ -21,6 +25,7 @@ async function start(): Promise<void> {
     await platform.saveSettings(settings,{language:settings.language});
   }
   settings.language=latest.language ?? settings.language ?? 'ru';
+  settings.startFullscreen=latest.startFullscreen ?? settings.startFullscreen;
   settings.svgVersion=latest.svgVersion ?? settings.svgVersion;
   setLanguage(settings.language);document.documentElement.lang=settings.language;
   app = new App(platform, settings);
