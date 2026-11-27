@@ -1,5 +1,5 @@
 // Разбираем внешний SVG по объектам: простая геометрия — контуры, остальное — фрагменты SVG.
-// Групповая прозрачность/обрезка сохраняют группу; эффекты смешивания требуют целого оригинала.
+// Групповая прозрачность/обрезка сохраняют группу. Multiply накладывается на нижние объекты холста.
 import type { Obj, VectorObj } from '../core/types.ts';
 import { matBBox, type Mat } from '../core/geom.ts';
 import { svgFragment } from './svg-fragment.ts';
@@ -18,19 +18,25 @@ export function svgParts(source:string,ox:number,oy:number):Obj[]|null {
   host.style.cssText='position:fixed;left:0;top:0;display:grid;opacity:0;pointer-events:none;z-index:-1';
   host.append(root);document.body.append(host);
   try{
-    // Смешивание с соседями и фильтры могут зависеть от всего рисунка и выходить за рамку.
-    // Не меняем их внешний вид ради разделения на объекты.
+    // Плитки поддерживают обычное наложение и multiply. Для других режимов и
+    // фильтров с неограниченной областью сохраняем исходный контекст.
+    const blendParents=new Set<Element>();
     for(const e of [root,...root.querySelectorAll('*')]){
       const s=getComputedStyle(e);
-      if(s.filter!=='none'||s.mixBlendMode!=='normal')return null;
+      if(s.filter!=='none'||(s.mixBlendMode!=='normal'&&s.mixBlendMode!=='multiply'))return null;
+      if(s.mixBlendMode==='multiply'){
+        for(let p=e.parentElement;p&&p!==host&&!blendParents.has(p);p=p.parentElement)blendParents.add(p);
+      }
     }
     const out:Obj[]=[];
     const walk=(e:Element):boolean=>{
       if(RESOURCES.includes(e.localName))return true;
       const s=getComputedStyle(e);
       if(s.display==='none')return true;
+      const multiply=s.mixBlendMode==='multiply';
       const container=e===root||e.localName==='g';
-      if(container&&Number(s.opacity)===1&&s.clipPath==='none'&&s.maskImage==='none'){
+      const isolated=s.isolation==='isolate'&&blendParents.has(e);
+      if(container&&!multiply&&!isolated&&Number(s.opacity)===1&&s.clipPath==='none'&&s.maskImage==='none'){
         for(const child of e.children)if(!walk(child))return false;
         return true;
       }
@@ -43,10 +49,11 @@ export function svgParts(source:string,ox:number,oy:number):Obj[]|null {
       const o=vector??svgFragment(root,e,id,ox,oy);
       if(!o)return false;
       const b=o.bbox;
-      const bg=out.length===0&&vector&&Number(s.opacity)===1&&s.stroke==='none'&&e.localName==='rect'&&s.fill==='rgb(255, 255, 255)'&&b.minX<=ox+.01&&b.minY<=oy+.01&&b.maxX>=ox+root.width.baseVal.value-.01&&b.maxY>=oy+root.height.baseVal.value-.01;
-      out.push(bg?{...vector,background:true}:o);return true;
+      const whitePage=out.length===0&&vector&&!multiply&&Number(s.opacity)===1&&s.stroke==='none'&&e.localName==='rect'&&s.fill==='rgb(255, 255, 255)'&&b.minX<=ox+.01&&b.minY<=oy+.01&&b.maxX>=ox+root.width.baseVal.value-.01&&b.maxY>=oy+root.height.baseVal.value-.01;
+      out.push(whitePage?{...vector,background:true}:multiply?{...o,multiply:true}:o);
+      return true;
     };
-    return walk(root)&&out.length?out:null;
+    return walk(root)?out:null;
   }finally{host.remove();}
 }
 
@@ -54,7 +61,8 @@ function vectorPart(e:SVGGraphicsElement,s:CSSStyleDeclaration,id:number,ox:numb
   if(!SHAPES.includes(e.localName)||s.clipPath!=='none'||s.maskImage!=='none')return null;
   if(s.fill.includes('url(')||s.stroke.includes('url(')||s.strokeDasharray!=='none')return null;
   if(Number(s.fillOpacity)!==1||Number(s.strokeOpacity)!==1||s.vectorEffect!=='none'||s.markerStart!=='none'||s.markerMid!=='none'||s.markerEnd!=='none')return null;
-  if((Number(s.opacity)!==1&&s.fill!=='none'&&s.stroke!=='none')||Number(s.strokeMiterlimit)!==4||s.paintOrder!=='normal')return null;
+  // Заливка и обводка одного элемента смешиваются с фоном один раз, как единый фрагмент.
+  if(((Number(s.opacity)!==1||s.mixBlendMode==='multiply')&&s.fill!=='none'&&s.stroke!=='none')||Number(s.strokeMiterlimit)!==4||s.paintOrder!=='normal')return null;
   if(![s.fill,s.stroke].every(c=>/^(none|transparent|rgba?\([\d\s.,%]+\))$/.test(c)))return null;
   const b=e.getBBox(),ctm=e.getScreenCTM();if(!ctm)return null;
   const matrix:Mat={a:ctm.a,b:ctm.b,c:ctm.c,d:ctm.d,e:ctm.e,f:ctm.f};

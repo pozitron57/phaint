@@ -28,6 +28,7 @@ try {
   run('clipboard-export'); run('image-snap'); run('image-text'); run('windows'); run('windows-files'); run('export-quality'); run('shortcuts'); run('shortcut-gestures'); run('shortcut-layout',['--size=520x650']);
   run('modifier-scheme');for(const path of run('pdf-grid').paths)await verifyVectorPdf(path);await verifyVectorPdf(run('pdf-eraser').path);await verifyVectorPdf(run('contour-curves',['--size=520x650']).path);run('raster-options');run('svg-minify');
   run('ui-files');run('tool-hints-grid');run('selection-keys');run('selection-hit');run('selection-nearest');run('selection-resize');run('selection-snap');run('selection-order');run('space');run('svg-parts');run('svg-opening');run('pdf-import');run('arrow-modes');run('line-arrows');run('endpoint-snap');run('bezier-redraw');run('bezier-selection');run('bezier-remove');run('shape-redraw');
+  run('svg-grid');
   run('recent-write',[`--test-data=${recentData}`]);run('recent-read',[`--test-data=${recentData}`]);
   run('recovery-write', [`--test-data=${data}`]);
   run('recovery-read', [`--test-data=${data}`, '--recover']);

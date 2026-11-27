@@ -7,6 +7,8 @@ import { t } from '../core/language.ts';
 import { cancellationPoint } from '../core/cancel.ts';
 import { transformObject } from '../core/transform.ts';
 import { svgParts } from './svg-parts.ts';
+import { takeExportGrid } from './grid-svg.ts';
+import { SCALE_MIN, SCALE_MAX } from '../view/viewport.ts';
 import { makeSvg } from '../core/types.ts';
 import type { DocumentData } from './codec.ts';
 import { MAX_FILE_BYTES } from './codec.ts';
@@ -21,7 +23,7 @@ const length = (s: string | null, fallback: number): number => {
   return Number(m[1]) * ({ px: 1, pt: 96/72, pc: 16, mm: 96/25.4, cm: 96/2.54, in: 96 }[m[2] ?? 'px'] ?? 1);
 };
 
-export function sanitizeSvg(text: string): { source: string; x: number; y: number; width: number; height: number } {
+export function sanitizeSvg(text:string,restoreGrid=false) {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.svgLimit'));
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
   const comments=doc.createTreeWalker(doc,NodeFilter.SHOW_COMMENT);const removed:Node[]=[];
@@ -57,7 +59,8 @@ export function sanitizeSvg(text: string): { source: string; x: number; y: numbe
   root.setAttribute('height', String(height));
   root.setAttribute('viewBox', `${x} ${y} ${vb ? vbWidth : width} ${vb ? vbHeight : height}`);
   root.removeAttribute('x'); root.removeAttribute('y');
-  return { source: new XMLSerializer().serializeToString(root), x, y, width, height };
+  const grid=restoreGrid&&(!vb||width===vbWidth&&height===vbHeight)?takeExportGrid(root):null;
+  return { source: new XMLSerializer().serializeToString(root), x, y, width, height, grid };
 }
 
 function checkCss(value: string): void {
@@ -81,20 +84,27 @@ export async function openSvg(text: string, worker: DocumentWorker, grid: GridSe
     return own;
   }
   await cancellationPoint(signal);
-  const svg = sanitizeSvg(text);
+  const svg = sanitizeSvg(text,true);
   await cancellationPoint(signal);
+  const parts=svgParts(svg.source,svg.x,svg.y);
+  const objects=parts&&(parts.length||svg.grid)?parts:[makeSvg(1,1,svg.x,svg.y,svg.width,svg.height,svg.source)];
+  const width=screenWidth*.8;
+  if(svg.grid||!fitToWidth){
+    // У экспорта Phaint шаг и начало сетки заданы в исходных координатах. Вписываем
+    // страницу видом. Буфер берёт только объекты, в их исходном размере.
+    const scale=fitToWidth?Math.max(SCALE_MIN,Math.min(SCALE_MAX,width/svg.width)):1;
+    return {baseScale:1,objects,grid:svg.grid??{...grid},view:{scale,rotSteps:0,x:svg.x+svg.width/2,
+      y:svg.y+(fitToWidth?(screenHeight/2-30)/scale:svg.height/2)}};
+  }
   // По 10% ширины окна с каждой стороны; высота не уменьшает длинную страницу.
   // Масштабируем объекты матрицей, сохраняя исходные пути и обычный шаг сетки.
-  const width=screenWidth*.8,scale=width/svg.width;
+  const scale=width/svg.width;
   const matrix={a:scale,b:0,c:0,d:scale,e:-svg.x*scale,f:-svg.y*scale};
-  const objects=svgParts(svg.source,svg.x,svg.y) ?? [makeSvg(1,1,svg.x,svg.y,svg.width,svg.height,svg.source)];
   return {
     baseScale:1,
-    // Буфер объектов использует тот же разбор, но сохраняет исходный размер вставки.
-    objects:fitToWidth?objects.map(o=>transformObject(o,matrix,false)):objects,
+    objects:objects.map(o=>transformObject(o,matrix,false)),
     grid: { ...grid },
     // Начало страницы — в 30 px от верха, продолжение доступно прокруткой.
-    view:fitToWidth?{scale:1,rotSteps:0,x:width/2,y:screenHeight/2-30}
-      :{scale:1,rotSteps:0,x:svg.x+svg.width/2,y:svg.y+svg.height/2},
+    view:{scale:1,rotSteps:0,x:width/2,y:screenHeight/2-30},
   };
 }

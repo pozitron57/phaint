@@ -29,6 +29,7 @@ export interface StrokeObj {
 
 /** SVG из другого редактора или его отдельный фрагмент: сохраняем вектор, группы и эффекты. */
 export interface SvgObj {
+  readonly multiply?: boolean;
   readonly pdfPage?: PdfPageRef;
   readonly clip?: readonly Pt[];
   readonly kind: 'svg';
@@ -44,7 +45,7 @@ export interface SvgObj {
   readonly bbox: BBox;
 }
 
-export interface ImageObj extends Omit<SvgObj, 'kind' | 'erasures'> { readonly kind: 'image' }
+export interface ImageObj extends Omit<SvgObj, 'kind' | 'erasures' | 'multiply'> { readonly kind: 'image' }
 export type PdfPageObj = (SvgObj | ImageObj) & { readonly pdfPage:PdfPageRef };
 /** Простой путь внешнего SVG; отверстия остаются внутри одного d. */
 export interface VectorObj {
@@ -56,12 +57,16 @@ export interface VectorObj {
   readonly opacity: number; readonly bounds: BBox; readonly bbox: BBox;
   readonly erasures?: readonly (readonly number[])[];
   readonly background?: boolean;
+  readonly multiply?: boolean;
   /** Контур собственной фигуры после стирания доступен обычному ластику. */
   readonly native?: boolean;
 }
 export type Obj = StrokeObj | SvgObj | ImageObj | VectorObj;
 export function isPdfPage(o:Obj):o is PdfPageObj {return (o.kind==='image'||o.kind==='svg')&&o.pdfPage!==undefined;}
 export function isLocked(o:Obj):boolean {return isPdfPage(o);}
+export function usesMultiply(o:Obj):boolean {
+  return o.kind==='stroke'?o.marker===true:(o.kind==='vector'||o.kind==='svg')&&o.multiply===true;
+}
 export function makeImage(id: number, z: number, ox: number, oy: number, width: number, height: number, source: string): ImageObj {
   return { ...makeSvg(id,z,ox,oy,width,height,source), kind: 'image' };
 }

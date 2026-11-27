@@ -41,22 +41,23 @@ export function compactPdfSvg(text:string):string {
   }catch{return text;}
 }
 
-export function optimizeSvg(text:string,precision:number,preserveGeometry=false):SvgResult {
-  const before=utf8Size(text);let candidate:string|undefined,after=Infinity,error='';
+export function optimizeSvg(text:string,precision:number,preserveGeometry=false,finish=(svg:string)=>svg):SvgResult {
+  const original=finish(text),before=utf8Size(original);let candidate:string|undefined,after=Infinity,error='';
   for(const keepTransforms of preserveGeometry?[true]:[false,true]){
     try{
       const next=optimize(text,{multipass:true,floatPrecision:Math.max(3,precision),plugins:[{name:'preset-default',params:{overrides:{
-        removeViewBox:false,
+        removeViewBox:false,mergePaths:false, // Отдельные штрихи должны выбираться и без metadata.
         // У защищённых контуров уже проверена местная ошибка. Повторное округление,
         // замена Безье дугами или применение матриц отменили бы эту проверку.
-        ...(preserveGeometry?{convertPathData:false,convertTransform:false,cleanupNumericValues:false,mergePaths:false,moveGroupAttrsToElems:false}
+        ...(preserveGeometry?{convertPathData:false,convertTransform:false,cleanupNumericValues:false,moveGroupAttrsToElems:false}
           :keepTransforms?{convertPathData:{applyTransforms:false},convertTransform:false}:{}),
       }}}]}).data;
-      const bytes=utf8Size(next);if(bytes<after){candidate=next;after=bytes;}
+      const complete=finish(next),bytes=utf8Size(complete);
+      if(bytes<after){candidate=complete;after=bytes;}
     }catch(e){error=e instanceof Error?e.message:String(e);}
   }
   const used=candidate!==undefined&&after<before;
-  return {text:used?candidate!:text,processing:{name:'SVGO',before,after:candidate===undefined?null:after,used,
+  return {text:used?candidate!:original,processing:{name:'SVGO',before,after:candidate===undefined?null:after,used,
     ...(candidate===undefined?{error}:{}),
   }};
 }

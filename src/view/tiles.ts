@@ -13,7 +13,7 @@ import type { GridSettings } from '../core/settings.ts';
 import { drawBackground } from './grid.ts';
 import type { Doc, DocChange } from '../core/doc.ts';
 import { bboxUnion, type BBox, type Mat, matBBox, matInvert, matMul } from '../core/geom.ts';
-import type { Obj } from '../core/types.ts';
+import { usesMultiply, type Obj } from '../core/types.ts';
 import { drawObj } from './draw.ts';
 import { TileOverlay } from './tile-overlay.ts';
 import type { Viewport } from './viewport.ts';
@@ -365,7 +365,7 @@ export class TileCache {
       t.empty = false;
       if (t.back) this.clear(t.back);
       else t.back = this.acquire();
-      t.background=objs.some(o=>o.kind==='stroke'&&o.marker);
+      t.background=objs.some(usesMultiply);
       if(t.background){
         const m={...level.D,e:-t.i*TILE,f:-t.j*TILE};
         drawBackground(context(t.back),{width:TILE,height:TILE,scale:level.scale,dpr:level.dpr,rotSteps:level.rotSteps,
@@ -398,7 +398,7 @@ export class TileCache {
   /** Новый объект поверх всех: дорисовать на готовых плитках, не перерисовывая их. */
   private drawOnTop(level: Level, o: Obj): void {
     this.forTiles(level, o.bbox, (t) => {
-      if(o.kind==='stroke'&&o.marker&&!t.background){t.ready=false;t.queue=null;t.next=0;t.region=null;return;}
+      if(usesMultiply(o)&&!t.background){t.ready=false;t.queue=null;t.next=0;t.region=null;return;}
       if(o.id===this.edited?.id&&t.ready)this.saveBase(t,t.front);
       if (t.ready && t.empty) {
         t.front = this.acquire();
@@ -461,9 +461,9 @@ export class TileCache {
       if(!t.queue){
         const pad=2,objects=this.doc.query(matBBox(level.Dinv,{minX:t.i*TILE-pad,minY:t.j*TILE-pad,maxX:(t.i+1)*TILE+pad,maxY:(t.j+1)*TILE+pad}));
         t.queue=objects.filter(o=>o.id!==edited.id).sort((a,b)=>a.z-b.z);t.next=0;
-        t.background=objects.some(o=>o.kind==='stroke'&&o.marker);
+        t.background=objects.some(usesMultiply);
         const above=t.queue.filter(o=>o.z>=edited.z);
-        if(above.length)t.overlay=new TileOverlay(()=>this.acquire(),c=>this.release(c),above.some(o=>o.kind==='stroke'&&o.marker));
+        if(above.length)t.overlay=new TileOverlay(()=>this.acquire(),c=>this.release(c),above.some(usesMultiply));
         if(t.background||t.queue.some(o=>o.z<edited.z)){
           t.back=this.acquire();
           if(t.background){

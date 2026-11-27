@@ -11,7 +11,7 @@ import { abortable, cancellationPoint, checkCancelled, isCancelled } from '../co
 import { openSvg, sanitizeSvg } from './svg-import.ts';
 import { bboxUnion, bboxIntersects } from '../core/geom.ts';
 import { prepareObjects } from '../view/draw.ts';
-import { isPdfPage, type Obj } from '../core/types.ts';
+import { isPdfPage, usesMultiply, type Obj } from '../core/types.ts';
 import { exportSize } from './codec.ts';
 import { browserPdf, chooseExport, rasterExport } from './export.ts';
 import { VECTOR_QUALITY, vectorOptions, exportHasGrid, type ExportSettings } from './export-options.ts';
@@ -220,7 +220,7 @@ export class DocumentSession {
     const layers=async(objects:Obj[],exportBounds:import('../core/geom.ts').BBox):Promise<PdfLayer[]>=>{
       const groups:Array<{objects:Obj[];multiply:boolean}>=[];
       for(const o of [...objects].sort((a,b)=>a.z-b.z)){
-        const multiply=o.kind==='stroke'&&o.marker===true,last=groups.at(-1);
+        const multiply=usesMultiply(o),last=groups.at(-1);
         if(!multiply&&last&&!last.multiply)last.objects.push(o);
         else groups.push({objects:[o],multiply});
       }

@@ -6,7 +6,7 @@ import { matMul, type Mat } from '../core/geom.ts';
 import { type Loops } from '../core/outline.ts';
 import { strokeLoops } from '../core/shapes.ts';
 import { objectMatrix } from '../core/transform.ts';
-import { isPdfPage, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
+import { isPdfPage, usesMultiply, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
 
 let scratch: HTMLCanvasElement | null = null;
 export function inheritImage(from: Obj, to: Obj): void {
@@ -91,7 +91,7 @@ export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, D: Mat, ex: numbe
   ctx.save();
   if(o.clip){ctx.beginPath();o.clip.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.clip();}
   if(o.kind==='stroke'||o.kind==='vector')ctx.globalAlpha=o.opacity??1;
-  if(o.kind==='stroke'&&o.marker)ctx.globalCompositeOperation='multiply';
+  if(usesMultiply(o))ctx.globalCompositeOperation='multiply';
   const draw=(g:CanvasRenderingContext2D)=>{
     if(o.kind==='stroke'){g.fillStyle=o.color;g.fill(objPath(o));}
     else if(o.kind==='vector'){

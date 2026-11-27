@@ -55,7 +55,8 @@ function decodePoints(s: string): Float32Array {
 
 /** Компактная резервная копия: не строит SVG-контуры и не дублирует изображение. */
 export function encodeData(data: DocumentData, references = false, vectorPrefix='phaint-'): string {
-  return JSON.stringify({version:data.objects.some(o=>isPdfPage(o)&&o.kind==='svg')?6:data.pdf?5:data.objects.some(o=>o.kind==='stroke'&&o.dash?.dots)?4:data.objects.some(o=>o.clip)?3:2,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
+  const importedMultiply=data.objects.some(o=>(o.kind==='svg'||o.kind==='vector')&&o.multiply);
+  return JSON.stringify({version:importedMultiply?7:data.objects.some(o=>isPdfPage(o)&&o.kind==='svg')?6:data.pdf?5:data.objects.some(o=>o.kind==='stroke'&&o.dash?.dots)?4:data.objects.some(o=>o.clip)?3:2,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
     vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,
     objects:data.objects.map(o=>{
       const {bbox,...fields}=o;
@@ -82,7 +83,7 @@ function readArrowHead(s: Record<string, unknown>): ArrowHeadStyle {
 export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
   const raw = object(JSON.parse(text));
-  if (typeof raw.version!=='number'||![1,2,3,4,5,6].includes(raw.version)) throw new Error(t('error.documentVersion'));
+  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7].includes(raw.version)) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   let pointBytes = 0;
@@ -125,13 +126,14 @@ export function decodeData(text: string): DocumentData {
       }
       return clipped(withShapeBounds({...stroke,...extra}));
     }
+    const blend=o.multiply===true?{multiply:true}:{};
     if(o.kind==='vector'&&typeof o.d==='string'){
       const bounds=box(o.bounds),m=matrix(o.matrix);
       const vector:VectorObj={kind:'vector',id,z,ox:x,oy:y,matrix:m,bounds,bbox:bounds,d:o.d,
         fill:paint(o.fill),stroke:paint(o.stroke),strokeWidth:finite(o.strokeWidth,0,1e6),
         fillRule:o.fillRule==='evenodd'?'evenodd':'nonzero',linecap:o.linecap==='square'?'square':o.linecap==='round'?'round':'butt',
         linejoin:o.linejoin==='bevel'?'bevel':o.linejoin==='round'?'round':'miter',opacity:finite(o.opacity,0,1),
-        ...(o.background===true?{background:true}:{}),...(o.native===true?{native:true}:{}),...(o.erasures===undefined?{}:{erasures:marks(o.erasures)})};
+        ...blend,...(o.background===true?{background:true}:{}),...(o.native===true?{native:true}:{}),...(o.erasures===undefined?{}:{erasures:marks(o.erasures)})};
       return clipped({...vector,bbox:matBBox(objectMatrix(vector),bounds)});
     }
     if ((o.kind === 'svg' || o.kind === 'image') && typeof o.source === 'string' && o.source.length <= MAX_FILE_BYTES) {
@@ -146,7 +148,7 @@ export function decodeData(text: string): DocumentData {
         if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(o.source)) throw new Error(t('error.image'));
         return pageRef(clipped(withMatrix(makeImage(id,z,x,y,width,height,o.source),o.matrix)));
       }
-      const svg=withMatrix(makeSvg(id,z,x,y,width,height,o.source),o.matrix);
+      const svg={...withMatrix(makeSvg(id,z,x,y,width,height,o.source),o.matrix),...blend};
       if(o.erasures!==undefined) {
         return pageRef(clipped({...svg,erasures:marks(o.erasures)}));
       }
@@ -200,6 +202,8 @@ function vectorAttributes(o:VectorObj):string {
     +`${o.linejoin==='miter'?'':` stroke-linejoin="${o.linejoin}"`}${o.opacity===1?'':` opacity="${o.opacity}"`}`;
 }
 
+const multiplyStyle=' style="mix-blend-mode:multiply"';
+
 /** Та же геометрия квадратичных кривых, что в view/draw.ts. */
 export function loopsToSvg(loops: Loops, precision=3): string {
   const out: string[] = [];
@@ -252,7 +256,8 @@ export function exportSize(data: DocumentData): {x:number;y:number;width:number;
   return {x,y,width:Math.ceil((box.maxX+12)/step)*step-x,height:Math.ceil((box.maxY+12)/step)*step-y};
 }
 
-export async function encodeSvg(data: DocumentData, metadataEnabled=true, precision=3): Promise<string> {
+/** Рамка учитывает сетку, даже когда SVGO получает только рисунок. */
+export async function svgArtwork(data:DocumentData,precision:number) {
   // Вложенный SVG из другого редактора может уже содержать наши старые id.
   const sources=data.objects.flatMap(o=>o.kind==='svg'?[o.source]:[]);
   let prefix='phaint-',attempt=0;
@@ -263,12 +268,12 @@ export async function encodeSvg(data: DocumentData, metadataEnabled=true, precis
   const head = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}">\n`;
   const parts: string[] = [];
   const erase=data.exportOptions?.vectorMasks?vectorErasedSvg:maskedSvg;
-  if(area)parts.push(`<g transform="${transform(area.matrix,exportPrecision)}">`);
+  const areaTransform=area?` transform="${transform(area.matrix,exportPrecision)}"`:'';
+  if(area)parts.push(`<g${areaTransform}>`);
   let vectorTransform:string|null=null;
   const closeVectors=()=>{if(vectorTransform!==null){parts.push('</g>');vectorTransform=null;}};
-  if(data.grid.enabled&&data.grid.save){
-    parts.push(gridSvg(area?.bounds??{minX:x,minY:y,maxX:x+width,maxY:y+height},data.grid.step,`${prefix}grid`,data.exportOptions?.grid==='paths'));
-  }
+  const grid=data.grid.enabled&&data.grid.save
+    ?`<g data-phaint-layer="grid"${areaTransform}>${gridSvg(area?.bounds??{minX:x,minY:y,maxX:x+width,maxY:y+height},data.grid.step,`${prefix}grid`,data.exportOptions?.grid==='paths')}</g>\n`:'';
   for (const o of [...data.objects].sort((a,b) => a.z-b.z)) {
     if(o.kind!=='vector')closeVectors();
     if (o.kind === 'stroke') {
@@ -279,14 +284,17 @@ export async function encodeSvg(data: DocumentData, metadataEnabled=true, precis
       const path=`<path fill="${esc(o.color)}" d="${d}"/>`;
       const b=makeStroke(o.id,o.z,0,0,o.pts,o.color).bbox;
       const body=erase(path,b.maxX-b.minX,b.maxY-b.minY,o.erasures,`${prefix}mask-${o.id}`,b.minX,b.minY,scale);
-      parts.push(`<g${o.opacity===undefined?'':` opacity="${o.opacity}"`}${o.marker?' style="mix-blend-mode:multiply"':''} transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
+      parts.push(`<g${o.opacity===undefined?'':` opacity="${o.opacity}"`}${o.marker?multiplyStyle:''} transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
     } else if(o.kind==='vector') {
       const matrix=transform(objectMatrix(o),exportPrecision);
       if(vectorTransform!==matrix){closeVectors();parts.push(`<g transform="${matrix}">`);vectorTransform=matrix;}
-      const asset=`<path id="${prefix}${o.id}" d="${esc(compactPath(o.d))}"${vectorAttributes(o)}/>`;
+      // Маска/clip изолируют свой фон: multiply применяется снаружи, уже после обрезки.
+      const wrap=o.multiply&&(o.clip||o.erasures?.length);
+      const asset=`<path id="${prefix}${o.id}" d="${esc(compactPath(o.d))}"${vectorAttributes(o)}${o.multiply&&!wrap?multiplyStyle:''}/>`;
       const b=o.bounds;
       const body=erase(asset,b.maxX-b.minX,b.maxY-b.minY,o.erasures,`${prefix}mask-${o.id}`,b.minX,b.minY,matrixScale(o.matrix));
-      parts.push(clippedSvg(body,o,`${prefix}clip-${o.id}`));
+      const clipped=clippedSvg(body,o,`${prefix}clip-${o.id}`);
+      parts.push(wrap?`<g${multiplyStyle}>${clipped}</g>`:clipped);
     } else {
       // Самостоятельный SVG остаётся SVG: никакой растеризации при записи.
       const source=o.kind==='svg'&&data.exportOptions?.vectorMasks&&/<mask\b/.test(o.source)
@@ -294,12 +302,17 @@ export async function encodeSvg(data: DocumentData, metadataEnabled=true, precis
       const content=o.kind==='svg' ? source : `<image xmlns:xlink="http://www.w3.org/1999/xlink" width="${o.width}" height="${o.height}" xlink:href="${o.source}"/>`;
       const asset=`<!--phaint-asset-${o.id}-->${content}<!--phaint-end-${o.id}-->`;
       const body=o.kind==='svg' ? erase(asset,o.width,o.height,o.erasures,`${prefix}mask-${o.id}`,0,0,matrixScale(o.matrix)) : asset;
-      parts.push(`<g transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
+      parts.push(`<g${o.kind==='svg'&&o.multiply?multiplyStyle:''} transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
     }
   }
   closeVectors();
   if(area)parts.push('</g>');
-  const tail = parts.join('\n') + '\n</svg>\n';
+  return {head,grid,body:parts.join('\n')+'\n</svg>\n',prefix};
+}
+
+export async function encodeSvg(data: DocumentData, metadataEnabled=true, precision=3): Promise<string> {
+  const {head,grid,body,prefix}=await svgArtwork(data,precision);
+  const tail=grid+body;
   if(!metadataEnabled)return head+tail;
   const digest = await hash(head + tail);
   let payload=encodeData(data,true,prefix),encoding='';

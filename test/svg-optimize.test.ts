@@ -32,6 +32,14 @@ test('SVGO: защищённые кривые не упрощаются и не 
   assert.ok(result.processing!.before>=new TextEncoder().encode(result.text).length);
 });
 
+test('SVGO сохраняет соседние одноцветные штрихи отдельными путями при любом профиле',()=>{
+  const source='<svg xmlns="http://www.w3.org/2000/svg"><g fill="#315ca8"><path d="M10 10h20v5H10z"/><path d="M50 10h20v5H50z"/></g></svg>';
+  for(const preserve of [false,true]){
+    const result=optimizeSvg(source,3,preserve);
+    assert.equal([...result.text.matchAll(/<path\b/g)].length,2);
+  }
+});
+
 test('SVGO: экспорт исключает данные Phaint, обычное сохранение и отключение SVGO возвращают их',async()=>{
   const data:DocumentData={objects:[makeStroke(1,1,10,20,Float32Array.of(0,0,2,10,5,3,20,0,1),'#315ca6'),
     makeSvg(2,2,30,40,80,50,'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="50"><text x="10" y="20">Сила</text></svg>')],grid:{enabled:true,save:true,step:25},view:{x:0,y:0,scale:1,rotSteps:0}};
