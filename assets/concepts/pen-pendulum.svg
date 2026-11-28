@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
   <title id="title">Перо-маятник</title>
-  <desc id="desc">Подвешенное за шарнир чернильное перо оставляет оранжевую дугу своей траектории на ультрамариновом фоне.</desc>
+  <desc id="desc">На ультрамариновом фоне светлое перо чертит коралловую дугу. Подвес находится посередине ширины. Пунктир и светлая дуга показывают отклонение пера от вертикали на 25°.</desc>
   <defs>
     <path id="tile" d="M83 23H173C195 23 207.5 25.2 219 36.8C230.7 48.5 233 61.5 233 83V173C233 195 230.7 207.5 219 219C207.3 230.7 194.7 233 173 233H83C61.3 233 48.5 230.7 37 219C25.3 207.5 23 195 23 173V83C23 61.5 25.3 48.5 37 36.8C48.7 25.2 61.5 23 83 23Z"/>
     <radialGradient id="enamel" cx=".22" cy=".08" r="1.17">
       <stop stop-color="#344ea9"/><stop offset=".56" stop-color="#283e89"/><stop offset="1" stop-color="#172958"/>
     </radialGradient>
-    <linearGradient id="ink" x1="0" y1="0" x2=".93" y2=".7">
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="-95" y1="74" x2="51" y2="109">
       <stop stop-color="#fa705a"/><stop offset=".57" stop-color="#ff9065"/><stop offset="1" stop-color="#ffac73"/>
     </linearGradient>
     <linearGradient id="metal" x1="0" y1="0" x2=".95" y2=".5">
@@ -16,28 +16,42 @@
     <filter id="shadow" filterUnits="userSpaceOnUse" x="8" y="8" width="240" height="244">
       <feGaussianBlur stdDeviation="2.4"/>
     </filter>
+    <!-- Сектор от −52° до +25° от вертикали ограничивает ход пера. -->
+    <clipPath id="sweep" clipPathUnits="userSpaceOnUse">
+      <path d="M0 0L-157.60215072 123.13229507L84.52365235 181.26155741Z"/>
+    </clipPath>
+    <!-- Центр внутренней кромки лежит на начальном радиусе. Радиальная ширина
+         чернил возрастает от 0.65 до 14.5 внутрь от точной траектории острия. -->
+    <mask id="ink-width" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-128" y="-128" width="256" height="256">
+      <rect x="-128" y="-128" width="256" height="256" fill="white"/>
+      <circle cx="-12.83236445" cy="10.0257419" r="103.06549577" fill="black"/>
+    </mask>
   </defs>
   <use xlink:href="#tile" transform="translate(0 2.1)" fill="#17253d" opacity=".24" filter="url(#shadow)"/>
   <use xlink:href="#tile" fill="url(#enamel)" stroke="#1c2d69" stroke-width=".8"/>
-  <path d="M150 88V203" fill="none" stroke="#c3d2f4" stroke-opacity=".34"
-        stroke-width="1.15" stroke-linecap="round" stroke-dasharray="1 5"/>
-  <path d="M150 107A34 34 0 0 0 164.369 103.814" fill="none" stroke="#c3d2f4"
-        stroke-opacity=".5" stroke-width="1.35"/>
-  <path d="M35.702 110.138C41.151 126.908 46.535 144.955 58.53 158.956C72.37 175.111 90.96 187.508 111.476 193.858C141.565 203.172 174.51 198.169 202.227 185.002Q206.714 178.757 199.201 178.512C172.907 190.525 142.324 189.591 115.636 180.806C97.44 174.817 80.56 164.85 66.575 151.396C54.455 139.736 41.479 126.746 36.044 110.026Z" fill="url(#ink)"/>
-  <g transform="translate(150 73) rotate(-25)">
-    <path d="M-3.1 2H3.1L3.3 61H-3.3Z" fill="#eee6d3"/>
-    <path d="M1.2 5H3.1L3.3 61H1.4Z" fill="#aebbd1"/>
-    <path d="M-8.1 54.2H8.1L9.4 62H-9.4Z" fill="#f4b88b"/>
-    <path d="M-9.2 59.7H9.2C10 69.3 15.8 77.6 23.6 84.4
-             C16.4 94.8 7.4 109.9 1 119.5Q0 121-1 119.5C-7.4 109.9-16.4 94.8-23.6 84.4
-             C-15.8 77.6-10 69.3-9.2 59.7Z" fill="url(#metal)"/>
-    <path d="M7.5 62.5C9.5 72 16.5 80.2 20.7 84.9L3.8 111.7C8.9 97.7 17 87.4 17.1 85.7
-             C16.3 82.9 10.4 75.4 7.5 62.5Z" fill="#b4c5d8"/>
-    <path d="M-9.2 59.7H9.2L9.6 62.7H-9.6Z" fill="#c4a28b"/>
-    <path d="M0 83L1.2 119.6Q0 121.1-1.2 119.6Z" fill="#24386f"/>
-    <circle cy="84.2" r="3.85" fill="#24386f"/>
+  <!-- Начало общей системы координат — шарнир. До поворота остриё лежит в (0, 120). -->
+  <g id="pendulum" transform="translate(128 73)">
+    <path d="M0 40A40 40 0 0 0 16.90473047 36.25231148L0 0Z" fill="#e1eaff" opacity=".085"/>
+    <path id="vertical" d="M0 10.5V132" fill="none" stroke="#d1dfff" stroke-opacity=".72"
+          stroke-width="1.75" stroke-linecap="round" stroke-dasharray="3.25 4.8"/>
+    <path id="angle" d="M0 40A40 40 0 0 0 16.90473047 36.25231148" fill="none" stroke="#e1eaff" stroke-opacity=".92" stroke-width="2.05" stroke-linecap="round"/>
+    <circle id="ink-trail" r="120" fill="url(#ink)" clip-path="url(#sweep)" mask="url(#ink-width)"/>
+    <g id="pen" transform="rotate(-25)">
+      <path d="M-3.1 2H3.1L3.3 61H-3.3Z" fill="#eee6d3"/>
+      <path d="M1.2 5H3.1L3.3 61H1.4Z" fill="#aebbd1"/>
+      <path d="M-8.1 54.2H8.1L9.4 62H-9.4Z" fill="#f4b88b"/>
+      <path d="M-9.2 59.7H9.2C10 69.3 15.8 77.6 23.6 84.4
+               C16.4 94.8 7.4 109.9 1 119.2Q.5 119.9 0 120Q-.5 119.9-1 119.2C-7.4 109.9-16.4 94.8-23.6 84.4
+               C-15.8 77.6-10 69.3-9.2 59.7Z" fill="url(#metal)"/>
+      <path d="M7.5 62.5C9.5 72 16.5 80.2 20.7 84.9L3.8 111.7C8.9 97.7 17 87.4 17.1 85.7
+               C16.3 82.9 10.4 75.4 7.5 62.5Z" fill="#b4c5d8"/>
+      <path d="M-9.2 59.7H9.2L9.6 62.7H-9.6Z" fill="#c4a28b"/>
+      <path d="M0 83L1 119.3Q.5 119.95 0 120Q-.5 119.95-1 119.3Z" fill="#24386f"/>
+      <circle cy="84.2" r="3.85" fill="#24386f"/>
+    </g>
+    <g id="pivot">
+      <circle r="11" fill="#1c2f70" stroke="#8c9fcf" stroke-width="1.2"/>
+      <circle r="7.3" fill="#fff1cf"/><circle r="3.1" fill="#293d83"/>
+    </g>
   </g>
-  <circle cx="150" cy="73" r="11" fill="#1c2f70" stroke="#8c9fcf" stroke-width="1.2"/>
-  <circle cx="150" cy="73" r="7.3" fill="#fff1cf"/>
-  <circle cx="150" cy="73" r="3.1" fill="#293d83"/>
 </svg>
