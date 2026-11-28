@@ -91,7 +91,12 @@ static napi_value HideFullscreenTitlebar(napi_env env, napi_callback_info info) 
   if(!panel) return Bool(env,false);
   // Главный NSWindow сохраняет штатную рамку и поверхность для миниатюры Space.
   // При выходе AppKit сам возвращает заголовок в обычное окно и убирает дочернее.
-  panel.alphaValue=0;
+  // При наведении AppKit анимирует alphaValue обратно до 1. Скрываем само
+  // содержимое и делаем прозрачной поверхность только у отделившейся панели.
+  panel.contentView.hidden=YES;
+  panel.backgroundColor=NSColor.clearColor;
+  panel.opaque=NO;
+  panel.hasShadow=NO;
   panel.ignoresMouseEvents=YES;
   return Bool(env,true);
 }
@@ -102,7 +107,7 @@ static napi_value WindowInfo(napi_env env, napi_callback_info info) {
   napi_create_object(env,&result);
   napi_create_double(env,(double)window.styleMask,&mask);
   napi_set_named_property(env,result,"styleMask",mask);
-  napi_set_named_property(env,result,"titlebarHidden",Bool(env,panel && panel.alphaValue==0 && panel.ignoresMouseEvents));
+  napi_set_named_property(env,result,"titlebarHidden",Bool(env,panel.contentView.hidden && !panel.opaque && panel.backgroundColor.alphaComponent==0 && !panel.hasShadow && panel.ignoresMouseEvents));
   return result;
 }
 
