@@ -32,4 +32,40 @@ for(const o of dots){const copy=saved.objects.find(n=>n.id===o.id);assert(copy?.
 app.view.panBy(24,0);await test.idle();app.view.panBy(-24,0);await test.idle();
 await test.shot('normal',{x:130,y:150,width:600,height:270});
 app.view.zoomAt(390,250,3);await test.idle();await test.shot('detail',{x:130,y:80,width:950,height:620});
-return {ok:true,dots:dots.length,widths:dots.map(o=>o.pts[2])};
+
+// Одинаковый лёгкий нажим: тап и два закрашенных вручную кружка. Считаем окрашенные пиксели
+// в настоящем размере, затем увеличиваем тот же рисунок для визуальной проверки.
+app.doc.replace([]);app.history.clear();app.view.reset();
+app.settings.grid.enabled=false;app.renderer.invalidateScene();await test.idle();
+const live=document.querySelector('#live').getContext('2d'), y=275, marks=[],areas=[];
+function coverage(ctx,x) {
+  const data=ctx.getImageData((x-8)*dpr,(y-8)*dpr,16*dpr,16*dpr).data;
+  let count=0;
+  for(let i=0;i<data.length;i+=4) if(ctx===live?data[i+3]>127:data[i]<150) count++;
+  return count;
+}
+for(const [i,radius] of [0,1.25,2.3].entries()){
+  const x=500+i*21;
+  test.pointer('pointerdown',x,y,.12);
+  if(radius)for(let j=0;j<=48;j++){
+    const a=(i===1?-1:1)*j*Math.PI/12, r=radius*Math.min(1,j/18);
+    test.pointer('pointermove',x+r*Math.cos(a),y+r*Math.sin(a),.12);
+  }
+  await test.frames(1);
+  const preview=coverage(live,x);
+  test.pointer('pointerup',x+radius,y,0);await test.idle();
+  marks.push(last());areas.push(coverage(g,x));
+  if(radius){
+    assert(preview>areas[i-1]*1.15 && areas[i]>areas[i-1]*1.15,'Кружок расширяет точку под пером и после отрыва');
+    assert(marks[i].pts.length>3 && Math.abs(areas[i]-preview)<=Math.max(5,preview*.1),'Сохраняется видимый след оборотов');
+  }
+}
+const circle=marks.at(-1);
+app.undo();assert(app.doc.size===2,'Кружок отменяется за один шаг');app.redo();assert(app.doc.get(circle.id)===circle,'Повтор возвращает кружок');
+const roundTrip=await app.files.worker.run('native',await app.files.worker.run('svg',app.files.snapshot()));
+for(const mark of marks){
+  const pts=roundTrip.objects.find(o=>o.id===mark.id)?.pts;
+  assert(pts?.length===mark.pts.length && pts.every((v,i)=>v===mark.pts[i]),'SVG хранит форму и толщину точки');
+}
+app.view.zoomAt(521,y,6);await test.idle();await test.shot('circles',{x:355,y:y-38,width:332,height:76});
+return {ok:true,dots:dots.length,widths:dots.map(o=>o.pts[2]),areas};

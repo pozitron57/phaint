@@ -1,5 +1,5 @@
 // Сборка штриха из отсчётов пера: сглаживание траектории, прореживание точек,
-// толщина по нажатию. Касание с дрожью — точка без сужения, не тоньше базовой кисти.
+// толщина по нажатию. Тап даёт полную точку, маленький оборот закрашивает её по следу пера.
 // Не знает про DOM и холст — только числа.
 import { type PenSettings, widthFactor } from './brush.ts';
 import { PointFilter } from './filter.ts';
@@ -15,6 +15,34 @@ const SIMPLIFY_TOL = 0.1;
 const TAPER_LEN = 10;
 /** Допуск дрожи при касании: не больше 4 экранных px, для тонкой кисти меньше. */
 const MAX_TAP_DRIFT = 4;
+/** Начатая у края дуга может пройти диаметр зоны касания, прежде чем вернётся к началу. */
+const LOOP_REACH = 2;
+/** Окно вмещает полный оборот при самом частом вводе с шагом MIN_STEP. */
+const TAP_WINDOW = Math.ceil(2 * Math.PI * LOOP_REACH * MAX_TAP_DRIFT / MIN_STEP) + 1;
+
+/** У почти замкнутого оборота последний просвет мал, а отдельный шаг занимает
+ * не больше примерно четверти периметра. Для круга 2·площадь/периметр — его радиус.
+ * Встречные проходы дрожи вычитаются, у узкого зигзага круглость 4πS/P² ниже ⅔.
+ * Проверяем хвост пути, чтобы можно было начать кружить и после долгого удержания. */
+function loopStart(points: number[], scale: number): number {
+  const end = points.length - 3;
+  if (end < 12) return -1;
+  let prevX = 0, prevY = 0, length = 0, longestStep = 0, twiceArea = 0;
+  for (let i = end - 3; i >= 0; i -= 3) {
+    const x = (points[i] - points[end]) * scale, y = (points[i + 1] - points[end + 1]) * scale;
+    const step = Math.hypot(x - prevX, y - prevY);
+    length += step;
+    longestStep = Math.max(longestStep, step);
+    twiceArea += x * prevY - y * prevX;
+    prevX = x; prevY = y;
+    if (end - i < 12) continue;
+    const chord = Math.hypot(x, y);
+    const perimeter = length + chord, area2 = Math.abs(twiceArea);
+    if (chord * 8 > perimeter || longestStep > .26 * perimeter) continue;
+    if (area2 >= MIN_STEP * perimeter && 3 * Math.PI * area2 >= perimeter * perimeter) return i;
+  }
+  return -1;
+}
 
 function taperScale(u: number): number {
   return u >= 1 ? 1 : 0.25 + 0.75 * Math.sqrt(Math.max(0, u));
@@ -40,8 +68,12 @@ export class StrokeBuilder {
   private tipX = 0;
   private tipY = 0;
   private tipW = 0;
-  private tapping = true;
+  /** Сырые локальные x,y,w. После распознавания кружка продолжает непосредственно data. */
+  private tapPoints: number[] | null = [];
+  /** Конец закрашенного кружка в data. При продолжении линии её сужение начинается за ним. */
+  private dotEnd = 0;
   private tapRadius2: number;
+  private maxDrift2 = 0;
   private peakPressure = 0;
 
   /**
@@ -67,22 +99,19 @@ export class StrokeBuilder {
 
   /** Очередной отсчёт пера: экранные координаты, нажатие 0..1, время в мс. */
   add(sx: number, sy: number, pressure: number, t: number): void {
-    const f = this.filter.filter(sx, sy, t);
-    this.pressure = this.started ? this.pressure + 0.5 * (pressure - this.pressure) : pressure;
-    const w = this.pen.width * widthFactor(this.pen, this.pressure, this.filter.speed);
-
     // Кончик штриха — несглаженное положение пера: линия на экране не отстаёт от курсора.
     const tip = this.toWorld(sx, sy);
     this.tipX = tip.x - this.ox;
     this.tipY = tip.y - this.oy;
-    this.tipW = w;
-    // Считаем удаление от касания, а не длину дрожащей траектории. После явного
-    // движения точкой уже не становимся, даже если перо вернулось в начало.
-    if (this.tapping) {
-      this.tapping = this.tipX * this.tipX + this.tipY * this.tipY <= this.tapRadius2;
-      this.peakPressure = Math.max(this.peakPressure, pressure);
+    if (this.tapPoints && this.trackTap(this.tapPoints, pressure)) {
+      this.lastSX = sx; this.lastSY = sy; this.pressure = pressure;
+      return;
     }
 
+    const f = this.filter.filter(sx, sy, t);
+    this.pressure = this.started ? this.pressure + 0.5 * (pressure - this.pressure) : pressure;
+    const w = this.pen.width * widthFactor(this.pen, this.pressure, this.filter.speed);
+    this.tipW = w;
     if (!this.started || Math.hypot(f.x - this.lastSX, f.y - this.lastSY) >= MIN_STEP) {
       const q = this.toWorld(f.x, f.y);
       this.push(q.x - this.ox, q.y - this.oy, w);
@@ -95,6 +124,43 @@ export class StrokeBuilder {
       const tw = w * this.startTaper(this.length);
       if (tw > this.data[i]) this.data[i] = tw;
     }
+  }
+
+  /** Пока жест умещается в области касания, сохраняем также след до сглаживания.
+   * После явного оборота он становится осью штриха полной толщины под пером. */
+  private trackTap(points: number[], pressure: number): boolean {
+    const x = this.tipX, y = this.tipY;
+    this.maxDrift2 = Math.max(this.maxDrift2, x * x + y * y);
+    // Небольшая дуга может выйти за допуск одиночного тапа ещё до поворота обратно.
+    if (this.maxDrift2 > LOOP_REACH ** 2 * this.tapRadius2) {
+      this.tapPoints = null;
+      if (this.dotEnd) this.filter.reset();
+      return false;
+    }
+    this.peakPressure = Math.max(this.peakPressure, pressure);
+    const w = this.dotWidth(pressure);
+    const last = points.length - 3;
+    if (last >= 0 && Math.hypot(x - points[last], y - points[last + 1]) * this.scale < MIN_STEP) {
+      points[last + 2] = Math.max(points[last + 2], w);
+    } else {
+      if (!this.dotEnd && points.length === TAP_WINDOW * 3) points.splice(0, 3);
+      points.push(x, y, w);
+      if (!this.dotEnd) {
+        const first = loopStart(points, this.scale);
+        if (first < 0) return false;
+        this.data.length = 0;
+        this.data.push(...points.slice(first));
+        this.tapPoints = this.data;
+      }
+    }
+    if (this.tapPoints !== this.data) return false;
+    this.dotEnd = this.data.length;
+    this.tipW = w;
+    return true;
+  }
+
+  private dotWidth(pressure: number): number {
+    return this.pen.width * Math.max(1, widthFactor(this.pen, pressure, 0));
   }
 
   /**
@@ -125,14 +191,13 @@ export class StrokeBuilder {
   /** Завершить штрих. Возвращает точки готового объекта или null, если рисовать нечего. */
   finish(): Float32Array | null {
     if (!this.started) return null;
-    if (this.tapping) {
+    if (!this.dotEnd && this.maxDrift2 <= this.tapRadius2) {
       // Короткий пик реального нажима может увеличить точку. Сужение концов,
       // скорость дрожи и слабое касание не уменьшают её ниже выбранной толщины.
-      const w = this.pen.width * Math.max(1, widthFactor(this.pen, this.peakPressure, 0));
-      return Float32Array.of(this.data[0], this.data[1], w);
+      return Float32Array.of(this.data[0], this.data[1], this.dotWidth(this.peakPressure));
     }
     this.pushTip();
-    if (this.taperLen > 0) this.taperEnd();
+    if (this.taperLen > 0 && this.tapPoints !== this.data) this.taperEnd();
     return simplify(this.data, SIMPLIFY_TOL / this.scale);
   }
 
@@ -153,13 +218,13 @@ export class StrokeBuilder {
   }
 
   private startTaper(dist: number): number {
-    return this.taperLen > 0 ? taperScale(dist / this.taperLen) : 1;
+    return this.taperLen > 0 && !this.dotEnd ? taperScale(dist / this.taperLen) : 1;
   }
 
   private taperEnd(): void {
     const d = this.data;
     let dist = 0;
-    for (let i = d.length - 3; i >= 0; i -= 3) {
+    for (let i = d.length - 3; i >= this.dotEnd; i -= 3) {
       if (i < d.length - 3) dist += Math.hypot(d[i + 3] - d[i], d[i + 4] - d[i + 1]);
       if (dist >= this.taperLen) break;
       d[i + 2] *= taperScale(dist / this.taperLen);
