@@ -24,8 +24,8 @@ import { menuAccelerator, validCombo } from '../src/core/actions.ts';
 
 /** native/phaint_native.m */
 interface Native extends TextRecognitionNative {
-  syncWindowTitlebar(handle:Buffer):boolean;
-  windowStyleMask(handle:Buffer):number|null;
+  hideFullscreenTitlebar(handle:Buffer):boolean;
+  windowInfo(handle:Buffer):{styleMask:number;titlebarHidden:boolean};
   prepareFileDialogs():number;
   clipboardImage(): {dataURL:string;width:number;height:number} | null;
   setPresentation(hide: boolean): boolean;
@@ -238,9 +238,7 @@ function syncFullscreen(win: BrowserWindow): void {
   if (fullscreenState.get(win) === on) return;
   fullscreenState.set(win, on);
 
-  // Только после системной анимации: в Space нет выезжающей полосы заголовка,
-  // после выхода снова обычная рамка. Системная строка меню остаётся доступной.
-  native?.syncWindowTitlebar(win.getNativeWindowHandle());
+  if (on) native?.hideFullscreenTitlebar(win.getNativeWindowHandle());
 
   win.webContents.send('window:fullscreen', on);
 }
@@ -418,7 +416,8 @@ ipcMain.handle('test:window', (event) => {
   if (!testing || !win) return null;
   return {
     native: native !== null,
-    styleMask: native?.windowStyleMask(win.getNativeWindowHandle()) ?? null,
+    ...native?.windowInfo(win.getNativeWindowHandle()),
+    mediaSourceId: win.getMediaSourceId(),
     fullscreen: win.isFullScreen(),
     simpleFullscreen: win.isSimpleFullScreen(),
     bounds: win.getBounds(),

@@ -26,7 +26,7 @@ export class PenTool implements Tool {
     const pen=this.id==='marker'?{...settings.pen,...this.style,pressure:0,speed:0,taper:0}:settings.pen;
     this.builder=new StrokeBuilder({...pen},(x,y)=>view.toWorld(x,y),view.scale,s.x,s.y);
     this.builder.add(s.x,s.y,s.pressure,s.t);this.samples=[s];this.predicted=[];
-    renderer.settle();renderer.busy=true;renderer.setLive(this.draw,this.id==='marker');
+    renderer.settle();renderer.busy=true;renderer.setLive(this.draw);
   }
   move(samples:PenSample[],predicted:PenSample[]=[]):void {
     if(!this.builder)return;

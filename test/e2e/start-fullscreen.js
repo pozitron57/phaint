@@ -4,7 +4,7 @@ const assert=(ok,message)=>{if(!ok)throw new Error(message);};
 const initial=app.settings.startFullscreen;
 const started=async()=>{
   const state=await native.windowInfo();
-  return app.fullscreen===initial && state.fullscreen===initial && (!initial || !state.native || (state.styleMask&1)===0);
+  return app.fullscreen===initial && state.fullscreen===initial && (!initial || !state.native || ((state.styleMask&1)!==0 && state.titlebarHidden));
 };
 for(let i=0;i<100 && !await started();i++)await test.sleep(100);
 assert(await started(),'Первое окно использует сохранённый режим');

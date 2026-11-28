@@ -100,8 +100,7 @@ export class Renderer {
   }
 
   /** Задать, что рисовать на живом слое; null — очистить. */
-  setLive(draw: LiveDraw | null, blend = false): void {
-    this.live.style.mixBlendMode = blend ? 'multiply' : 'normal';
+  setLive(draw: LiveDraw | null): void {
     this.liveDraw = draw;
     this.invalidateLive();
   }

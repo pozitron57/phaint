@@ -235,6 +235,7 @@ export class App {
     if(id==='line'||id==='arrow')this.lineMode=id;
     if(id==='hyperbola'||id==='adiabat')this.hyperbolaMode=id;
     this.tool=id==='pen'||id==='marker'?new PenTool(this,id):id==='eraser'?new EraserTool(this):id==='select'?new SelectTool(this):id==='space'?new SpaceTool(this):new ShapeTool(this,id);
+    this.live.style.mixBlendMode = id === 'marker' ? 'multiply' : 'normal';
     this.palette.hide();this.panels.brush.sync();this.toolbar.update();this.updateCursor();
     const hint=(action:string,text:string)=>this.actions.hint(action)?` · ${this.actions.hint(action)} — ${text}`:'';
     const snap=hint('gesture.grid',this.settings.snapToGrid?t('tool.noSnapping'):t('tool.grid'));

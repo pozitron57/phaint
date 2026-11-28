@@ -84,6 +84,15 @@ function flush(ctx: CanvasRenderingContext2D): void {
   ctx.getImageData(0, 0, 1, 1);
 }
 
+/** Фон плитки в тех же координатах, что и объекты на ней. */
+function drawTileBackground(canvas: HTMLCanvasElement, level: Level, t: Tile, grid: GridSettings): void {
+  const m = { ...level.D, e: -t.i * TILE, f: -t.j * TILE };
+  drawBackground(context(canvas), {
+    width: TILE, height: TILE, scale: level.scale, dpr: level.dpr, rotSteps: level.rotSteps,
+    matrix: () => m, worldBounds: () => matBBox(matInvert(m), { minX: 0, minY: 0, maxX: TILE, maxY: TILE }),
+  }, grid);
+}
+
 /** Через сколько объектов дорисовывать плитку и сверяться с бюджетом времени. */
 const BATCH = 16;
 
@@ -208,6 +217,7 @@ export class TileCache {
     const rank = (t: Tile): number => (visible(t) ? 0 : 1e9) + (t.region?-1e6:0) + (t.i - cx) ** 2 + (t.j - cy) ** 2;
 
     const todo: Tile[] = [];
+    let refineNextFrame = false;
     for (let j = j0 - m; j <= j1 + m; j++) {
       for (let i = i0 - m; i <= i1 + m; i++) {
         const k = key(i, j);
@@ -217,8 +227,14 @@ export class TileCache {
           cur.tiles.set(k, t);
         }
         if(this.edited&&!t.editing&&(this.focused||this.inTile(cur,t,this.edited.bbox)))this.prepareTile(t);
-        if(prefetch&&t.approximate){t.canonical=true;t.ready=false;}
         if(!t.ready||(t.editing&&!t.baseReady))todo.push(t);
+        else if (prefetch && t.approximate) {
+          // Сначала показываем готовый передний слой. Уточнение округления RGB
+          // попадает в очередь следующего кадра и не задерживает отрыв пера.
+          t.canonical = true;
+          t.ready = false;
+          refineNextFrame = true;
+        }
       }
     }
     todo.sort((a, b) => rank(a) - rank(b));
@@ -241,7 +257,7 @@ export class TileCache {
       }
     }
     cur.complete = complete;
-    this.pending = todo.some(t=>!t.ready||(t.editing&&!t.baseReady)||(prefetch&&t.approximate));
+    this.pending = refineNextFrame || todo.some(t=>!t.ready||(t.editing&&!t.baseReady)||(prefetch&&t.approximate));
     if (complete && this.old) {
       this.dropLevel(this.old);
       this.old = null;
@@ -366,11 +382,7 @@ export class TileCache {
       if (t.back) this.clear(t.back);
       else t.back = this.acquire();
       t.background=objs.some(usesMultiply);
-      if(t.background){
-        const m={...level.D,e:-t.i*TILE,f:-t.j*TILE};
-        drawBackground(context(t.back),{width:TILE,height:TILE,scale:level.scale,dpr:level.dpr,rotSteps:level.rotSteps,
-          matrix:()=>m,worldBounds:()=>matBBox(matInvert(m),{minX:0,minY:0,maxX:TILE,maxY:TILE})},this.grid);
-      }
+      if(t.background)drawTileBackground(t.back,level,t,this.grid);
     }
     const back = t.back as HTMLCanvasElement;
     const ctx = context(back);
@@ -398,7 +410,24 @@ export class TileCache {
   /** Новый объект поверх всех: дорисовать на готовых плитках, не перерисовывая их. */
   private drawOnTop(level: Level, o: Obj): void {
     this.forTiles(level, o.bbox, (t) => {
-      if(usesMultiply(o)&&!t.background){t.ready=false;t.queue=null;t.next=0;t.region=null;return;}
+      if (usesMultiply(o) && !t.background) {
+        if (!t.ready) {
+          // Для незаконченной плитки очередь соберёт фон и объекты в порядке z.
+          t.queue = null; t.next = 0; t.region = null;
+          return;
+        }
+        // Под первый маркер подкладываем сетку и уже видимые штрихи за одно копирование.
+        const front = this.acquire();
+        drawTileBackground(front, level, t, this.grid);
+        if (t.front) {
+          context(front).drawImage(t.front, 0, 0);
+          this.release(t.front);
+          t.approximate = true;
+        }
+        t.front = front;
+        t.background = true;
+        t.empty = false;
+      }
       if(o.id===this.edited?.id&&t.ready)this.saveBase(t,t.front);
       if (t.ready && t.empty) {
         t.front = this.acquire();
@@ -466,11 +495,7 @@ export class TileCache {
         if(above.length)t.overlay=new TileOverlay(()=>this.acquire(),c=>this.release(c),above.some(usesMultiply));
         if(t.background||t.queue.some(o=>o.z<edited.z)){
           t.back=this.acquire();
-          if(t.background){
-            const m={...level.D,e:-t.i*TILE,f:-t.j*TILE};
-            drawBackground(context(t.back),{width:TILE,height:TILE,scale:level.scale,dpr:level.dpr,rotSteps:level.rotSteps,
-              matrix:()=>m,worldBounds:()=>matBBox(matInvert(m),{minX:0,minY:0,maxX:TILE,maxY:TILE})},this.grid);
-          }
+          if(t.background)drawTileBackground(t.back,level,t,this.grid);
         }
       }
       while(t.next<t.queue.length){
@@ -638,6 +663,7 @@ export class TileCache {
     t.front = null;
     t.back = null;
     t.queue = null;
+    t.background = false;
     t.region=null;t.approximate=false;t.canonical=false;
   }
 

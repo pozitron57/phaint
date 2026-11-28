@@ -10,8 +10,8 @@
 //   tabletStats()           что пришло от системы за последний штрих
 //   clipboardImage()        PNG из буфера и логический размер NSImage с учётом Retina
 //   prepareFileDialogs()    заранее создать системную файловую панель, без показа окна
-//   syncWindowTitlebar(handle) убрать заголовок в полном экране, вернуть после выхода
-//   windowStyleMask(handle) маска окна для проверки нативного полного экрана
+//   hideFullscreenTitlebar(handle) скрыть отделившуюся панель заголовка в полном экране
+//   windowInfo(handle)      состояние окна и панели заголовка для проверки полного экрана
 #import <AppKit/AppKit.h>
 #include <node_api.h>
 #include <string.h>
@@ -77,23 +77,32 @@ static NSWindow *WindowArgument(napi_env env, napi_callback_info info) {
   return pointer ? [(__bridge NSView *)pointer window] : nil;
 }
 
-static napi_value SyncWindowTitlebar(napi_env env, napi_callback_info info) {
+// В полном экране AppKit переносит заголовок в дочернее окно. Кнопка даёт его
+// через публичный API; проверка владельца защищает сам холст и другие окна.
+static NSWindow *FullscreenTitlebar(NSWindow *window) {
+  NSWindow *panel=[window standardWindowButton:NSWindowCloseButton].window;
+  return panel && panel.parentWindow==window && panel!=window ? panel : nil;
+}
+
+static napi_value HideFullscreenTitlebar(napi_env env, napi_callback_info info) {
   NSWindow *window=WindowArgument(env,info);
-  if(!window || !NSThread.isMainThread) return Bool(env,false);
-  // Скрытие текста/кнопок оставляет выезжающую плашку AppKit. Убираем сам стиль
-  // заголовка, сохраняя FullScreen и отдельный Space. Меняем только ПОСЛЕ перехода:
-  // возврат Titled до завершения выхода конфликтует с переносом панели в AppKit.
-  NSWindowStyleMask style=window.styleMask;
-  NSWindowStyleMask next=(style & NSWindowStyleMaskFullScreen)
-      ? style & ~NSWindowStyleMaskTitled : style | NSWindowStyleMaskTitled;
-  if(next!=style) window.styleMask=next;
+  if(!NSThread.isMainThread || !(window.styleMask & NSWindowStyleMaskFullScreen)) return Bool(env,false);
+  NSWindow *panel=FullscreenTitlebar(window);
+  if(!panel) return Bool(env,false);
+  // Главный NSWindow сохраняет штатную рамку и поверхность для миниатюры Space.
+  // При выходе AppKit сам возвращает заголовок в обычное окно и убирает дочернее.
+  panel.alphaValue=0;
+  panel.ignoresMouseEvents=YES;
   return Bool(env,true);
 }
 
-static napi_value WindowStyleMask(napi_env env, napi_callback_info info) {
-  NSWindow *window=WindowArgument(env,info); napi_value result;
-  if(window) napi_create_double(env,(double)window.styleMask,&result);
-  else napi_get_null(env,&result);
+static napi_value WindowInfo(napi_env env, napi_callback_info info) {
+  NSWindow *window=WindowArgument(env,info), *panel=FullscreenTitlebar(window);
+  napi_value result, mask;
+  napi_create_object(env,&result);
+  napi_create_double(env,(double)window.styleMask,&mask);
+  napi_set_named_property(env,result,"styleMask",mask);
+  napi_set_named_property(env,result,"titlebarHidden",Bool(env,panel && panel.alphaValue==0 && panel.ignoresMouseEvents));
   return result;
 }
 
@@ -210,8 +219,8 @@ static void Export(napi_env env, napi_value exports, const char *name, napi_call
 
 NAPI_MODULE_INIT() {
   InstallTextRecognition(env,exports);
-  Export(env, exports, "syncWindowTitlebar", SyncWindowTitlebar);
-  Export(env, exports, "windowStyleMask", WindowStyleMask);
+  Export(env, exports, "hideFullscreenTitlebar", HideFullscreenTitlebar);
+  Export(env, exports, "windowInfo", WindowInfo);
   Export(env, exports, "setPresentation", SetPresentation);
   Export(env, exports, "getPresentation", GetPresentation);
   Export(env, exports, "prepareFileDialogs", PrepareFileDialogs);
