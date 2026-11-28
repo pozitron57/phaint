@@ -361,7 +361,7 @@
     "help.gesture.angle": "Applies while drawing or moving an endpoint of a selected line or arrow.",
     "help.gesture.bezier": "Touch or drag on the last or selected line or arrow. Selection handles take priority.",
     "help.gesture.ellipse": "Set each radius independently while drawing from the center.",
-    "help.gesture.grid": "Reverse grid snapping while drawing shapes. Disable snapping when moving selected objects, resizing images or dragging line and arrow endpoints.",
+    "help.gesture.grid": "Reverse grid snapping while drawing shapes or adjusting the amplitude or period of a sine wave. Disable snapping when moving selected objects, resizing images or dragging line and arrow endpoints.",
     "help.gesture.marker": "Draw a straight stroke in 15° increments.",
     "help.gesture.nudgeFast": "Move by two grid cells per keypress at any zoom level.",
     "help.gesture.nudgeFine": "Move by one screen pixel. Takes precedence over faster movement.",

@@ -1,5 +1,5 @@
 // Общий режим сетки: Alt временно обращает настройку; начало/центр фиксируются при касании.
-import type { Pt } from './geom.ts';
+import type { Mat, Pt } from './geom.ts';
 
 export const DEFAULT_GRID_STEP = 24;
 
@@ -7,6 +7,27 @@ export function gridSnap(defaultOn:boolean,alt:boolean):boolean {return defaultO
 
 export function snapPoint(p:Pt,step:number):Pt {
   return {x:Math.round(p.x/step)*step||0,y:Math.round(p.y/step)*step||0};
+}
+
+/** Амплитуда на холсте — расстояние от вершины до средней линии, в том числе после растяжения. */
+export function snapSineAmplitude(amplitude:number,frame:Mat,step:number):number {
+  const heightScale=Math.abs(frame.a*frame.d-frame.b*frame.c)/Math.hypot(frame.a,frame.b);
+  const cell=step/heightScale;
+  return Math.round(amplitude/cell)*cell;
+}
+
+/** frame задаёт мировые координаты. На горизонтали сетки выбираем ближайший допустимый узел. */
+export function snapSinePeriod(period:number,frame:Mat,step:number|null):number {
+  const minimum=12;
+  period=Math.max(minimum,period);
+  if(step===null||Math.abs(frame.b)>1e-9*Math.abs(frame.a))return period;
+  const row=frame.f/step;
+  if(Math.abs(row-Math.round(row))>1e-8)return period;
+  // Считаем вдоль направления волны: отражённая влево синусоида имеет ту же нижнюю границу периода.
+  const scale=Math.abs(frame.a),origin=frame.e*Math.sign(frame.a);
+  const node=Math.round((origin+scale*period)/step);
+  const first=Math.ceil((origin+scale*minimum)/step);
+  return (Math.max(first,node)*step-origin)/scale;
 }
 
 /** start — исходное касание; anchor — уже зафиксированное начало, которое Alt не меняет. */

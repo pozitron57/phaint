@@ -2,7 +2,7 @@
 const {app,test}=window.__phaint;
 const assert=(v,m)=>{if(!v)throw new Error(m);},near=(a,b)=>Math.abs(a-b)<.001;
 const pointer=(type,p)=>test.pointer(type,p.x,p.y,type==='pointerup'?0:.5);
-const handle=()=>app.selection.handles().find(h=>h.name==='amplitude').point;
+const handle=(name='amplitude')=>app.selection.handles().find(h=>h.name===name).point;
 const localScreen=(o,x,y)=>{const m=o.shape.frame;return app.view.toScreen(o.ox+m.a*x+m.c*y+m.e,o.oy+m.b*x+m.d*y+m.f);};
 app.settings.snapToGrid=false;app.view.reset();
 assert(app.settings.sine.amplitude===3*app.settings.grid.step&&app.settings.sine.period===8*app.settings.grid.step,'стандартные 3 и 8 клеток');
@@ -41,4 +41,33 @@ const saved=app.selection.selected;
 pointer('pointerdown',handle());pointer('pointermove',zero);test.key('Escape');pointer('pointerup',zero);
 assert([...app.doc.values()][0]===saved,'Esc возвращает исходную геометрию');
 app.selection.show(saved);await test.idle();await test.shot('transformed');
-return {ok:true,amplitude,period:initial.shape.period,reflection:true,zero:true,undo:true,svg:true,transformed:true};
+
+// Начало между вертикалями, средняя линия точно на горизонтали. Вид повёрнут отдельно от фигуры.
+app.doc.replace([]);app.history.clear();app.view.restore({x:168,y:0,scale:1,rotSteps:0});
+app.settings.grid.step=24;app.settings.snapToGrid=false;
+const from=app.view.toScreen(13,0),to=app.view.toScreen(368,0);
+app.selectTool('sine',false);await test.pen([[from.x,from.y,.5],[to.x,to.y,.5]],1);
+app.selectTool('select',false);const wave=[...app.doc.values()][0];app.selection.show(wave);
+app.view.zoomAt(from.x,from.y,1.25);app.view.rotate(1);
+const up=code=>window.dispatchEvent(new KeyboardEvent('keyup',{code,bubbles:true}));
+const selected=()=>app.selection.selected;
+for(const defaultOn of [true,false]){
+  app.settings.snapToGrid=defaultOn;app.settings.grid.enabled=false;
+  for(const [name,raw,snapped] of [['period',174,179],['amplitude',57,48]]){
+    const h=handle(name),target=name==='period'?localScreen(wave,raw,0):localScreen(wave,wave.shape.period/4,-raw);
+    const grip={x:h.x+2,y:h.y+1},tip={x:target.x+2,y:target.y+1};
+    pointer('pointerdown',grip);pointer('pointermove',tip);
+    assert(near(selected().shape[name],defaultOn?snapped:raw),name+' учитывает настройку и смещение захвата');
+    test.key('AltLeft');assert(near(selected().shape[name],defaultOn?raw:snapped),name+' сразу обращает привязку по Alt');
+    up('AltLeft');pointer('pointerup',tip);
+    assert(near(selected().shape[name],defaultOn?snapped:raw),name+' возвращает прежний режим');
+    app.undo();assert(selected()===wave,name+' отменяется целиком');
+    pointer('pointerdown',grip);pointer('pointermove',tip);pointer('pointerup',grip);
+    assert(selected()===wave&&app.history.canRedo,name+' возврат на место сохраняет повтор');
+  }
+}
+app.settings.grid.enabled=true;app.settings.snapToGrid=true;app.view.reset();
+const targetPeriod=localScreen(wave,174,0);
+pointer('pointerdown',handle('period'));pointer('pointermove',targetPeriod);pointer('pointerup',targetPeriod);
+app.renderer.invalidateScene();await test.idle();await test.shot('grid');
+return {ok:true,amplitude,period:initial.shape.period,reflection:true,zero:true,undo:true,svg:true,transformed:true,grid:true};

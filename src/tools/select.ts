@@ -13,7 +13,7 @@ import { bendable, nextControlIndex, drawBezierControls, withoutControlAt } from
 import type { KeyLike } from '../core/actions.ts';
 import { reorderObjects, type ObjectOrder } from '../core/order.ts';
 import { ImageSnap } from '../core/image-snap.ts';
-import { snapPoint, snapSegment } from '../core/snap.ts';
+import { gridSnap, snapPoint, snapSegment, snapSineAmplitude, snapSinePeriod } from '../core/snap.ts';
 import { selectionMoveAnchor } from '../view/move-anchor.ts';
 
 type Mode = 'none'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY';
@@ -208,7 +208,8 @@ export class SelectTool implements Tool {
       this.pivot=view.toWorld(target.x,target.y);this.app.renderer.invalidateLive();return;
     }
     let m=identity(),unchanged=Math.abs(s.x-this.start.x)+Math.abs(s.y-this.start.y)<.01;
-    const snap=!unchanged&&!this.app.input.held('gesture.grid',s);
+    const gridModifier=this.app.input.held('gesture.grid',s);
+    const snap=!unchanged&&!gridModifier;
     const {snapToGrid,snapToImages,grid}=this.app.settings;
     const gridStep=snap&&snapToGrid?grid.step:null;
     if(this.mode==='move'){
@@ -243,13 +244,26 @@ export class SelectTool implements Tool {
       }
     }else{
       const o=this.originals[0];if(o.kind!=='stroke'||!o.shape)return;
-      const shape={...o.shape},local=matApply(matInvert(shape.frame),p.x-o.ox,p.y-o.oy);
-      if(this.mode==='amplitude'){
-        shape.amplitude=Math.abs(local.y);
-        // Переход через ось отражает волну и ручку, не делая матрицу вырожденной в нуле.
-        if(local.y>0)shape.frame={...shape.frame,c:-shape.frame.c,d:-shape.frame.d};
+      const shape={...o.shape},inverse=matInvert(shape.frame),local=matApply(inverse,p.x-o.ox,p.y-o.oy);
+      if(this.mode==='amplitude'||this.mode==='period'){
+        const frame=shape.frame;
+        // Смещение от места захвата, в системе фигуры. Перо может попасть на край квадратика.
+        const dx=p.x-a.x,dy=p.y-a.y;
+        const delta=this.mode==='amplitude'?inverse.b*dx+inverse.d*dy:inverse.a*dx+inverse.c*dy;
+        if(!Number.isFinite(delta))return;
+        const useGrid=gridSnap(snapToGrid,gridModifier);
+        if(this.mode==='amplitude'){
+          const y=delta-shape.amplitude;
+          shape.amplitude=useGrid?snapSineAmplitude(Math.abs(y),frame,grid.step):Math.abs(y);
+          if(y>0&&shape.amplitude>0)shape.frame={...frame,c:-frame.c,d:-frame.d};
+        }else{
+          const period=Math.abs(shape.period+delta);
+          shape.period=snapSinePeriod(period,{...frame,e:o.ox+frame.e,f:o.oy+frame.f},useGrid?grid.step:null);
+        }
+        if(unchanged||Math.abs(delta)<1e-9||(shape.frame===frame&&shape.amplitude===o.shape.amplitude&&shape.period===o.shape.period)){
+          this.app.history.cancelGroup(this.group);return;
+        }
       }
-      if(this.mode==='period')shape.period=Math.max(12,Math.abs(local.x));
       if(this.mode==='length')shape.cycles=Math.min(1000,Math.max(0,local.x/shape.period));
       if(this.mode==='bend')shape.bend=local.y-shape.height/2;
       if(this.mode==='axisX'||this.mode==='axisY'){
