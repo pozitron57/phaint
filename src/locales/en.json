@@ -357,7 +357,7 @@
     "help.file.recent": "Open the last file you opened or saved, even after restarting. Exporting a copy keeps this choice.",
     "help.file.save": "Save the drawing as SVG. With a selection, save the selected objects in a separate file.",
     "help.filesAndClipboard": "Files and clipboard",
-    "help.gesture.addSelection": "Click to toggle an object in the group. Drag a box to add objects.",
+    "help.gesture.addSelection": "Click to toggle one object. Drag a box to deselect the selected objects fully inside it. If it encloses only unselected objects, it adds them.",
     "help.gesture.angle": "Applies while drawing or moving an endpoint of a selected line or arrow.",
     "help.gesture.bezier": "Touch or drag on the last or selected line or arrow. Selection handles take priority.",
     "help.gesture.ellipse": "Set each radius independently while drawing from the center.",

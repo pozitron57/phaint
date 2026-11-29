@@ -39,6 +39,18 @@ await reset();tool('line');app.settings.line.width=4;
 await drag([250,220],[430,240]);await drag([250,320],[430,340]);await drag([800,500],[1000,600]);
 tool('select');app.selection.show([...app.doc.values()][0]);await drag([340,230],[340,230],{metaKey:true});assert(app.selection.objects.length===0,'Cmd-клик в центре снимает объект, не перетаскивает центр поворота');
 await drag([200,180],[500,280]);assert(app.selection.objects.length===1,'рамка выбирает только целиком попавшие объекты');await drag([200,280],[500,390],{metaKey:true});assert(app.selection.objects.length===2,'Cmd-рамка добавляет объект к группе');
+const [firstLine,secondLine,thirdLine]=[...app.doc.values()],selectionState=app.history.state;
+await drag([500,390],[200,180],{metaKey:true});
+assert(!app.selection.objects.length,'обратная Cmd-рамка снимает выделение сразу с двух объектов');
+app.selection.showObjects([firstLine,thirdLine]);
+pointer('pointerdown',805,503,{metaKey:true}); // Начинаем на третьей линии; в рамку входит лишь её конец.
+pointer('pointermove',200,180);pointer('pointerup',200,180);
+assert(app.selection.objects.length===1&&app.selection.selected===thirdLine,'смешанная рамка исключает первую линию, оставляет третью и не добавляет вторую');
+await test.idle();await test.shot('selection-subtract');
+await drag([805,503],[807,504],{metaKey:true});
+assert(!app.selection.objects.length,'небольшое дрожание пера сохраняет одиночный Cmd-клик');
+assert(app.history.state===selectionState&&[...app.doc.values()].every((o,i)=>o===[firstLine,secondLine,thirdLine][i]),'вычитание меняет только выделение');
+await drag([200,180],[500,390]);
 const old=app.selection.objects.map(o=>({id:o.id,ox:o.ox,oy:o.oy}));
 await drag([300,270],[370,310]);assert(app.selection.objects.every((o,i)=>o.ox===old[i].ox+70),'перенос всей группы за промежуток');
 test.key('KeyZ',{metaKey:true});assert(app.selection.objects.every((o,i)=>o.ox===old[i].ox),'перенос отменён одним шагом');

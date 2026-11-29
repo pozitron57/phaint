@@ -16,7 +16,8 @@ import { ImageSnap } from '../core/image-snap.ts';
 import { gridSnap, snapPoint, snapSegment, snapSineAmplitude, snapSinePeriod } from '../core/snap.ts';
 import { selectionMoveAnchor } from '../view/move-anchor.ts';
 
-type Mode = 'none'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY';
+const DRAG_THRESHOLD = 5; // экранные пиксели
+type Mode = 'none'|'selectionClick'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY';
 type Handle = {name:Mode;point:Pt;corner?:number;anchor?:Pt;tip?:Pt};
 function sameTransform(a:Mat,b:Mat,zoom:number):boolean {
   return Math.abs(a.a-b.a)+Math.abs(a.b-b.b)+Math.abs(a.c-b.c)+Math.abs(a.d-b.d)<1e-10
@@ -39,7 +40,7 @@ export class SelectTool implements Tool {
   private corner=0;
   private group:object={};
   private keyMove:{code:string;group:object}|null=null;
-  private add=false;
+  private modifySelection=false;
   private pivot:Pt|null=null;
   private initialPivot:Pt|null=null;
   private initialManualPivot=false;
@@ -141,7 +142,7 @@ export class SelectTool implements Tool {
     const additive=additiveOverride??this.app.input.held('gesture.addSelection',s);
     this.moveStarted=false;this.imageSnap=null;this.moveAnchor=undefined;this.lastResize=null;
     this.initialManualPivot=this.pivot!==null;
-    this.start=this.last={x:s.x,y:s.y};this.group={};this.add=additive;this.originals=[...this.objects];this.box=this.screenBox();this.initialPivot=this.objects.length?this.center():null;
+    this.start=this.last={x:s.x,y:s.y};this.group={};this.modifySelection=additive;this.originals=[...this.objects];this.box=this.screenBox();this.initialPivot=this.objects.length?this.center():null;
     const distance=(p:Pt)=>Math.hypot(p.x-s.x,p.y-s.y);
     const centerResize=this.app.input.held('gesture.resizeCenter',s);
     const additiveResize=additive&&this.app.input.held('gesture.resizeFree',s);
@@ -173,7 +174,10 @@ export class SelectTool implements Tool {
     const candidates=this.app.doc.query({minX:p.x-pad,minY:p.y-pad,maxX:p.x+pad,maxY:p.y+pad});
     const found=this.picker.nearest(candidates,p,this.app.view.scale);
     if(found){
-      if(additive){this.set(this.objects.some(o=>o.id===found.id)?this.objects.filter(o=>o.id!==found.id):[...this.objects,found]);this.mode='none';}
+      if(additive){
+        this.mode='selectionClick';
+        this.set(this.objects.some(o=>o.id===found.id)?this.objects.filter(o=>o.id!==found.id):[...this.objects,found]);
+      }
       else{
         this.set([found]);this.mode='move';this.originals=[found];this.box=this.screenBox();
         this.initialManualPivot=false;this.initialPivot=this.center();
@@ -193,12 +197,17 @@ export class SelectTool implements Tool {
   }
   move(samples:PenSample[]):void {
     const s=samples.at(-1);if(!s)return;this.last={x:s.x,y:s.y};
+    if(this.mode==='selectionClick'){
+      if(!samples.some(p=>Math.hypot(p.x-this.start.x,p.y-this.start.y)>=DRAG_THRESHOLD))return;
+      // Рамка заменяет действие одиночного касания и применяется к исходной группе.
+      this.mode='box';this.set(this.originals);
+    }
     if(this.mode==='box'){this.app.renderer.invalidateLive();return;}
     if(this.mode==='none'||!this.originals.length)return;
     // Выбор происходит при касании, перенос — только после осмысленного движения.
     // Порог экранный, поэтому одинаков при любом масштабе и на Retina.
     if(!this.moveStarted&&(this.mode==='move'||this.mode==='startpoint'||this.mode==='endpoint')){
-      if(Math.hypot(s.x-this.start.x,s.y-this.start.y)<5)return;
+      if(Math.hypot(s.x-this.start.x,s.y-this.start.y)<DRAG_THRESHOLD)return;
       this.moveStarted=true;if(this.editingShape())this.app.renderer.busy=true;
       if(this.mode==='move')this.imageSnap=ImageSnap.forSelection(this.originals);
     }
@@ -357,7 +366,13 @@ export class SelectTool implements Tool {
         if(isLocked(o)||(o.kind==='vector'&&o.background))return false;const r=this.screenBox([o])!;
         return r.minX>=b.minX&&r.maxX<=b.maxX&&r.minY>=b.minY&&r.maxY<=b.maxY;
       });
-      this.mode='none';this.set([...new Map([...(this.add?this.originals:[]),...found].map(o=>[o.id,o])).values()]);
+      let next=found;
+      if(this.modifySelection){
+        const enclosed=new Set(found.map(o=>o.id));
+        const remaining=this.originals.filter(o=>!enclosed.has(o.id));
+        next=remaining.length<this.originals.length?remaining:[...this.originals,...found];
+      }
+      this.mode='none';this.set(next);
     }
     this.app.history.endGroup(this.group);this.mode='none';this.originals=[];this.imageSnap=null;this.pivotSnapped=false;this.pivotSnap=null;this.app.renderer.busy=false;this.app.renderer.invalidateLive();
   }

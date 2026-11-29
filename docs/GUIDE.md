@@ -29,7 +29,9 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 
 **Tab** cycles through your drawing colors in order. Open **⌘, → Tab colors** to change a swatch, add or remove colors, or move them up and down. Click **Save** to apply the list. **Shift+Tab** opens the full palette.
 
-**X** selects an object. Drag a box around several objects, or ⌘-click to add or remove one. Drag inside the selection to move it, use a corner to resize or flip it, and drag the round handle to rotate. The arrow keys nudge selected objects. When the selection is empty, they pan the canvas. The coloured handles adjust shape parameters, such as the period of a sine wave. Press **B** for the current tool or selection settings.
+**X** selects an object. Drag a box around several objects, or ⌘-click to add or remove one. To deselect several objects, hold ⌘, drag a box fully around them and lift the pen. If the box encloses only unselected objects, it adds them to the selection.
+
+Drag inside the selection to move it, use a corner to resize or flip it, and drag the round handle to rotate. The arrow keys nudge selected objects. When the selection is empty, they pan the canvas. The coloured handles adjust shape parameters, such as the period of a sine wave. Press **B** for the current tool or selection settings.
 
 **G** shows or hides the grid. **Shift+G** opens grid spacing, grid snapping and image snapping. A hidden grid can still snap. Option temporarily reverses grid snapping while drawing a shape. Press **V** to paste a clipboard image at the pointer, or **Option+V** for exact placement. Use **⌘C / ⌘V** to copy and paste selected objects.
 
