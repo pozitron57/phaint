@@ -1,6 +1,7 @@
 # Phaint
-
- <img src="assets/icon.svg" width="80" height="80" alt="Иконка Phaint"> [English](README.md) · [Скачать для macOS](https://github.com/pozitron57/phaint/releases/latest)
+<img src="assets/icon.svg" width="90" height="90" alt="Иконка Phaint">
+ 
+[English](README.md) · [Скачать для macOS](https://github.com/pozitron57/phaint/releases/latest)
 
 Phaint (physical paint) — векторная доска-рисовалка для преподавания онлайн.
 По мотивам MyPaint и xournal++.
