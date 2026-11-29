@@ -1,5 +1,5 @@
 # Phaint
-<img src="assets/icon.svg" width="90" height="90" alt="Иконка Phaint">
+<img src="assets/icon.svg" width="100" height="100" alt="Иконка Phaint">
  
 [English](README.md) · [Скачать для macOS](https://github.com/pozitron57/phaint/releases/latest)
 
