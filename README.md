@@ -1,5 +1,7 @@
 # Phaint
 
+<img src="assets/icon.svg" width="64" height="64" alt="Phaint app icon">
+
 [Русская версия](README.ru.md) · [Download for macOS](https://github.com/pozitron57/phaint/releases/latest)
 
 Phaint (physical paint) is a vector whiteboard for online teaching. Inspired by MyPaint and Xournal++, it includes drawing tools for physics teachers.

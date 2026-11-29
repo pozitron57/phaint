@@ -12,7 +12,11 @@ const skip = ['/dist/e2e'];
 const dmg = process.argv.includes('--dmg');
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const out = process.argv.find(arg => arg.startsWith('--out='))?.slice(6) || (dmg ? join('release', version) : 'release');
-if (dmg) execFileSync('lipo', ['dist/phaint_native.node', '-verify_arch', 'arm64', 'x86_64']);
+if (dmg) {
+  for (const arch of ['arm64', 'x86_64']) {
+    execFileSync('lipo', ['dist/phaint_native.node', '-verify_arch', arch]);
+  }
+}
 
 const [appDir] = await packager({
   dir: '.',
