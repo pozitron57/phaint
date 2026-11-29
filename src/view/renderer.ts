@@ -7,6 +7,7 @@ import type { Obj } from '../core/types.ts';
 import type { GridSettings } from '../core/settings.ts';
 import { drawBackground } from './grid.ts';
 import { TileCache } from './tiles.ts';
+import type { RotationPreview } from './rotation-preview.ts';
 import type { Viewport } from './viewport.ts';
 
 /** После последнего шага плавного масштабирования ждём столько мс и перерисовываем плитки начисто. */
@@ -42,6 +43,8 @@ export class Renderer {
   private watchdog = 0;
   private timer = 0;
   private sceneDirty = true;
+  private rotationPreview:RotationPreview|null=null;
+  private settlingPreview=false;
   private liveDirty = false;
   private liveUsed = false;
   private liveDraw: LiveDraw | null = null;
@@ -58,6 +61,7 @@ export class Renderer {
     this.lctx = live.getContext('2d') as CanvasRenderingContext2D;
     this.tiles = new TileCache(doc, grid);
     doc.onChange((change) => {
+      if(this.settlingPreview||change.reset)this.setRotationPreview(null);
       this.tiles.onChange(change);
       this.sceneDirty = true;
       this.request();
@@ -115,6 +119,16 @@ export class Renderer {
     this.request();
   }
 
+  setRotationPreview(preview:RotationPreview|null):void {
+    if(this.rotationPreview!==preview)this.rotationPreview?.dispose();
+    this.rotationPreview=preview;this.settlingPreview=false;this.invalidateScene();
+  }
+
+  /** Держим последний угол на экране, пока все видимые плитки не готовы к замене. */
+  finishRotationPreview():void {
+    if(this.rotationPreview){this.settlingPreview=true;this.invalidateScene();}
+  }
+
   request(): void {
     if (this.raf) return;
     this.raf = requestAnimationFrame(this.frame);
@@ -159,12 +173,16 @@ export class Renderer {
     const t1 = performance.now();
     // Пока перо рисует, плиткам достаётся минимум; пока вид движется — умеренно; в покое — почти весь кадр.
     const budget = this.busy ? BUDGET_BUSY : t0 - this.movedAt < QUIET_MS ? BUDGET_MOVING : BUDGET_QUIET;
-    if (this.tiles.work(v, budget, !this.busy)) this.sceneDirty = true;
+    if (this.tiles.work(v, budget, !this.busy)&&!this.rotationPreview) this.sceneDirty = true;
+    if(this.settlingPreview&&this.tiles.visibleReady){
+      this.rotationPreview?.dispose();this.rotationPreview=null;this.settlingPreview=false;this.sceneDirty=true;
+    }
     const t2 = performance.now();
     if (this.sceneDirty) {
       this.sceneDirty = false;
       drawBackground(this.sctx, v, this.grid);
-      this.tiles.compose(this.sctx, v);
+      if(this.rotationPreview)this.rotationPreview.draw(this.sctx);
+      else this.tiles.compose(this.sctx, v);
     }
     const t3 = performance.now();
     if (this.liveDirty) {

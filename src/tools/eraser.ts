@@ -1,6 +1,6 @@
 // Ластик вырезает участки собственных штрихов. Поиск только в рамке движения через R-дерево;
 // один контакт пера объединяет все изменения в один шаг истории.
-// По флажку маскирует исходный SVG; вставленные картинки не трогает.
+// Общий флажок разрешает маскировать внешний SVG и растровые картинки.
 import { matInvert } from '../core/geom.ts';
 import { objectMatrix } from '../core/transform.ts';
 import { coordinateAxes, dashedPoints, arrowHeads, identity, strokeLoops } from '../core/shapes.ts';
@@ -45,7 +45,7 @@ export class EraserTool implements Tool {
       maxX:Math.max(from.x,to.x)+r,maxY:Math.max(from.y,to.y)+r});
     const added: Obj[]=[], removed: Obj[]=[];
     for (let o of candidates) {
-      if(o.kind==='image'||isLocked(o)) continue;
+      if(isLocked(o)) continue;
       const original=o;
       if(o.kind==='stroke'&&(o.shape?.kind==='arrow'||o.shape?.kind==='coordinates')&&o.shape.headType==='filled'){
         // Сохраняем точный закрашенный наконечник при частичном стирании.
@@ -58,7 +58,7 @@ export class EraserTool implements Tool {
         if(strokeIntersectsSweep(o,from,to,r)&&(!(o.erasures?.length||o.clip)||this.maskedMarkerHit(o,from,to,r)))removed.push(o);
         continue;
       }
-      if(o.kind==='svg'||o.kind==='vector') {
+      if(o.kind!=='stroke') {
         if((!this.app.settings.eraser.original&&!(o.kind==='vector'&&o.native))||(o.kind==='vector'&&o.background)) continue;
         const m=matInvert(objectMatrix(o));
         const next={...o,erasures:[...(o.erasures??[]),[from.x,from.y,to.x,to.y,r,m.a,m.b,m.c,m.d,m.e,m.f]]};

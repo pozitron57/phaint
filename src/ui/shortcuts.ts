@@ -12,7 +12,7 @@ export class ShortcutSettings {
   private dialog:HTMLDialogElement|null=null;
   private draft:Record<string,string[]>={};
   private colors:string[]=[];
-  private section:'keys'|'colors'='keys';
+  private section:'keys'|'keyboard'|'colors'='keys';
   private group='all';
   private filter='';
   private changedOnly=false;
@@ -55,7 +55,7 @@ export class ShortcutSettings {
     const dialog=h('dialog',{class:'shortcut-dialog','aria-label':t('panel.settings')});this.dialog=dialog;
     const title=h('h2',{},t('panel.settings'));
     const close=h('button',{class:'shortcut-close',title:t('settings.closeWithoutSaving'),'aria-label':t('settings.closeWithoutSaving'),onclick:()=>this.close()},icon('close'));
-    const select=h('select',{onchange:()=>{this.choices.language=select.value as Language;}},
+    const select=h('select',{onchange:()=>{this.choices.language=select.value as Language;showKeyboard();}},
       ...languages.map(({code,name})=>h('option',{value:code,lang:code},name)));
     select.value=this.choices.language??currentLanguage();
     const languageLabel=h('label',{class:'settings-language'},t('settings.language'),select);
@@ -80,22 +80,36 @@ export class ShortcutSettings {
     const table=h('section',{class:'shortcut-table'},h('div',{class:'shortcut-columns'},h('span',{},t('settings.action')),h('span',{},t('settings.shortcutsTab'))),this.rows);
     const layout=h('div',{class:'shortcut-layout'},nav,table);
     const colors=colorCycleEditor(this.colors);
+    const image=h('img',{alt:t('keyboard.description')});
+    image.draggable=false;
+    const zoom=h('button',{type:'button','aria-pressed':'false',title:t('settings.enlargeKeyboard'),onclick:()=>{
+      const expanded=zoom.getAttribute('aria-pressed')!=='true';
+      zoom.setAttribute('aria-pressed',String(expanded));
+      zoom.title=t(expanded?'settings.fitKeyboard':'settings.enlargeKeyboard');
+    }},image);
+    const keyboard=h('section',{class:'keyboard-sheet','aria-label':t('settings.keyboardMap')},zoom);
+    const showKeyboard=():void=>{
+      if(this.section!=='keyboard')return;
+      const file=select.value==='en'?'keyboard.svg':`keyboard.${select.value}.svg`;
+      if(image.getAttribute('src')!==file)image.src=file;
+    };
     const sections=h('nav',{class:'settings-sections','aria-label':t('panel.settings')});
-    this.body=h('div',{class:'shortcut-body'},sections,filters,layout,colors);
+    this.body=h('div',{class:'shortcut-body'},sections,filters,layout,keyboard,colors);
     this.editor=h('section',{class:'shortcut-editor',hidden:true,'aria-live':'polite'});
     this.status=h('span',{class:'shortcut-status','aria-live':'polite'},t('settings.shortcutListHint'));
     const reset=h('button',{class:'btn shortcut-reset',onclick:()=>this.resetAll()},t('settings.restoreDefaults'));
     const cancel=h('button',{class:'btn',onclick:()=>this.close()},t('settings.cancel'));
     this.save=h('button',{class:'btn primary',onclick:()=>{void this.commit();}},t('settings.save'));
     const note=h('p',{class:'shortcut-note'},t('settings.physicalKeysHint'));
-    for(const [id,label] of [['keys','settings.keyboardShortcuts'],['colors','help.tabColors']] as const){
+    for(const [id,label] of [['keys','settings.keyboardShortcuts'],['keyboard','settings.keyboardMap'],['colors','help.tabColors']] as const){
       sections.append(h('button',{type:'button','data-section':id,onclick:()=>{this.section=id;showSection();}},t(label)));
     }
     const showSection=():void=>{
-      const editingColors=this.section==='colors';
       for(const button of sections.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.section===this.section));
-      filters.hidden=layout.hidden=note.hidden=reset.hidden=this.status.hidden=editingColors;
-      colors.hidden=!editingColors;
+      filters.hidden=layout.hidden=note.hidden=reset.hidden=this.status.hidden=this.section!=='keys';
+      colors.hidden=this.section!=='colors';
+      keyboard.hidden=this.section!=='keyboard';
+      showKeyboard();
     };
     showSection();
     dialog.append(this.body,this.editor,note,

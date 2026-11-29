@@ -99,6 +99,8 @@ const BATCH = 16;
 export class TileCache {
   /** Остались недорисованные плитки — нужны ещё кадры. */
   pending = false;
+  /** После work() все плитки в окне показывают текущее положение объектов. */
+  get visibleReady():boolean {return this.cur?.complete??false;}
   /** Качество сглаживания при показе растянутых плиток (во время жеста масштабирования). */
   quality: ImageSmoothingQuality = 'medium';
 

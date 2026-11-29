@@ -104,6 +104,7 @@ export function mergeSettings(raw:unknown):Settings {
   if(raw&&typeof raw==='object'){
     const keys=(raw as {keys?:unknown}).keys;
     if(keys&&typeof keys==='object')for(const [id,list] of Object.entries(keys))if(/^[a-z][A-Za-z0-9.+_-]{0,100}$/.test(id)&&Array.isArray(list)&&list.every(k=>typeof k==='string'&&validCombo(k,'hold')))base.keys[id]=[...new Set(list.map(normalizeCombo))];
+    delete base.keys['style.dots']; // Старое пользовательское назначение удалённого переключателя.
   }return base;
 }
 function merge(obj: object, src: unknown): void {

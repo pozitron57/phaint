@@ -45,7 +45,7 @@ export interface SvgObj {
   readonly bbox: BBox;
 }
 
-export interface ImageObj extends Omit<SvgObj, 'kind' | 'erasures' | 'multiply'> { readonly kind: 'image' }
+export interface ImageObj extends Omit<SvgObj, 'kind' | 'multiply'> { readonly kind: 'image' }
 export type PdfPageObj = (SvgObj | ImageObj) & { readonly pdfPage:PdfPageRef };
 /** Простой путь внешнего SVG; отверстия остаются внутри одного d. */
 export interface VectorObj {

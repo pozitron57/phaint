@@ -8,7 +8,7 @@ export function maskDamage(added:readonly Obj[],removed:readonly Obj[]):BBox|und
   if(!added.length||added.length!==removed.length)return;
   const previous=new Map(removed.map(o=>[o.id,o]));let bounds:BBox|undefined;
   for(const o of added){
-    const old=previous.get(o.id);if(!old||old.kind==='image'||o.kind==='image')return;
+    const old=previous.get(o.id);if(!old)return;
     const a=old as unknown as Record<string,unknown>,b=o as unknown as Record<string,unknown>;
     for(const key of new Set([...Object.keys(a),...Object.keys(b)]))if(key!=='erasures'&&a[key]!==b[key])return;
     const before=old.erasures??[],after=o.erasures??[];

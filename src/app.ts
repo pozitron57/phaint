@@ -259,7 +259,6 @@ export class App {
     const stroke=this.selectedStroke;
     return stroke?strokePattern(stroke):this.inkStyle.dashed?(this.inkStyle.dotted?'dots':'dash'):'solid';
   }
-  toggleDash(mode:'dash'|'dots'='dash'):void {this.setLinePattern(this.linePattern===mode?'solid':mode);}
   cycleLinePattern(direction=1):void {
     const modes=['solid','dash','dots'] as const,mode=modes[(modes.indexOf(this.linePattern)+direction+3)%3];
     this.setLinePattern(mode);

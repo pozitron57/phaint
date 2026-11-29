@@ -45,13 +45,13 @@ test('SVG: исходник и PNG записываются один раз; м�
   const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6foAAAAASUVORK5CYII=';
   const data: DocumentData={...fixture(),baseScale:0.4,objects:[
     {...makeSvg(1,1,-20,30,800,600,source),erasures:[[15,20,90,45,12],[100,80,100,80,6]]},
-    makeImage(2,2,40,50,250,125,png),
+    {...makeImage(2,2,40,50,250,125,png),erasures:[[62,70,80,95,7,1,0,0,1,-40,-50]]},
   ]};
   for(const svgVersion of ['1.1','2.0'] as const){
     const svg=await encodeSvg({...data,svgVersion});
     assert.equal(svg.split(source).length,2);
     assert.equal(svg.split(png).length,2);
-    assert.match(svg,/<mask /);
+    assert.match(svg,/<mask id="phaint-mask-2"/);
     if(svgVersion==='1.1'){
       assert.match(svg,/<svg\b[^>]* version="1\.1"[^>]* xmlns:xlink=/);
       assert.match(svg,/ xlink:href="data:image\/png/);

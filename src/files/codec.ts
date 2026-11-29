@@ -59,7 +59,8 @@ function decodePoints(s: string): Float32Array {
 /** Компактная резервная копия: не строит SVG-контуры и не дублирует изображение. */
 export function encodeData(data: DocumentData, references = false, vectorPrefix='phaint-'): string {
   const importedMultiply=data.objects.some(o=>(o.kind==='svg'||o.kind==='vector')&&o.multiply);
-  return JSON.stringify({version:importedMultiply?7:data.objects.some(o=>isPdfPage(o)&&o.kind==='svg')?6:data.pdf?5:data.objects.some(o=>o.kind==='stroke'&&o.dash?.dots)?4:data.objects.some(o=>o.clip)?3:2,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
+  const maskedImage=data.objects.some(o=>o.kind==='image'&&o.erasures?.length);
+  return JSON.stringify({version:maskedImage?8:importedMultiply?7:data.objects.some(o=>isPdfPage(o)&&o.kind==='svg')?6:data.pdf?5:data.objects.some(o=>o.kind==='stroke'&&o.dash?.dots)?4:data.objects.some(o=>o.clip)?3:2,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
     vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,
     objects:data.objects.map(o=>{
       const {bbox,...fields}=o;
@@ -86,7 +87,7 @@ function readArrowHead(s: Record<string, unknown>): ArrowHeadStyle {
 export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
   const raw = object(JSON.parse(text));
-  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7].includes(raw.version)) throw new Error(t('error.documentVersion'));
+  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7,8].includes(raw.version)) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   let pointBytes = 0;
@@ -147,15 +148,13 @@ export function decodeData(text: string): DocumentData {
         if(!Number.isInteger(index)||o.matrix||o.clip||o.erasures)throw new Error(t('error.pdfPage'));
         return {...value,pdfPage:{index,transform:matrix(page.transform)}};
       };
+      let media:SvgObj|ImageObj;
       if(o.kind==='image') {
         if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(o.source)) throw new Error(t('error.image'));
-        return pageRef(clipped(withMatrix(makeImage(id,z,x,y,width,height,o.source),o.matrix)));
-      }
-      const svg={...withMatrix(makeSvg(id,z,x,y,width,height,o.source),o.matrix),...blend};
-      if(o.erasures!==undefined) {
-        return pageRef(clipped({...svg,erasures:marks(o.erasures)}));
-      }
-      return pageRef(clipped(svg));
+        media=makeImage(id,z,x,y,width,height,o.source);
+      }else media={...makeSvg(id,z,x,y,width,height,o.source),...blend};
+      if(o.erasures!==undefined)media={...media,erasures:marks(o.erasures)};
+      return pageRef(clipped(withMatrix(media,o.matrix)));
     }
     throw new Error(t('error.object'));
   });
@@ -309,7 +308,7 @@ export async function svgArtwork(data:DocumentData,precision:number) {
         ? `<image width="${o.width}" height="${o.height}" ${legacy ? 'xlink:href' : 'href'}="${o.source}"/>`
         : isPdfPage(o) ? pdfPageSvgVersion(source,version) : source;
       const asset=`<!--phaint-asset-${o.id}-->${content}<!--phaint-end-${o.id}-->`;
-      const body=o.kind==='svg' ? erase(asset,o.width,o.height,o.erasures,`${prefix}mask-${o.id}`,0,0,matrixScale(o.matrix)) : asset;
+      const body=erase(asset,o.width,o.height,o.erasures,`${prefix}mask-${o.id}`,0,0,matrixScale(o.matrix));
       parts.push(`<g${o.kind==='svg'&&o.multiply?multiplyStyle:''} transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
     }
   }

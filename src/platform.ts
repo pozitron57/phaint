@@ -10,7 +10,7 @@ import { abortable, checkCancelled } from './core/cancel.ts';
 
 export interface ClipboardImage { dataURL: string; width: number; height: number }
 /** Обрезка в долях исходного изображения, пары x/y с началом сверху слева. */
-export interface ImageTextSource { source:string; clip?:number[] }
+export interface ImageTextSource { source:string; clip?:number[]; erasures?:Float64Array }
 export type ImageTextResult = 'copied'|'empty'|'superseded'|'cancelled';
 
 export interface Platform {

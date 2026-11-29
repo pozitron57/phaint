@@ -40,7 +40,6 @@ export function registerActions(app: App): void {
   add('style.dotted',t('action.style.dotted'),['Digit3'],()=>app.setLinePattern('dots'));
   add('style.dash',t('action.style.dash'),[],()=>app.cycleLinePattern());
   add('style.previous',t('action.style.previous'),['Shift+Digit2'],()=>app.cycleLinePattern(-1));
-  add('style.dots',t('action.style.dots'),['Digit5'],()=>app.toggleDash('dots'));
   add('style.perTool',t('action.style.perTool'),['F5'],()=>app.setStylePerTool(!app.settings.stylePerTool));
   add('tool.select', t('action.tool.select'), ['KeyX'], () => app.selectTool('select'));
   add('tool.space',t('action.tool.space'),['Cmd+Shift+KeyV'],()=>app.selectTool('space'));

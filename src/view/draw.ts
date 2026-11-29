@@ -85,7 +85,7 @@ export function objPath(o: StrokeObj): Path2D {
 export function vectorPath(o: VectorObj):Path2D {
   let path=paths.get(o);if(!path){path=new Path2D(o.d);paths.set(o,path);}return path;
 }
-export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, D: Mat, ex: number, ey: number): void {
+export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, D: Mat, ex: number, ey: number, pickImageBounds=false): void {
   const m=matMul({...D,e:ex,f:ey},objectMatrix(o));
   ctx.setTransform(m.a,m.b,m.c,m.d,m.e,m.f);
   ctx.save();
@@ -99,9 +99,12 @@ export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, D: Mat, ex: numbe
       if(o.fill!=='none'){g.fillStyle=o.fill;g.fill(path,o.fillRule);}
       if(o.stroke!=='none'&&o.strokeWidth>0){g.strokeStyle=o.stroke;g.lineWidth=o.strokeWidth;g.lineCap=o.linecap;g.lineJoin=o.linejoin;g.stroke(path);}
       g.restore();
+    } else if(o.kind==='image'&&pickImageBounds){
+      // В X выбираются и прозрачные поля PNG. Маска ластика и обрезка действуют как на холсте.
+      g.fillStyle='#000';g.fillRect(0,0,o.width,o.height);
     } else {const img=pdfImages.get(o)??images.get(o);if(img)g.drawImage(img,0,0,o.width,o.height);}
   };
-  if(o.kind!=='image'&&o.erasures?.length){
+  if(o.erasures?.length){
     const c=scratch??=document.createElement('canvas');
     if(c.width!==ctx.canvas.width||c.height!==ctx.canvas.height){c.width=ctx.canvas.width;c.height=ctx.canvas.height;}
     const g=c.getContext('2d',{willReadFrequently:true})!;

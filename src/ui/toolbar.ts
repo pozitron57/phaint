@@ -27,7 +27,7 @@ export class Toolbar {
       this.button('tool.sine','sine','action.tool.sine'),
       this.button('tool.parabola','parabola','action.tool.parabola'),
       this.button('tool.hyperbola','hyperbola','action.tool.hyperbola'),
-      this.button('style.dash','dash','action.style.dashed'),
+      this.button('style.dash','solid','action.style.solid'),
       this.button('tool.eraser','eraser','action.tool.eraser'),
       this.button('eraser.original','original','action.eraser.original'),
       this.button('tool.select', 'select', 'action.tool.select'),
@@ -81,7 +81,7 @@ export class Toolbar {
       else if (b.action === 'style.dash') {
         active=app.linePattern!=='solid';
         const mode=app.linePattern;
-        if(b.el.dataset.mode!==mode){b.el.dataset.mode=mode;b.el.replaceChildren(icon(mode==='solid'?'line':mode));}
+        if(b.el.dataset.mode!==mode){b.el.dataset.mode=mode;b.el.replaceChildren(icon(mode));}
         title=t(({solid:'action.style.solid',dash:'action.style.dashed',dots:'panel.dottedLine'} as const)[mode])+t('panel.nextStyle');
       }
       else if (b.action === 'ui.brush') active = app.panels.brush.open;

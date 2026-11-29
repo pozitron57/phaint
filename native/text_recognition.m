@@ -13,6 +13,7 @@
 @property(nonatomic) uint32_t identifier;
 @property(nonatomic,strong) NSData *data;
 @property(nonatomic,strong) NSArray<NSValue *> *clip;
+@property(nonatomic,strong) NSData *erasures;
 @property(nonatomic,strong) VNRecognizeTextRequest *request;
 @property(nonatomic,strong) NSString *text;
 @property(nonatomic,strong) NSString *error;
@@ -71,6 +72,23 @@ static CGImageRef RecognitionImage(PhaintTextRecognition *task) {
     CGContextClosePath(ctx);CGContextClip(ctx);
   }
   CGContextDrawImage(ctx,CGRectMake(0,0,width,height),image);
+  if(task.erasures.length){
+    CGContextTranslateCTM(ctx,0,height);CGContextScaleCTM(ctx,width,-height);
+    CGContextSetRGBFillColor(ctx,1,1,1,1);CGContextSetRGBStrokeColor(ctx,1,1,1,1);
+    CGContextSetLineCap(ctx,kCGLineCapRound);
+    const double *marks=task.erasures.bytes;
+    for(size_t i=0;i<task.erasures.length/sizeof(double)&&!task.cancelled;i+=11){
+      const double *m=marks+i;
+      CGContextSaveGState(ctx);
+      CGContextConcatCTM(ctx,CGAffineTransformMake(m[5],m[6],m[7],m[8],m[9],m[10]));
+      if(m[0]==m[2]&&m[1]==m[3])CGContextFillEllipseInRect(ctx,CGRectMake(m[0]-m[4],m[1]-m[4],2*m[4],2*m[4]));
+      else{
+        CGContextSetLineWidth(ctx,2*m[4]);CGContextMoveToPoint(ctx,m[0],m[1]);
+        CGContextAddLineToPoint(ctx,m[2],m[3]);CGContextStrokePath(ctx);
+      }
+      CGContextRestoreGState(ctx);
+    }
+  }
   CGImageRef result=CGBitmapContextCreateImage(ctx);
   CGContextRelease(ctx);CGImageRelease(image);return result;
 }
@@ -125,7 +143,7 @@ static void RecognizeComplete(napi_env env,napi_status status,void *data) {
 }
 
 static napi_value RecognizeText(napi_env env,napi_callback_info info) {
-  size_t argc=3; napi_value argv[3];napi_get_cb_info(env,info,&argc,argv,NULL,NULL);
+  size_t argc=4; napi_value argv[4];napi_get_cb_info(env,info,&argc,argv,NULL,NULL);
   bool buffer=false;uint32_t identifier=0;void *bytes=NULL;size_t size=0;
   if(argc<2 || napi_is_buffer(env,argv[0],&buffer)!=napi_ok || !buffer ||
      napi_get_value_uint32(env,argv[1],&identifier)!=napi_ok || !identifier ||
@@ -147,6 +165,16 @@ static napi_value RecognizeText(napi_env env,napi_callback_info info) {
         [clip addObject:[NSValue valueWithPoint:NSMakePoint(px,py)]];
       }
       task.clip=clip;
+    }
+  }
+  if(argc>3){
+    bool hasMarks=false;napi_is_buffer(env,argv[3],&hasMarks);
+    if(hasMarks){
+      void *marks=NULL;size_t length=0;
+      if(napi_get_buffer_info(env,argv[3],&marks,&length)!=napi_ok||length%(11*sizeof(double))||length>500000*11*sizeof(double)){
+        napi_throw_error(env,NULL,"error.eraserPath");return NULL;
+      }
+      task.erasures=[NSData dataWithBytes:marks length:length];
     }
   }
   napi_value promise,name;napi_create_promise(env,&task->deferred,&promise);

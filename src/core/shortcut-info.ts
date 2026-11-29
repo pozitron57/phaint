@@ -24,7 +24,6 @@ export function shortcutInfo(id:string):{group:string;description?:LabelKey} {
     'eraser.original':'help.eraser.original',
     'style.dash':'help.style.dash',
     'style.previous':'help.style.previous',
-    'style.dots':'help.style.dots',
     'style.perTool':'help.style.perTool',
     'color.palette':'help.color.palette',
     'color.menu':'help.color.menu',
