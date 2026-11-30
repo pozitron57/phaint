@@ -22,9 +22,9 @@ test('раздвижение: только целиком нижние объе�
   const pdf={...makeSvg(5,5,0,300,400,500,'<svg/>'),pdfPage:{index:0,transform:{a:1,b:0,c:0,d:1,e:0,f:0}}};
   const {doc,history,tool}=setup([above,crossing,below,far,pdf]);
   tool.begin(sample(200,100));tool.move([sample(310,180)]);tool.move([sample(500,240)]);tool.end();
-  assert.equal(doc.get(1),above);assert.equal(doc.get(2),crossing);assert.equal(doc.get(5),pdf);
+  assert.equal(doc.get(1),above);assert.equal(doc.get(2),crossing);assert.equal(doc.get(5)!.oy,pdf.oy+140);
   for(const o of [below,far]){const n=doc.get(o.id)!;assert.equal(n.ox,o.ox);assert.equal(n.oy,o.oy+140);assert.ok(n.kind==='stroke'&&n.pts===o.pts);}
-  history.undo();assert.equal(doc.get(3),below);assert.equal(doc.get(4),far);assert.equal(history.canUndo,false);
+  history.undo();assert.equal(doc.get(5),pdf);assert.equal(doc.get(3),below);assert.equal(doc.get(4),far);assert.equal(history.canUndo,false);
   history.redo();assert.equal(doc.get(4)!.oy,far.oy+140);
 });
 

@@ -2,7 +2,7 @@
 import { t } from '../core/language.ts';
 import type { App } from '../app.ts';
 import { isCancelled } from '../core/cancel.ts';
-import { isLocked, type ImageObj } from '../core/types.ts';
+import { isPdfPage, type ImageObj } from '../core/types.ts';
 import { FileProcessing } from './processing.ts';
 
 /** Капсулы с матрицей в долях ширины/высоты исходного изображения, как у clip. */
@@ -34,7 +34,7 @@ export class ImageText {
       document.activeElement?.closest('input,textarea,select,[contenteditable],dialog'))return;
     app.input.finishCurrent();
     const objects=app.selection?.objects,image=objects?.[0];
-    if(objects?.length!==1 || image?.kind!=='image' || isLocked(image)){
+    if(objects?.length!==1 || image?.kind!=='image' || isPdfPage(image)){
       app.hud.toast(t('file.selectImageForOcr'));return;
     }
     const processing=this.processing=new FileProcessing(t('file.recognizingText'),t('file.textRecognition'));

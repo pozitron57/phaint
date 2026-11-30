@@ -63,7 +63,7 @@ export interface VectorObj {
 }
 export type Obj = StrokeObj | SvgObj | ImageObj | VectorObj;
 export function isPdfPage(o:Obj):o is PdfPageObj {return (o.kind==='image'||o.kind==='svg')&&o.pdfPage!==undefined;}
-export function isLocked(o:Obj):boolean {return isPdfPage(o);}
+export function isLocked(o:Obj):boolean {return o.kind==='vector'&&o.background===true;}
 export function usesMultiply(o:Obj):boolean {
   return o.kind==='stroke'?o.marker===true:(o.kind==='vector'||o.kind==='svg')&&o.multiply===true;
 }

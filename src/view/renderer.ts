@@ -127,7 +127,7 @@ export class Renderer {
 
   /** Держим последнее положение на экране, пока все видимые плитки не готовы к замене. */
   finishTransformPreview():void {
-    if(this.transformPreview){this.settlingPreview=true;this.invalidateScene();}
+    if(this.transformPreview){this.transformPreview.stopRefinement(true);this.settlingPreview=true;this.invalidateScene();}
   }
 
   request(): void {
@@ -185,7 +185,7 @@ export class Renderer {
     if (this.sceneDirty) {
       this.sceneDirty = false;
       drawBackground(this.sctx, v, this.grid);
-      if(this.transformPreview)this.transformPreview.draw(this.sctx);
+      if(this.transformPreview)this.transformPreview.draw(this.sctx,this.tiles,this.grid,this.settlingPreview?undefined:()=>this.invalidateScene());
       else this.tiles.compose(this.sctx, v);
     }
     const t3 = performance.now();

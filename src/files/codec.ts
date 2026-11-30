@@ -20,6 +20,8 @@ import { DEFAULT_SVG_VERSION, SVG11_VERSION, XLINK_NAMESPACE, pdfPageSvgVersion,
 export const MAX_FILE_BYTES = 256 * 1024 * 1024;
 export interface SavedView { scale: number; rotSteps: number; x: number; y: number }
 export interface DocumentData {
+  /** Выделение в SVG/буфере: страницы становятся самостоятельными векторными объектами. */
+  standalonePages?:boolean;
   objects: Obj[]; grid: GridSettings; view: SavedView; baseScale?: number; emptyBounds?:BBox;
   pdf?:PdfSource;
   /** Версия только для текущей записи SVG, независимо от сжатия и metadata. */
@@ -60,7 +62,7 @@ function decodePoints(s: string): Float32Array {
 export function encodeData(data: DocumentData, references = false, vectorPrefix='phaint-'): string {
   const importedMultiply=data.objects.some(o=>(o.kind==='svg'||o.kind==='vector')&&o.multiply);
   const maskedImage=data.objects.some(o=>o.kind==='image'&&o.erasures?.length);
-  return JSON.stringify({version:maskedImage?8:importedMultiply?7:data.objects.some(o=>isPdfPage(o)&&o.kind==='svg')?6:data.pdf?5:data.objects.some(o=>o.kind==='stroke'&&o.dash?.dots)?4:data.objects.some(o=>o.clip)?3:2,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
+  return JSON.stringify({version:data.objects.some(o=>isPdfPage(o)&&(o.matrix||o.clip||o.erasures))?9:maskedImage?8:importedMultiply?7:data.objects.some(o=>isPdfPage(o)&&o.kind==='svg')?6:data.pdf?5:data.objects.some(o=>o.kind==='stroke'&&o.dash?.dots)?4:data.objects.some(o=>o.clip)?3:2,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
     vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,
     objects:data.objects.map(o=>{
       const {bbox,...fields}=o;
@@ -87,7 +89,7 @@ function readArrowHead(s: Record<string, unknown>): ArrowHeadStyle {
 export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
   const raw = object(JSON.parse(text));
-  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7,8].includes(raw.version)) throw new Error(t('error.documentVersion'));
+  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7,8,9].includes(raw.version)) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   let pointBytes = 0;
@@ -145,7 +147,7 @@ export function decodeData(text: string): DocumentData {
       const pageRef=<T extends SvgObj|ImageObj>(value:T):T=>{
         if(o.pdfPage===undefined)return value;
         const page=object(o.pdfPage),index=finite(page.index,0,9999);
-        if(!Number.isInteger(index)||o.matrix||o.clip||o.erasures)throw new Error(t('error.pdfPage'));
+        if(!Number.isInteger(index))throw new Error(t('error.pdfPage'));
         return {...value,pdfPage:{index,transform:matrix(page.transform)}};
       };
       let media:SvgObj|ImageObj;

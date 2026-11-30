@@ -86,7 +86,7 @@ for(const mode of ['move','resize','rotate'])await transform('raster',mode);
 
 // Поворот только картинки под маркером: прежнее место очищается, цвет перекрытия
 // и порядок верхнего слоя совпадают с обычной отрисовкой после отрыва.
-const raster=[...app.doc.values()][0],center=app.view.toScreen(raster.width/2,raster.height/2);
+const raster=[...app.doc.values()][0],center=app.view.toScreen((raster.bbox.minX+raster.bbox.maxX)/2,(raster.bbox.minY+raster.bbox.maxY)/2);
 app.selectTool('marker',false);app.chooseColor('#c9514e');app.widthSettings.width=60;
 await test.pen([[center.x-220,center.y,.5],[center.x+320,center.y,.5]],1);
 app.selectTool('select',false);app.selection.show(raster);await test.idle();

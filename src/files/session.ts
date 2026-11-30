@@ -9,7 +9,8 @@ import { DocumentWorker } from './worker-client.ts';
 import { FileProcessing } from './processing.ts';
 import { abortable, cancellationPoint, checkCancelled, isCancelled } from '../core/cancel.ts';
 import { openSvg, sanitizeSvg } from './svg-import.ts';
-import { bboxUnion, bboxIntersects } from '../core/geom.ts';
+import { objectMatrix, localBounds } from '../core/transform.ts';
+import { bboxUnion, bboxIntersects, matBBox, type BBox } from '../core/geom.ts';
 import { prepareObjects } from '../view/draw.ts';
 import { isPdfPage, usesMultiply, type Obj } from '../core/types.ts';
 import { exportSize } from './codec.ts';
@@ -56,7 +57,10 @@ export class DocumentSession {
     this.savedGrid = this.gridKey();
     const viewChanged=app.view.onChange;
     app.view.onChange=()=>{viewChanged?.();this.pdfView?.schedule();};
-    app.doc.onChange(() => this.changed());
+    app.doc.onChange(change=>{
+      if(this.pdfView&&(change.added.some(isPdfPage)||change.removed.some(isPdfPage)))this.pdfView.schedule();
+      this.changed();
+    });
     app.platform.files.onCommand(command => {
       if (command === 'close') void this.close();
       else if (command === 'open') void this.open();
@@ -148,7 +152,7 @@ export class DocumentSession {
   }
   selectionSnapshot(objects:readonly Obj[]):DocumentData {
     const data=this.snapshot(objects),bounds=objects.map(o=>o.bbox).reduce(bboxUnion);
-    return {...data,view:{...data.view,x:(bounds.minX+bounds.maxX)/2,y:(bounds.minY+bounds.maxY)/2}};
+    return {...data,standalonePages:!!data.pdf,view:{...data.view,x:(bounds.minX+bounds.maxX)/2,y:(bounds.minY+bounds.maxY)/2}};
   }
   export():Promise<boolean> {
     return this.run(async()=>{
@@ -220,27 +224,33 @@ export class DocumentSession {
   }
 
   private async pdfRequest(data:DocumentData,layout:'pages'|'sheet',op:FileProcessing):Promise<PdfExportRequest> {
-    const pages=data.objects.filter(isPdfPage);
-    const objects=data.objects.filter(o=>!isPdfPage(o)),bounds=exportSize(data);
-    const request:PdfExportRequest={source:data.pdf!,layout,bounds,pages:pages.map(o=>({page:o.pdfPage!,x:o.ox,y:o.oy,width:o.width,height:o.height}))};
-    const annotations={...data,pdf:undefined,objects,grid:{...data.grid,enabled:false,save:false}};
-    const layers=async(objects:Obj[],exportBounds:import('../core/geom.ts').BBox):Promise<PdfLayer[]>=>{
-      const groups:Array<{objects:Obj[];multiply:boolean}>=[];
-      for(const o of [...objects].sort((a,b)=>a.z-b.z)){
-        const multiply=usesMultiply(o),last=groups.at(-1);
-        if(!multiply&&last&&!last.multiply)last.objects.push(o);
-        else groups.push({objects:[o],multiply});
+    const ordered=[...data.objects].sort((a,b)=>a.z-b.z);
+    const pages=ordered.filter(isPdfPage).sort((a,b)=>a.pdfPage.index-b.pdfPage.index);
+    const bounds=exportSize(data);
+    const request:PdfExportRequest={source:data.pdf!,layout,bounds,pages:pages.map(o=>({
+      page:o.pdfPage,x:o.ox,y:o.oy,width:o.width,height:o.height,matrix:objectMatrix(o),z:o.z,
+      area:matBBox(objectMatrix(o),localBounds(o)),clip:o.clip,erasures:o.erasures,
+    }))};
+    const annotations={...data,pdf:undefined,grid:{...data.grid,enabled:false,save:false}};
+    const layers=async(objects:Obj[],exportBounds:BBox):Promise<PdfLayer[]>=>{
+      const groups:Obj[][]=[];let ordinary:Obj[]|null=null;
+      for(const o of objects){
+        if(isPdfPage(o)){ordinary=null;continue;}
+        if(usesMultiply(o)){groups.push([o]);ordinary=null;continue;}
+        if(!ordinary){ordinary=[];groups.push(ordinary);}
+        ordinary.push(o);
       }
       const result:PdfLayer[]=[];
-      for(const group of groups)result.push({multiply:group.multiply,svg:await op.worker.run<string>('visual',{...annotations,objects:group.objects,exportBounds},op.signal)});
+      for(const group of groups)result.push({z:group[0].z,multiply:usesMultiply(group[0]),svg:await op.worker.run<string>('visual',{...annotations,objects:group,exportBounds},op.signal)});
       return result;
     };
     if(layout==='sheet'){
       request.grid=data.grid.enabled&&data.grid.save?{step:data.grid.step}:undefined;
-      request.layers=await layers(objects,{minX:bounds.x,minY:bounds.y,maxX:bounds.x+bounds.width,maxY:bounds.y+bounds.height});
-    }else for(let i=0;i<pages.length;i++){
-      const page=pages[i],inside=objects.filter(o=>bboxIntersects(o.bbox,page.bbox));
-      if(inside.length)request.pages[i].layers=await layers(inside,page.bbox);
+      request.layers=await layers(ordered,{minX:bounds.x,minY:bounds.y,maxX:bounds.x+bounds.width,maxY:bounds.y+bounds.height});
+    }else for(const p of request.pages){
+      const area=p.area!;
+      const inside=ordered.filter(o=>(!isPdfPage(o)||o.pdfPage.index===p.page.index)&&bboxIntersects(o.bbox,area));
+      p.layers=await layers(inside,area);
     }
     return request;
   }

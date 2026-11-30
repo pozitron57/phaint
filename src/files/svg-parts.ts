@@ -2,16 +2,15 @@
 // Групповая прозрачность/обрезка сохраняют группу. Multiply накладывается на нижние объекты холста.
 import type { Obj, VectorObj } from '../core/types.ts';
 import { matBBox, type Mat } from '../core/geom.ts';
+import { cancellationPoint } from '../core/cancel.ts';
 import { svgFragment } from './svg-fragment.ts';
 
 const SHAPES=['path','rect','circle','ellipse','line','polyline','polygon'];
 const RESOURCES=['defs','style','title','desc','metadata'];
 
-export function svgParts(source:string,ox:number,oy:number):Obj[]|null {
-  const parsed=new DOMParser().parseFromString(source,'image/svg+xml').documentElement;
+export async function svgParts(root:SVGSVGElement,ox:number,oy:number,signal?:AbortSignal):Promise<Obj[]|null> {
   // Извлечение меняет контекст CSS-селекторов и геометрии, заданной через CSS.
-  if(parsed.querySelector('style'))return null;
-  const root=document.importNode(parsed,true) as unknown as SVGSVGElement;
+  if(root.querySelector('style'))return null;
   const host=document.createElement('div');
   // SVG не должен стоять на текстовой базовой линии: у маленьких страниц это даёт
   // лишний сдвиг в getScreenCTM, который затем увеличивается вместе с рисунком.
@@ -21,7 +20,9 @@ export function svgParts(source:string,ox:number,oy:number):Obj[]|null {
     // Плитки поддерживают обычное наложение и multiply. Для других режимов и
     // фильтров с неограниченной областью сохраняем исходный контекст.
     const blendParents=new Set<Element>();
+    let count=0;
     for(const e of [root,...root.querySelectorAll('*')]){
+      if(++count%512===0)await cancellationPoint(signal);
       const s=getComputedStyle(e);
       if(s.filter!=='none'||(s.mixBlendMode!=='normal'&&s.mixBlendMode!=='multiply'))return null;
       if(s.mixBlendMode==='multiply'){
@@ -29,31 +30,33 @@ export function svgParts(source:string,ox:number,oy:number):Obj[]|null {
       }
     }
     const out:Obj[]=[];
-    const walk=(e:Element):boolean=>{
-      if(RESOURCES.includes(e.localName))return true;
+    const pending:Element[]=[root];
+    while(pending.length){
+      const e=pending.pop()!;
+      if(++count%512===0)await cancellationPoint(signal);
+      if(RESOURCES.includes(e.localName))continue;
       const s=getComputedStyle(e);
-      if(s.display==='none')return true;
+      if(s.display==='none')continue;
       const multiply=s.mixBlendMode==='multiply';
       const container=e===root||e.localName==='g';
       const isolated=s.isolation==='isolate'&&blendParents.has(e);
       if(container&&!multiply&&!isolated&&Number(s.opacity)===1&&s.clipPath==='none'&&s.maskImage==='none'){
-        for(const child of e.children)if(!walk(child))return false;
-        return true;
+        for(let child=e.lastElementChild;child;child=child.previousElementSibling)pending.push(child);
+        continue;
       }
       // У текста и use потомок может снова включить visibility, поэтому такой
       // фрагмент сохраняем целиком; простая скрытая фигура ничего не рисует.
-      if(s.visibility!=='visible'&&SHAPES.includes(e.localName))return true;
-      if(!(e instanceof SVGGraphicsElement))return false;
+      if(s.visibility!=='visible'&&SHAPES.includes(e.localName))continue;
+      if(!(e instanceof SVGGraphicsElement))return null;
       const id=out.length+1;
       const vector=vectorPart(e,s,id,ox,oy);
       const o=vector??svgFragment(root,e,id,ox,oy);
-      if(!o)return false;
+      if(!o)return null;
       const b=o.bbox;
       const whitePage=out.length===0&&vector&&!multiply&&Number(s.opacity)===1&&s.stroke==='none'&&e.localName==='rect'&&s.fill==='rgb(255, 255, 255)'&&b.minX<=ox+.01&&b.minY<=oy+.01&&b.maxX>=ox+root.width.baseVal.value-.01&&b.maxY>=oy+root.height.baseVal.value-.01;
       out.push(whitePage?{...vector,background:true}:multiply?{...o,multiply:true}:o);
-      return true;
-    };
-    return walk(root)?out:null;
+    }
+    return out;
   }finally{host.remove();}
 }
 
@@ -62,7 +65,7 @@ function vectorPart(e:SVGGraphicsElement,s:CSSStyleDeclaration,id:number,ox:numb
   if(s.fill.includes('url(')||s.stroke.includes('url(')||s.strokeDasharray!=='none')return null;
   if(Number(s.fillOpacity)!==1||Number(s.strokeOpacity)!==1||s.vectorEffect!=='none'||s.markerStart!=='none'||s.markerMid!=='none'||s.markerEnd!=='none')return null;
   // Заливка и обводка одного элемента смешиваются с фоном один раз, как единый фрагмент.
-  if(((Number(s.opacity)!==1||s.mixBlendMode==='multiply')&&s.fill!=='none'&&s.stroke!=='none')||Number(s.strokeMiterlimit)!==4||s.paintOrder!=='normal')return null;
+  if(((Number(s.opacity)!==1||s.mixBlendMode==='multiply')&&s.fill!=='none'&&s.stroke!=='none')||(s.stroke!=='none'&&s.strokeLinejoin==='miter'&&Number(s.strokeMiterlimit)!==4)||s.paintOrder!=='normal')return null;
   if(![s.fill,s.stroke].every(c=>/^(none|transparent|rgba?\([\d\s.,%]+\))$/.test(c)))return null;
   const b=e.getBBox(),ctm=e.getScreenCTM();if(!ctm)return null;
   const matrix:Mat={a:ctm.a,b:ctm.b,c:ctm.c,d:ctm.d,e:ctm.e,f:ctm.f};

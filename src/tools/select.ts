@@ -7,7 +7,7 @@ import { around, rotation, transformObject } from '../core/transform.ts';
 import { arrowHeads, coordinateAxes, identity, rebuildShape, withArrowHeadCount, withShapeBounds } from '../core/shapes.ts';
 import { inheritImage } from '../view/draw.ts';
 import { ObjectPicker, PICK_RADIUS } from '../view/pick.ts';
-import { TransformPreview } from '../view/transform-preview.ts';
+import { BULK_TRANSFORM_COUNT, TransformPreview } from '../view/transform-preview.ts';
 import type { DocChange } from '../core/doc.ts';
 import type { PenSample, Tool } from './tool.ts';
 import { bendable, nextControlIndex, drawBezierControls, withoutControlAt } from './bezier.ts';
@@ -39,7 +39,8 @@ export class SelectTool implements Tool {
   private originals:Obj[]=[];
   private transformPreview:TransformPreview|null=null;
   private applyingPose=false;
-  private hasMedia?:boolean;
+  private boxCache?:{objects:readonly Obj[];version:number;pose:Mat|undefined;box:BBox};
+  private get bulk():boolean {return this.originals.length>=BULK_TRANSFORM_COUNT;}
   private rotated:Obj[]|null=null;
   private box:BBox|null=null;
   private corner=0;
@@ -52,23 +53,23 @@ export class SelectTool implements Tool {
   private pivotOffset:Pt={x:0,y:0};
   private pivotSnap:Pt|null=null;
   private pivotSnapped=false;
-  private replacing=false;
+  private replacing:'selection'|'order'|null=null;
   private curveIndex=0;
   private picker=new ObjectPicker();
   constructor(app:App){this.app=app;}
   show(o:Obj|null):void{this.set(o?[o]:[]);}
   showObjects(objects:Obj[]):void{this.set(objects);}
-  selectAll():void{this.set([...this.app.doc.values()].filter(o=>!isLocked(o)&&(o.kind!=='vector'||!o.background)));}
+  selectAll():void{this.set([...this.app.doc.values()]);}
   private set(objects:Obj[],resetPivot=true):void{
     if(resetPivot)this.finishNudge();
-    objects=objects.filter(o=>!isLocked(o));this.objects=objects;if(resetPivot){this.pivot=null;this.pivotSnap=null;this.pivotSnapped=false;}
+    objects=objects.filter(o=>!isLocked(o));this.boxCache=undefined;this.objects=objects;if(resetPivot){this.pivot=null;this.pivotSnap=null;this.pivotSnapped=false;}
     const o=objects.length===1?objects[0]:null;
     this.app.renderer.prepareEdit(o?.kind==='stroke'&&o.shape&&!o.marker?o:null);
     this.app.renderer.setLive(objects.length||this.mode==='box'?this.draw:null);this.app.toolbar.update();
     this.app.panels.brush.sync();
   }
   changed(change:DocChange):void {
-    if(this.applyingPose)return;
+    if(this.applyingPose||this.replacing==='selection'&&!this.transformPreview)return;
     if(!this.replacing)this.finishNudge();
     if(change.reset){
       this.transformPreview=null;this.rotated=null;this.mode='none';this.imageSnap=null;this.set([]);return;
@@ -85,7 +86,7 @@ export class SelectTool implements Tool {
     this.transformPreview=null;this.rotated=null;this.app.renderer.setTransformPreview(null);
     if(objects.length!==this.originals.length){this.mode='none';this.imageSnap=null;return;}
     this.originals=objects;
-    if(this.mode==='rotate'){this.previewTransform(preview.matrix);return;}
+    if(this.bulk||this.mode==='rotate'){this.previewTransform(preview.matrix);return;}
     // Отдельная правка выделения (например, новый цвет) уже записана в текущем положении.
     // Продолжаем жест от последнего отсчёта пера и показываем правку сразу.
     this.box=this.screenBox(objects)!;this.start=this.last;this.moveAnchor=undefined;this.lastResize=null;
@@ -98,11 +99,21 @@ export class SelectTool implements Tool {
     this.transformPreview=new TransformPreview(this.app.doc,this.app.view,objects,identity(),this.mode==='resize');
     this.app.renderer.setTransformPreview(this.transformPreview);
   }
-  private screenBox(objects=this.rotated??this.objects):BBox|null {
+  private screenBox(explicit?:readonly Obj[]):BBox|null {
+    const objects=explicit??this.rotated??this.objects;
     if(!objects.length)return null;
-    const m=this.app.view.matrix(),d=this.app.view.dpr;
-    const b=objects.map(o=>matBBox(m,o.bbox)).reduce(bboxUnion);
-    return {minX:b.minX/d,minY:b.minY/d,maxX:b.maxX/d,maxY:b.maxY/d};
+    const view=this.app.view,pose=!explicit&&this.bulk?this.transformPreview?.matrix:undefined;
+    const cached=this.boxCache;
+    if(cached?.objects===objects&&cached.version===view.version&&cached.pose===pose)return cached.box;
+    const m=pose?matMul(view.matrix(),pose):view.matrix();
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(const o of objects){
+      const b=matBBox(m,o.bbox);
+      minX=Math.min(minX,b.minX);minY=Math.min(minY,b.minY);maxX=Math.max(maxX,b.maxX);maxY=Math.max(maxY,b.maxY);
+    }
+    const d=view.dpr,box={minX:minX/d,minY:minY/d,maxX:maxX/d,maxY:maxY/d};
+    if(!explicit)this.boxCache={objects,version:view.version,pose,box};
+    return box;
   }
   private center():Pt {
     if(this.mode==='rotate'&&this.transformPreview&&this.initialPivot)return this.initialPivot;
@@ -169,7 +180,7 @@ export class SelectTool implements Tool {
   begin(s:PenSample,additiveOverride?:boolean):void {
     this.finishNudge();
     const additive=additiveOverride??this.app.input.held('gesture.addSelection',s);
-    this.moveStarted=false;this.imageSnap=null;this.moveAnchor=undefined;this.lastResize=null;this.hasMedia=undefined;
+    this.moveStarted=false;this.imageSnap=null;this.moveAnchor=undefined;this.lastResize=null;
     this.initialManualPivot=this.pivot!==null;
     this.start=this.last={x:s.x,y:s.y};this.group={};this.modifySelection=additive;this.originals=[...this.objects];this.box=this.screenBox();this.initialPivot=this.objects.length?this.center():null;
     const distance=(p:Pt)=>Math.hypot(p.x-s.x,p.y-s.y);
@@ -340,8 +351,7 @@ export class SelectTool implements Tool {
       if(current&&(['amplitude','period','cycles','bend','length','height'] as const).every(key=>shape[key]===current[key])&&JSON.stringify(shape.frame)===JSON.stringify(current.frame)&&JSON.stringify(shape.controls)===JSON.stringify(current.controls))return;
       this.replace([rebuildShape(o,shape)],this.group);return;
     }
-    this.hasMedia??=this.originals.some(o=>o.kind!=='stroke');
-    if(this.hasMedia){
+    if(this.originals.length>1||this.originals[0].kind!=='stroke'){
       this.previewTransform(unchanged?identity():m);return;
     }
     if(unchanged){
@@ -359,10 +369,13 @@ export class SelectTool implements Tool {
     const {view,renderer}=this.app;
     const reset=sameTransform(matrix,identity(),view.scale);
     if(this.transformPreview?sameTransform(matrix,this.transformPreview.matrix,view.scale):reset)return;
-    this.transformPreview??=new TransformPreview(this.app.doc,view,this.originals,matrix,this.mode==='resize');
+    this.transformPreview??=new TransformPreview(this.app.doc,view,this.originals,matrix,this.mode==='resize'&&!this.bulk,
+      this.mode==='resize'&&this.bulk?this.app.settings.selection.keepWidth:undefined);
     this.transformPreview.matrix=matrix;
     renderer.setTransformPreview(this.transformPreview);
-    if(this.mode==='rotate')this.rotated=reset?this.originals:this.transformed(matrix);
+    if(this.bulk){
+      this.pivot=this.initialManualPivot&&this.initialPivot?matApply(matrix,this.initialPivot.x,this.initialPivot.y):null;
+    }else if(this.mode==='rotate')this.rotated=reset?this.originals:this.transformed(matrix);
     else{
       this.pivot=this.initialManualPivot&&this.initialPivot?matApply(matrix,this.initialPivot.x,this.initialPivot.y):null;
       this.applyingPose=true;
@@ -414,14 +427,16 @@ export class SelectTool implements Tool {
   }
   end():void {
     if(this.transformPreview){
-      const next=this.rotated;this.rotated=null;this.transformPreview=null;
+      const matrix=this.transformPreview.matrix;
+      const next=this.bulk&&!sameTransform(matrix,identity(),this.app.view.scale)?this.transformed(matrix):this.rotated;
+      this.rotated=null;this.transformPreview=null;
       if(next)this.replace(next,this.group);
       this.app.renderer.finishTransformPreview();
     }
     if(this.mode==='box'){
       const b={minX:Math.min(this.start.x,this.last.x),minY:Math.min(this.start.y,this.last.y),maxX:Math.max(this.start.x,this.last.x),maxY:Math.max(this.start.y,this.last.y)};
       const found=[...this.app.doc.values()].filter(o=>{
-        if(isLocked(o)||(o.kind==='vector'&&o.background))return false;const r=this.screenBox([o])!;
+        if(isLocked(o))return false;const r=this.screenBox([o])!;
         return r.minX>=b.minX&&r.maxX<=b.maxX&&r.minY>=b.minY&&r.maxY<=b.maxY;
       });
       let next=found;
@@ -444,8 +459,8 @@ export class SelectTool implements Tool {
   private replace(next:Obj[],group?:object):void {
     if(this.keyMove&&this.keyMove.group!==group)this.finishNudge();
     if(next.every((o,i)=>o===this.objects[i]))return;
-    const old=[...this.objects];this.replacing=true;
-    try{this.app.history.commit({added:next,removed:old},group);}finally{this.replacing=false;}
+    const old=this.objects;this.replacing='selection';
+    try{this.app.history.commit({added:next,removed:old},group);}finally{this.replacing=null;}
     this.set(next,false);
   }
   remove():void {if(this.objects.length&&!this.app.input.drawing){this.app.history.commit({added:[],removed:this.objects});this.set([]);}}
@@ -474,8 +489,8 @@ export class SelectTool implements Tool {
     const previous=new Map(edit.removed.map(o=>[o.id,o]));
     for(const o of edit.added)inheritImage(previous.get(o.id)!,o);
     // Правка затрагивает также соседей, но состав выделения и центр вращения сохраняются.
-    this.replacing=true;
-    try{this.app.history.commit(edit);}finally{this.replacing=false;}
+    this.replacing='order';
+    try{this.app.history.commit(edit);}finally{this.replacing=null;}
   }
   rotate(degrees:number):void {
     if(!this.objects.length||this.app.input.drawing)return;
@@ -483,10 +498,14 @@ export class SelectTool implements Tool {
   }
   recolor(color:string):void {
     this.replace(this.objects.map(o=>{
-      if(o.kind==='stroke')return o.color===color?o:{...o,color};
+      if(o.kind==='stroke'){
+        if(o.color===color)return o;
+        const next={...o,color};inheritImage(o,next);return next;
+      }
       if(o.kind!=='vector')return o;
       const fill=o.fill==='none'?'none':color,stroke=o.stroke==='none'?'none':color;
-      return fill===o.fill&&stroke===o.stroke?o:{...o,fill,stroke};
+      if(fill===o.fill&&stroke===o.stroke)return o;
+      const next={...o,fill,stroke};inheritImage(o,next);return next;
     }));
   }
   width(factor:number):void {

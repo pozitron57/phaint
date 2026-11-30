@@ -15,7 +15,7 @@ export class ObjectPicker {
     let found:Obj|null=null,best=Infinity;
     // При равном расстоянии, в том числе при прямом попадании, выбираем верхний слой.
     for(const o of objects.sort((a,b)=>b.z-a.z)){
-      if(isLocked(o)||(o.kind==='vector'&&o.background))continue;
+      if(isLocked(o))continue;
       const b=o.bbox,lower=Math.hypot(Math.max(b.minX-point.x,0,point.x-b.maxX),Math.max(b.minY-point.y,0,point.y-b.maxY));
       if(lower>Math.min(radius,best))continue;
       const distance=this.distance(o,point,scale);

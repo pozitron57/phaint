@@ -7,6 +7,7 @@ import { t } from '../core/language.ts';
 import { cancellationPoint } from '../core/cancel.ts';
 import { transformObject } from '../core/transform.ts';
 import { svgParts } from './svg-parts.ts';
+import { importFit } from './import-fit.ts';
 import { takeExportGrid } from './grid-svg.ts';
 import { SCALE_MIN, SCALE_MAX } from '../view/viewport.ts';
 import { makeSvg } from '../core/types.ts';
@@ -60,7 +61,7 @@ export function sanitizeSvg(text:string,restoreGrid=false) {
   root.setAttribute('viewBox', `${x} ${y} ${vb ? vbWidth : width} ${vb ? vbHeight : height}`);
   root.removeAttribute('x'); root.removeAttribute('y');
   const grid=restoreGrid&&(!vb||width===vbWidth&&height===vbHeight)?takeExportGrid(root):null;
-  return { source: new XMLSerializer().serializeToString(root), x, y, width, height, grid };
+  return { root:root as unknown as SVGSVGElement, source: new XMLSerializer().serializeToString(root), x, y, width, height, grid };
 }
 
 function checkCss(value: string): void {
@@ -86,25 +87,25 @@ export async function openSvg(text: string, worker: DocumentWorker, grid: GridSe
   await cancellationPoint(signal);
   const svg = sanitizeSvg(text,true);
   await cancellationPoint(signal);
-  const parts=svgParts(svg.source,svg.x,svg.y);
+  const parts=await svgParts(svg.root,svg.x,svg.y,signal);
   const objects=parts&&(parts.length||svg.grid)?parts:[makeSvg(1,1,svg.x,svg.y,svg.width,svg.height,svg.source)];
-  const width=screenWidth*.8;
+  const fit=importFit(svg.width,screenWidth,screenHeight);
   if(svg.grid||!fitToWidth){
     // У экспорта Phaint шаг и начало сетки заданы в исходных координатах. Вписываем
     // страницу видом. Буфер берёт только объекты, в их исходном размере.
-    const scale=fitToWidth?Math.max(SCALE_MIN,Math.min(SCALE_MAX,width/svg.width)):1;
+    const scale=fitToWidth?Math.max(SCALE_MIN,Math.min(SCALE_MAX,fit.scale)):1;
     return {baseScale:1,objects,grid:svg.grid??{...grid},view:{scale,rotSteps:0,x:svg.x+svg.width/2,
       y:svg.y+(fitToWidth?(screenHeight/2-30)/scale:svg.height/2)}};
   }
   // По 10% ширины окна с каждой стороны; высота не уменьшает длинную страницу.
   // Масштабируем объекты матрицей, сохраняя исходные пути и обычный шаг сетки.
-  const scale=width/svg.width;
+  const scale=fit.scale;
   const matrix={a:scale,b:0,c:0,d:scale,e:-svg.x*scale,f:-svg.y*scale};
   return {
     baseScale:1,
     objects:objects.map(o=>transformObject(o,matrix,false)),
     grid: { ...grid },
     // Начало страницы — в 30 px от верха, продолжение доступно прокруткой.
-    view:{scale:1,rotSteps:0,x:width/2,y:screenHeight/2-30},
+    view:fit.view,
   };
 }

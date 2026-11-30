@@ -71,9 +71,9 @@ lift(612,571,{shiftKey:true});app.undo();
 app.settings.snapToImages=true;
 const far=await card(281,8100,160,65,'Задача 4. Ток','I = U / R',false);
 assertBox(far,277,8112,437,8177,'V выравнивает снимок на много экранов ниже');
-const leftPage={...first,id:app.doc.nextId(),ox:-900,bbox:{...first.bbox,minX:-900,maxX:-660},pdfPage:{index:0,transform:{a:1,b:0,c:0,d:1,e:0,f:0}}};
-app.doc.replace([far,second,leftPage]);app.selection.show(second);
-down(401,461);move(305,476);assertBox(current(),277,456,477,536,'учтён снимок за экраном, подложка пропущена');
+const farPage={...far,pdfPage:{index:0,transform:{a:1,b:0,c:0,d:1,e:0,f:0}}};
+app.doc.replace([farPage,second]);app.selection.show(second);
+down(401,461);move(305,476);assertBox(current(),277,456,477,536,'учтена страница PDF за экраном');
 await test.frames(2);assert(dash()>8*d,'пунктир от невидимой картинки проходит через окно');
 lift(305,476);
 

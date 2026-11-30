@@ -12,7 +12,7 @@
 import type { GridSettings } from '../core/settings.ts';
 import { drawBackground } from './grid.ts';
 import type { Doc, DocChange } from '../core/doc.ts';
-import { bboxUnion, type BBox, type Mat, matBBox, matInvert, matMul } from '../core/geom.ts';
+import { bboxIntersects, bboxPad, bboxUnion, type BBox, type Mat, matBBox, matInvert, matMul } from '../core/geom.ts';
 import { usesMultiply, type Obj } from '../core/types.ts';
 import { drawObj } from './draw.ts';
 import { TileOverlay } from './tile-overlay.ts';
@@ -116,6 +116,47 @@ export class TileCache {
 
   constructor(doc: Doc, grid: GridSettings) {
     this.doc = doc; this.grid=grid;
+  }
+
+  /** Снимок слоя при групповом жесте. Целую готовую плитку копируем за один вызов.
+   * На границе выделения рисуем только входящие в слой объекты в пределах этой плитки. */
+  copyInk(ctx:CanvasRenderingContext2D,box:BBox,m:Mat,objects:Obj[]):boolean {
+    const level=this.cur;
+    if(!level||level.rotSteps!==0||Math.abs(level.D.a-m.a)>1e-6)return false;
+    const b=matBBox(level.D,box),i0=Math.floor(b.minX/TILE),j0=Math.floor(b.minY/TILE);
+    const i1=Math.ceil(b.maxX/TILE),j1=Math.ceil(b.maxY/TILE);
+    if((i1-i0)*(j1-j0)>128)return false;
+    const subset=objects.length===this.doc.size?null:new Set(objects);
+    for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){
+      const x=i*TILE,y=j*TILE,t=level.tiles.get(key(i,j));
+      if(t?.ready&&t.empty)continue;
+      const front=t?.ready&&!t.background&&!t.approximate?t.front:null;
+      ctx.setTransform(1,0,0,1,0,0);
+      if(front&&!subset){ctx.drawImage(front,x+m.e,y+m.f);continue;}
+      let area={minX:x,minY:y,maxX:x+TILE,maxY:y+TILE};
+      const candidates=this.doc.query(matBBox(level.Dinv,bboxPad(area,2)));
+      let local=subset?candidates.filter(o=>subset.has(o)):candidates;
+      if(!local.length)continue;
+      if(front){
+        ctx.drawImage(front,x+m.e,y+m.f);
+        // На границе раздвижения обе части часто лежат в одной плитке. Восстанавливаем
+        // только область соседей, не перерисовывая все тысячи штрихов этой плитки.
+        let others:BBox|undefined;
+        for(const o of candidates)if(!subset!.has(o))others=others?bboxUnion(others,o.bbox):o.bbox;
+        if(!others)continue;
+        const patch=matBBox(level.D,others);
+        area={minX:Math.max(x,Math.floor(patch.minX)-2),minY:Math.max(y,Math.floor(patch.minY)-2),
+          maxX:Math.min(x+TILE,Math.ceil(patch.maxX)+2),maxY:Math.min(y+TILE,Math.ceil(patch.maxY)+2)};
+        if(area.minX>=area.maxX||area.minY>=area.maxY)continue;
+        ctx.clearRect(area.minX+m.e,area.minY+m.f,area.maxX-area.minX,area.maxY-area.minY);
+        const world=matBBox(level.Dinv,bboxPad(area,2));
+        local=local.filter(o=>bboxIntersects(o.bbox,world));
+      }
+      ctx.save();ctx.beginPath();ctx.rect(area.minX+m.e,area.minY+m.f,area.maxX-area.minX,area.maxY-area.minY);ctx.clip();
+      for(const o of local.sort((a,b)=>a.z-b.z))drawObj(ctx,o,m,m.e,m.f);
+      ctx.restore();
+    }
+    return true;
   }
 
   /**
@@ -317,7 +358,10 @@ export class TileCache {
       } else {
         const isCur = level === this.cur;
         if(c.damage)this.invalidateRegion(level,c.damage,isCur);
-        else{
+        else if(c.removed.length+c.added.length>256){
+          const bounds=[...c.removed,...c.added].reduce((b,o)=>bboxUnion(b,o.bbox),(c.removed[0]??c.added[0]).bbox);
+          this.invalidate(level,bounds,isCur);
+        }else{
           for (const o of c.removed) this.invalidate(level, o.bbox, isCur);
           for (const o of c.added) this.invalidate(level, o.bbox, isCur);
         }

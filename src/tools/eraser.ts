@@ -59,7 +59,7 @@ export class EraserTool implements Tool {
         continue;
       }
       if(o.kind!=='stroke') {
-        if((!this.app.settings.eraser.original&&!(o.kind==='vector'&&o.native))||(o.kind==='vector'&&o.background)) continue;
+        if(!this.app.settings.eraser.original&&!(o.kind==='vector'&&o.native)) continue;
         const m=matInvert(objectMatrix(o));
         const next={...o,erasures:[...(o.erasures??[]),[from.x,from.y,to.x,to.y,r,m.a,m.b,m.c,m.d,m.e,m.f]]};
         inheritImage(o,next); removed.push(original);added.push(next);continue;

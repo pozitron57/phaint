@@ -6,6 +6,7 @@ import { matMul, type Mat } from '../core/geom.ts';
 import { type Loops } from '../core/outline.ts';
 import { strokeLoops } from '../core/shapes.ts';
 import { objectMatrix } from '../core/transform.ts';
+import type { PdfPageRef } from '../files/pdf-types.ts';
 import { isPdfPage, usesMultiply, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
 
 let scratch: HTMLCanvasElement | null = null;
@@ -18,8 +19,8 @@ export function inheritImage(from: Obj, to: Obj): void {
 }
 const paths = new WeakMap<Obj, Path2D>();
 const images = new WeakMap<Obj, HTMLImageElement|ImageBitmap>();
-const pdfImages=new WeakMap<Obj,ImageBitmap>();
-export function setPdfImage(o:Obj,image:ImageBitmap|null):void {if(image)pdfImages.set(o,image);else pdfImages.delete(o);}
+const pdfImages=new WeakMap<PdfPageRef,ImageBitmap>();
+export function setPdfImage(page:PdfPageRef,image:ImageBitmap|null):void {if(image)pdfImages.set(page,image);else pdfImages.delete(page);}
 
 /** Декодируем импортированные SVG до замены документа; в кадре никогда не ждём загрузку. */
 export async function prepareObjects(objects: readonly Obj[], signal?: AbortSignal): Promise<void> {
@@ -99,10 +100,10 @@ export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, D: Mat, ex: numbe
       if(o.fill!=='none'){g.fillStyle=o.fill;g.fill(path,o.fillRule);}
       if(o.stroke!=='none'&&o.strokeWidth>0){g.strokeStyle=o.stroke;g.lineWidth=o.strokeWidth;g.lineCap=o.linecap;g.lineJoin=o.linejoin;g.stroke(path);}
       g.restore();
-    } else if(o.kind==='image'&&pickImageBounds){
+    } else if(pickImageBounds&&(o.kind==='image'||isPdfPage(o))){
       // В X выбираются и прозрачные поля PNG. Маска ластика и обрезка действуют как на холсте.
       g.fillStyle='#000';g.fillRect(0,0,o.width,o.height);
-    } else {const img=pdfImages.get(o)??images.get(o);if(img)g.drawImage(img,0,0,o.width,o.height);}
+    } else {const img=(isPdfPage(o)?pdfImages.get(o.pdfPage):undefined)??images.get(o);if(img)g.drawImage(img,0,0,o.width,o.height);}
   };
   if(o.erasures?.length){
     const c=scratch??=document.createElement('canvas');

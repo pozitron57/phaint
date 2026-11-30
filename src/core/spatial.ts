@@ -36,6 +36,11 @@ export class SpatialIndex {
     this.tree.remove(item);
   }
 
+  /** Только оформление изменилось: прямоугольник в дереве остался прежним. */
+  replaceObject(obj:Obj):void {
+    this.items.get(obj.id)!.obj=obj;
+  }
+
   search(b: BBox): Obj[] {
     const found = this.tree.search(b);
     const out: Obj[] = new Array(found.length);

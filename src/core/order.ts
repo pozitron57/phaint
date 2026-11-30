@@ -6,7 +6,7 @@ import type { Edit } from './history.ts';
 export type ObjectOrder = 'front'|'back'|'forward'|'backward';
 
 export function reorderObjects(objects:Iterable<Obj>,selected:ReadonlySet<number>,direction:ObjectOrder):Edit {
-  const all=[...objects],movable=all.filter(o=>!isLocked(o)&&!(o.kind==='vector'&&o.background)).sort((a,b)=>a.z-b.z);
+  const all=[...objects],movable=all.filter(o=>!isLocked(o)).sort((a,b)=>a.z-b.z);
   const picked=(o:Obj)=>selected.has(o.id);
   let next=[...movable];
   if(direction==='front')next=[...movable.filter(o=>!picked(o)),...movable.filter(picked)];
@@ -18,7 +18,7 @@ export function reorderObjects(objects:Iterable<Obj>,selected:ReadonlySet<number
   }
   const added:Obj[]=[],changed=new Set<number>();
   if(next.every((o,i)=>o===movable[i]))return {added,removed:[]};
-  const floor=all.reduce((z,o)=>isLocked(o)||(o.kind==='vector'&&o.background)?Math.max(z,o.z):z,0);
+  const floor=all.reduce((z,o)=>isLocked(o)?Math.max(z,o.z):z,0);
   // Обычно достаточно обменять готовые номера. Фрагменты после ластика имеют одинаковый z:
   // тогда один раз даём рисунку строгий порядок, без дробных номеров и потери точности.
   const unique=movable.every((o,i)=>o.z>(i?movable[i-1].z:floor));

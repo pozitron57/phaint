@@ -64,8 +64,11 @@ export class Doc {
   }
 
   apply(added: readonly Obj[], removed: readonly Obj[]): void {
+    const sameBounds=added.length===removed.length&&added.every((o,i)=>o.id===removed[i].id&&o.bbox===removed[i].bbox&&this.objs.get(o.id)===removed[i]);
+    const rebuild=!sameBounds&&removed.length>TOP_LIMIT&&removed.length>this.size/2;
+    if(rebuild)this.index.clear();
     for (const o of removed) {
-      if (this.objs.delete(o.id)) this.index.remove(o);
+      if (this.objs.delete(o.id)&&!sameBounds&&!rebuild) this.index.remove(o);
     }
     let top = removed.length === 0 && added.length <= TOP_LIMIT;
     let prevZ = this.maxZ;
@@ -76,7 +79,9 @@ export class Doc {
       if (o.z > this.maxZ) this.maxZ = o.z;
       if (o.id >= this.idSeq) this.idSeq = o.id + 1;
     }
-    if (added.length > TOP_LIMIT) this.index.load(added);
+    if(sameBounds)for(const o of added)this.index.replaceObject(o);
+    else if(rebuild)this.index.load([...this.objs.values()]);
+    else if (added.length > TOP_LIMIT) this.index.load(added);
     else for (const o of added) this.index.insert(o);
     const change: DocChange = { added, removed, top,damage:maskDamage(added,removed) };
     for (const fn of this.listeners) fn(change);

@@ -36,7 +36,7 @@ test('порядок: фрагменты с одинаковым z получа�
     for(const o of objects)assert.equal(doc.get(o.id),o);
   }
 });
-test('порядок: фон и PDF неподвижны, ресурсы SVG и маски сохраняются по ссылке',()=>{
+test('порядок: фон неподвижен, страница PDF меняет слой, ресурсы SVG и маски сохраняются по ссылке',()=>{
   const background:VectorObj={kind:'vector',id:1,z:1,ox:0,oy:0,matrix:{a:1,b:0,c:0,d:1,e:0,f:0},d:'M0 0H500V500H0Z',fill:'#fff',stroke:'none',strokeWidth:0,fillRule:'nonzero',linecap:'butt',linejoin:'miter',opacity:1,bounds:{minX:0,minY:0,maxX:500,maxY:500},bbox:{minX:0,minY:0,maxX:500,maxY:500},background:true};
   const pdf={...makeSvg(2,2,0,0,500,500,'<svg/>'),pdfPage:{index:0,transform:background.matrix}};
   const masked={...makeSvg(3,3,0,0,500,500,'<svg/>'),erasures:[[10,20,30,40,5]],clip:[{x:0,y:0},{x:500,y:0},{x:500,y:500},{x:0,y:500}]};
@@ -45,6 +45,7 @@ test('порядок: фон и PDF неподвижны, ресурсы SVG и 
   assert.deepEqual(ids(doc.values()),[1,2,5,3,4]);assert.equal(doc.get(1),background);assert.equal(doc.get(2),pdf);
   const next=doc.get(3)!;assert.equal(next.kind,'svg');if(next.kind!=='svg')return;
   assert.equal(next.erasures,masked.erasures);assert.equal(next.clip,masked.clip);assert.equal(next.bbox,masked.bbox);
+  history.commit(reorderObjects(doc.values(),new Set([2]),'front'));assert.deepEqual(ids(doc.values()),[1,5,3,4,2]);
 });
 test('порядок: пустое выделение, вся группа и край не создают Undo и сохраняют Redo',()=>{
   for(const [selection,direction] of [[[],'front'],[[1,2,3],'back'],[[3],'front'],[[3],'forward'],[[1],'back'],[[1],'backward']] as [number[],ObjectOrder][]){

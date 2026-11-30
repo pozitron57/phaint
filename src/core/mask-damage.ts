@@ -6,6 +6,7 @@ import type { Obj } from './types.ts';
 
 export function maskDamage(added:readonly Obj[],removed:readonly Obj[]):BBox|undefined {
   if(!added.length||added.length!==removed.length)return;
+  if(added[0].id===removed[0].id&&added[0].erasures===removed[0].erasures)return;
   const previous=new Map(removed.map(o=>[o.id,o]));let bounds:BBox|undefined;
   for(const o of added){
     const old=previous.get(o.id);if(!old)return;

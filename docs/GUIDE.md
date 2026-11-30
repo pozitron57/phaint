@@ -23,7 +23,7 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 | O | Circle from its centre. Hold Shift during the drag for an ellipse. |
 | H / Shift+H | A branch of a hyperbola or an adiabatic curve. The drag direction chooses the quadrant. |
 | 1 / 2 / 3 | A solid, dashed or dotted stroke. F1 and F2 change the width. |
-| ⌘⇧E | Eraser. Undo restores a whole erasing gesture. Use the button below the eraser to erase parts of imported SVGs and raster images. |
+| ⌘⇧E | Eraser. Undo restores a whole erasing gesture. Use the button below the eraser to erase parts of imported SVGs, raster images and PDF pages. |
 
 ## Adjust the board
 
@@ -39,7 +39,7 @@ Drag inside the selection to move it, use a corner to resize or flip it, and dra
 
 ## Save and share
 
-- **⌘O** opens an SVG, image or PDF. External SVG paths can be edited separately. Some elements, including filter effects and complex groups, stay together as vector artwork. Embed external images in the SVG before opening it.
+- **⌘O** opens an SVG, image or PDF. An image or the widest PDF page fills 80% of the window width at the usual grid spacing. Use **X** to move, rotate or resize individual PDF pages. External SVG paths can be edited separately. Some elements, including filter effects and complex groups, stay together as vector artwork. Embed external images in the SVG before opening it.
 - **⌘S** saves the board as an editable SVG with pen pressure and shape parameters. With an active selection it saves those objects to a separate SVG. Press **Esc** first to save the whole board.
 - Click **SVG 1.1** or **SVG 2.0** on the first save, with **⌘⇧S**, or when exporting SVG. All windows remember the version used for the last successful SVG save or export. **⌘S** uses that version automatically.
 - **⌘E** exports the selection or the whole board as SVG, PDF, PNG or JPG. The dialog includes grid and compression options. When you reopen a compressed SVG from Phaint, **X** selects individual paths and **G** toggles the grid at its original spacing. For an annotated PDF, choose the original page layout to keep the pages and their vector content.

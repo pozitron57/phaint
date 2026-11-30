@@ -1,5 +1,7 @@
 // Открытие картинки создаёт обычный объект изображения; SVG сохраняется рядом отдельным файлом.
 import { t } from '../core/language.ts';
+import { importFit } from './import-fit.ts';
+import { transformObject } from '../core/transform.ts';
 import { makeImage } from '../core/types.ts';
 import type { DocumentData } from './codec.ts';
 import type { GridSettings } from '../core/settings.ts';
@@ -17,6 +19,7 @@ export async function openImage(bytes:Uint8Array,mime:string,grid:GridSettings,s
   if(!['image/png','image/jpeg','image/webp'].includes(mime)){
     const c=document.createElement('canvas');c.width=width;c.height=height;c.getContext('2d')!.drawImage(image,0,0);source=c.toDataURL('image/png');c.width=c.height=1;
   }
-  const scale=Math.max(.05,Math.min(1,(screenWidth-100)/width,(screenHeight-80)/height));
-  return {objects:[makeImage(1,1,0,0,width,height,source)],grid:{...grid},baseScale:scale,view:{scale,rotSteps:0,x:width/2,y:height/2}};
+  const {scale,view}=importFit(width,screenWidth,screenHeight);
+  const imageObject=transformObject(makeImage(1,1,0,0,width,height,source),{a:scale,b:0,c:0,d:scale,e:0,f:0},false);
+  return {objects:[imageObject],grid:{...grid},baseScale:1,view};
 }

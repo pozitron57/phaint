@@ -45,7 +45,7 @@ test('порог захвата, отпускание и поиск ближай
   }
 });
 
-test('у группы общая рамка, свои картинки и подложки исключены, обрезка и отражение учитываются',()=>{
+test('у группы общая рамка, свои картинки исключены, страницы PDF участвуют, обрезка и отражение учитываются',()=>{
   const doc=new Doc(), first=image(1,-30,-10), second=image(2,100,20);
   const reflected=transformObject(image(3,400,200,100,60),{a:-1,b:0,c:0,d:1,e:800,f:0},true);
   const page={...image(4,120,120),pdfPage:{index:0,transform:{a:1,b:0,c:0,d:1,e:0,f:0}}};
@@ -56,9 +56,9 @@ test('у группы общая рамка, свои картинки и под
   assert.deepEqual(snap.move(doc,{x:3,y:4},1,null,true),{x:3,y:4});
   assert.deepEqual(snap.move(doc,{x:103,y:121},1,null,true),{x:100,y:120});
   const fresh=ImageSnap.forSelection([first,second])!;
-  assert.deepEqual(fresh.move(doc,{x:149,y:129},1,null,true),{x:149,y:129});
+  assert.deepEqual(fresh.move(doc,{x:149,y:129},1,null,true),{x:150,y:130});
   assert.equal(ImageSnap.forSelection([first,stroke]),null);
-  assert.equal(ImageSnap.forSelection([page]),null);
+  assert.ok(ImageSnap.forSelection([page]));
   const clipped={...first,clip:[{x:20,y:10},{x:40,y:10},{x:20,y:30}],bbox:{minX:-10,minY:0,maxX:10,maxY:20}};
   assert.deepEqual(ImageSnap.forSelection([clipped])!.move(doc,{x:16,y:-13},1,24,false),{x:10,y:-24});
 });
@@ -71,8 +71,8 @@ test('привязки к картинкам и сетке сохраняютс�
 });
 
 test('левое поле доступно на любой высоте только для левого края другой картинки',()=>{
-  const doc=new Doc(),moving=image(1,-500,50),left=image(2,-107,-8000),right=image(3,107,3000);
-  const page={...image(4,-200,-100),pdfPage:{index:0,transform:{a:1,b:0,c:0,d:1,e:0,f:0}}};
+  const doc=new Doc(),moving=image(1,-500,50),left=image(2,23,-8000),right=image(3,107,3000);
+  const page={...image(4,-107,-9000),pdfPage:{index:0,transform:{a:1,b:0,c:0,d:1,e:0,f:0}}};
   doc.replace([moving,left,right,page]);
   const snap=ImageSnap.forSelection([moving])!;
   assert.deepEqual(snap.move(doc,{x:396,y:10},2,24,true),{x:393,y:22});
