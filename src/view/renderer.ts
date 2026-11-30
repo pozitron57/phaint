@@ -7,7 +7,7 @@ import type { Obj } from '../core/types.ts';
 import type { GridSettings } from '../core/settings.ts';
 import { drawBackground } from './grid.ts';
 import { TileCache } from './tiles.ts';
-import type { RotationPreview } from './rotation-preview.ts';
+import type { TransformPreview } from './transform-preview.ts';
 import type { Viewport } from './viewport.ts';
 
 /** После последнего шага плавного масштабирования ждём столько мс и перерисовываем плитки начисто. */
@@ -43,7 +43,7 @@ export class Renderer {
   private watchdog = 0;
   private timer = 0;
   private sceneDirty = true;
-  private rotationPreview:RotationPreview|null=null;
+  private transformPreview:TransformPreview|null=null;
   private settlingPreview=false;
   private liveDirty = false;
   private liveUsed = false;
@@ -61,7 +61,7 @@ export class Renderer {
     this.lctx = live.getContext('2d') as CanvasRenderingContext2D;
     this.tiles = new TileCache(doc, grid);
     doc.onChange((change) => {
-      if(this.settlingPreview||change.reset)this.setRotationPreview(null);
+      if(this.settlingPreview||change.reset)this.setTransformPreview(null);
       this.tiles.onChange(change);
       this.sceneDirty = true;
       this.request();
@@ -83,8 +83,9 @@ export class Renderer {
     this.frame();
   }
 
-  /** Всё дорисовано: плитки соответствуют виду и недорисованных нет. */
+  /** Текущая сцена и выделение дорисованы. Во время преобразования сцену даёт предпросмотр. */
   get idle(): boolean {
+    if(this.transformPreview&&!this.settlingPreview)return !this.sceneDirty&&!this.liveDirty;
     return this.tiles.fit(this.view) === 0 && !this.tiles.pending;
   }
 
@@ -119,14 +120,14 @@ export class Renderer {
     this.request();
   }
 
-  setRotationPreview(preview:RotationPreview|null):void {
-    if(this.rotationPreview!==preview)this.rotationPreview?.dispose();
-    this.rotationPreview=preview;this.settlingPreview=false;this.invalidateScene();
+  setTransformPreview(preview:TransformPreview|null):void {
+    if(this.transformPreview!==preview)this.transformPreview?.dispose();
+    this.transformPreview=preview;this.settlingPreview=false;this.invalidateScene();
   }
 
-  /** Держим последний угол на экране, пока все видимые плитки не готовы к замене. */
-  finishRotationPreview():void {
-    if(this.rotationPreview){this.settlingPreview=true;this.invalidateScene();}
+  /** Держим последнее положение на экране, пока все видимые плитки не готовы к замене. */
+  finishTransformPreview():void {
+    if(this.transformPreview){this.settlingPreview=true;this.invalidateScene();}
   }
 
   request(): void {
@@ -173,15 +174,18 @@ export class Renderer {
     const t1 = performance.now();
     // Пока перо рисует, плиткам достаётся минимум; пока вид движется — умеренно; в покое — почти весь кадр.
     const budget = this.busy ? BUDGET_BUSY : t0 - this.movedAt < QUIET_MS ? BUDGET_MOVING : BUDGET_QUIET;
-    if (this.tiles.work(v, budget, !this.busy)&&!this.rotationPreview) this.sceneDirty = true;
-    if(this.settlingPreview&&this.tiles.visibleReady){
-      this.rotationPreview?.dispose();this.rotationPreview=null;this.settlingPreview=false;this.sceneDirty=true;
+    const workTiles=!this.transformPreview||this.settlingPreview;
+    if(workTiles){
+      if(this.tiles.work(v,budget,!this.busy)&&!this.transformPreview)this.sceneDirty=true;
+      if(this.settlingPreview&&this.tiles.visibleReady){
+        this.transformPreview?.dispose();this.transformPreview=null;this.settlingPreview=false;this.sceneDirty=true;
+      }
     }
     const t2 = performance.now();
     if (this.sceneDirty) {
       this.sceneDirty = false;
       drawBackground(this.sctx, v, this.grid);
-      if(this.rotationPreview)this.rotationPreview.draw(this.sctx);
+      if(this.transformPreview)this.transformPreview.draw(this.sctx);
       else this.tiles.compose(this.sctx, v);
     }
     const t3 = performance.now();
@@ -189,7 +193,7 @@ export class Renderer {
       this.liveDirty = false;
       this.drawLive();
     }
-    if (this.tiles.pending) this.request();
+    if (workTiles&&this.tiles.pending) this.request();
     const t4 = performance.now();
     this.frameMs = t4 - t0;
     this.profile = [t1 - t0, t2 - t1, t3 - t2, t4 - t3];

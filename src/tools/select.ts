@@ -7,7 +7,7 @@ import { around, rotation, transformObject } from '../core/transform.ts';
 import { arrowHeads, coordinateAxes, identity, rebuildShape, withArrowHeadCount, withShapeBounds } from '../core/shapes.ts';
 import { inheritImage } from '../view/draw.ts';
 import { ObjectPicker, PICK_RADIUS } from '../view/pick.ts';
-import { RotationPreview } from '../view/rotation-preview.ts';
+import { TransformPreview } from '../view/transform-preview.ts';
 import type { DocChange } from '../core/doc.ts';
 import type { PenSample, Tool } from './tool.ts';
 import { bendable, nextControlIndex, drawBezierControls, withoutControlAt } from './bezier.ts';
@@ -37,7 +37,9 @@ export class SelectTool implements Tool {
   private start:Pt={x:0,y:0};
   private last:Pt={x:0,y:0};
   private originals:Obj[]=[];
-  private rotationPreview:RotationPreview|null=null;
+  private transformPreview:TransformPreview|null=null;
+  private applyingPose=false;
+  private hasMedia?:boolean;
   private rotated:Obj[]|null=null;
   private box:BBox|null=null;
   private corner=0;
@@ -66,21 +68,35 @@ export class SelectTool implements Tool {
     this.app.panels.brush.sync();
   }
   changed(change:DocChange):void {
-    if(this.rotationPreview){
-      // Например, во время жеста сменился цвет или дорисовалась подложка PDF.
-      const matrix=this.rotationPreview.matrix;
-      this.app.renderer.setRotationPreview(null);this.rotationPreview=null;this.rotated=null;
-      const updated=this.originals.map(o=>this.app.doc.get(o.id));
-      if(!change.reset&&updated.every(o=>o!==undefined)){
-        this.originals=updated;this.previewRotation(matrix);
-      }else this.mode='none';
-    }
+    if(this.applyingPose)return;
     if(!this.replacing)this.finishNudge();
-    if(change.reset){this.mode='none';this.imageSnap=null;this.set([]);return;}
+    if(change.reset){
+      this.transformPreview=null;this.rotated=null;this.mode='none';this.imageSnap=null;this.set([]);return;
+    }
     if(!this.objects.length)return;
-    if(!this.replacing)this.pivot=null;
+    const preview=this.transformPreview;
+    if(!this.replacing&&!preview)this.pivot=null;
     const added=new Map(change.added.map(o=>[o.id,o])),removed=new Set(change.removed.map(o=>o.id));
-    this.set(this.objects.flatMap(o=>added.has(o.id)?[added.get(o.id)!]:removed.has(o.id)?[]:[o]),false);
+    const objects=this.objects.flatMap(o=>added.has(o.id)?[added.get(o.id)!]:removed.has(o.id)?[]:[o]);
+    this.set(objects,false);
+    if(!preview)return;
+    // Например, обновилась соседняя страница PDF. Следующий кадр заново соберёт фон.
+    if(!this.originals.some(o=>removed.has(o.id))){preview.dispose();return;}
+    this.transformPreview=null;this.rotated=null;this.app.renderer.setTransformPreview(null);
+    if(objects.length!==this.originals.length){this.mode='none';this.imageSnap=null;return;}
+    this.originals=objects;
+    if(this.mode==='rotate'){this.previewTransform(preview.matrix);return;}
+    // Отдельная правка выделения (например, новый цвет) уже записана в текущем положении.
+    // Продолжаем жест от последнего отсчёта пера и показываем правку сразу.
+    this.box=this.screenBox(objects)!;this.start=this.last;this.moveAnchor=undefined;this.lastResize=null;
+    this.imageSnap=ImageSnap.forSelection(objects);
+    this.initialPivot=this.pivot;this.initialManualPivot=this.pivot!==null;
+    if(this.mode==='resize'){
+      const left=this.last.x<(this.box.minX+this.box.maxX)/2,top=this.last.y<(this.box.minY+this.box.maxY)/2;
+      this.corner=top?(left?0:1):(left?3:2);
+    }
+    this.transformPreview=new TransformPreview(this.app.doc,this.app.view,objects,identity(),this.mode==='resize');
+    this.app.renderer.setTransformPreview(this.transformPreview);
   }
   private screenBox(objects=this.rotated??this.objects):BBox|null {
     if(!objects.length)return null;
@@ -89,7 +105,7 @@ export class SelectTool implements Tool {
     return {minX:b.minX/d,minY:b.minY/d,maxX:b.maxX/d,maxY:b.maxY/d};
   }
   private center():Pt {
-    if(this.rotationPreview&&this.initialPivot)return this.initialPivot;
+    if(this.mode==='rotate'&&this.transformPreview&&this.initialPivot)return this.initialPivot;
     if(this.pivot)return this.pivot;
     const o=this.selected;
     if(this.objects.length===1&&o?.kind==='stroke'&&o.shape?.kind==='coordinates'){
@@ -153,7 +169,7 @@ export class SelectTool implements Tool {
   begin(s:PenSample,additiveOverride?:boolean):void {
     this.finishNudge();
     const additive=additiveOverride??this.app.input.held('gesture.addSelection',s);
-    this.moveStarted=false;this.imageSnap=null;this.moveAnchor=undefined;this.lastResize=null;
+    this.moveStarted=false;this.imageSnap=null;this.moveAnchor=undefined;this.lastResize=null;this.hasMedia=undefined;
     this.initialManualPivot=this.pivot!==null;
     this.start=this.last={x:s.x,y:s.y};this.group={};this.modifySelection=additive;this.originals=[...this.objects];this.box=this.screenBox();this.initialPivot=this.objects.length?this.center():null;
     const distance=(p:Pt)=>Math.hypot(p.x-s.x,p.y-s.y);
@@ -256,10 +272,6 @@ export class SelectTool implements Tool {
     else if(this.mode==='rotate'){
       const c=this.initialPivot!;let angle=Math.atan2(p.y-c.y,p.x-c.x)-Math.atan2(a.y-c.y,a.x-c.x);
       if(this.app.input.held('gesture.rotate',s))angle=Math.round(angle/(Math.PI/12))*Math.PI/12;m=rotation(c,angle);
-      if(this.originals.some(o=>o.kind!=='stroke')){
-        this.previewRotation(m);
-        return;
-      }
     }else if(this.mode==='resize'){
       m=this.resizeMatrix(s,gridStep,snap&&snapToImages);
       unchanged ||= sameTransform(m,identity(),view.scale);
@@ -328,6 +340,10 @@ export class SelectTool implements Tool {
       if(current&&(['amplitude','period','cycles','bend','length','height'] as const).every(key=>shape[key]===current[key])&&JSON.stringify(shape.frame)===JSON.stringify(current.frame)&&JSON.stringify(shape.controls)===JSON.stringify(current.controls))return;
       this.replace([rebuildShape(o,shape)],this.group);return;
     }
+    this.hasMedia??=this.originals.some(o=>o.kind!=='stroke');
+    if(this.hasMedia){
+      this.previewTransform(unchanged?identity():m);return;
+    }
     if(unchanged){
       if(this.mode==='move'||this.mode==='resize')this.app.history.cancelGroup(this.group);
       else this.replace(this.originals,this.group);
@@ -339,14 +355,22 @@ export class SelectTool implements Tool {
   private transformed(m:Mat):Obj[] {
     return this.originals.map(o=>{const n=transformObject(o,m,this.app.settings.selection.keepWidth);inheritImage(o,n);return n;});
   }
-  private previewRotation(matrix:Mat):void {
+  private previewTransform(matrix:Mat):void {
     const {view,renderer}=this.app;
     const reset=sameTransform(matrix,identity(),view.scale);
-    if(this.rotationPreview?sameTransform(matrix,this.rotationPreview.matrix,view.scale):reset)return;
-    this.rotationPreview??=new RotationPreview(this.app.doc,view,this.originals,this.initialPivot!,matrix);
-    this.rotationPreview.matrix=matrix;
-    this.rotated=reset?this.originals:this.transformed(matrix);
-    renderer.setRotationPreview(this.rotationPreview);
+    if(this.transformPreview?sameTransform(matrix,this.transformPreview.matrix,view.scale):reset)return;
+    this.transformPreview??=new TransformPreview(this.app.doc,view,this.originals,matrix,this.mode==='resize');
+    this.transformPreview.matrix=matrix;
+    renderer.setTransformPreview(this.transformPreview);
+    if(this.mode==='rotate')this.rotated=reset?this.originals:this.transformed(matrix);
+    else{
+      this.pivot=this.initialManualPivot&&this.initialPivot?matApply(matrix,this.initialPivot.x,this.initialPivot.y):null;
+      this.applyingPose=true;
+      try{
+        if(reset){this.app.history.cancelGroup(this.group);this.set(this.originals,false);}
+        else this.replace(this.transformed(matrix),this.group);
+      }finally{this.applyingPose=false;}
+    }
     renderer.invalidateLive();
   }
   private resizeMatrix(s:PenSample,gridStep:number|null,alignImages:boolean):Mat {
@@ -389,9 +413,10 @@ export class SelectTool implements Tool {
     return q;
   }
   end():void {
-    if(this.rotated){
-      const next=this.rotated;this.rotated=null;this.rotationPreview=null;
-      this.replace(next,this.group);this.app.renderer.finishRotationPreview();
+    if(this.transformPreview){
+      const next=this.rotated;this.rotated=null;this.transformPreview=null;
+      if(next)this.replace(next,this.group);
+      this.app.renderer.finishTransformPreview();
     }
     if(this.mode==='box'){
       const b={minX:Math.min(this.start.x,this.last.x),minY:Math.min(this.start.y,this.last.y),maxX:Math.max(this.start.x,this.last.x),maxY:Math.max(this.start.y,this.last.y)};
@@ -410,8 +435,11 @@ export class SelectTool implements Tool {
     this.app.history.endGroup(this.group);this.mode='none';this.originals=[];this.imageSnap=null;this.pivotSnapped=false;this.pivotSnap=null;this.app.renderer.busy=false;this.app.renderer.invalidateLive();
   }
   cancel():void{
-    if(this.rotationPreview){this.rotationPreview=null;this.rotated=null;this.app.renderer.setRotationPreview(null);}
-    this.app.history.cancelGroup(this.group);this.mode='none';this.originals=[];this.imageSnap=null;this.app.renderer.busy=false;this.set([]);
+    const preview=this.transformPreview;
+    if(preview){preview.matrix=identity();this.transformPreview=null;this.rotated=null;}
+    this.app.history.cancelGroup(this.group);
+    if(preview)this.app.renderer.finishTransformPreview();
+    this.mode='none';this.originals=[];this.imageSnap=null;this.app.renderer.busy=false;this.set([]);
   }
   private replace(next:Obj[],group?:object):void {
     if(this.keyMove&&this.keyMove.group!==group)this.finishNudge();

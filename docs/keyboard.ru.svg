@@ -70,8 +70,7 @@
 <text x="783" y="173" font-size="20" fill="#6b7988" font-weight="650">9</text>
 <rect x="856" y="149" width="77" height="56" rx="7" fill="#ffffff" stroke="#ccd5dd"/>
 <text x="865" y="173" font-size="20" fill="#192e48" font-weight="650">0</text>
-<text x="865" y="184" font-size="12" fill="#526576" font-weight="500">Масштаб</text>
-<text x="865" y="197" font-size="12" fill="#526576" font-weight="500">100%</text>
+<text x="865" y="197" font-size="13" fill="#526576" font-weight="500">100%</text>
 <rect x="938" y="149" width="77" height="56" rx="7" fill="#ffffff" stroke="#ccd5dd"/>
 <text x="947" y="173" font-size="20" fill="#192e48" font-weight="650">−</text>
 <text x="947" y="197" font-size="13" fill="#526576" font-weight="500">Мельче</text>
