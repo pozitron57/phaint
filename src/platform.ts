@@ -25,6 +25,8 @@ export interface Platform {
   clipboardImage(): Promise<ClipboardImage | null>;
   copyImageText(image:ImageTextSource,signal:AbortSignal):Promise<ImageTextResult>;
   readonly files: FileApi;
+  /** Обновить системный курсор в его текущей позиции после ухода пера. */
+  refreshCursor():void;
   tabletStats(): Promise<Record<string, number> | null>;
   /** true — работаем внутри Electron. */
   readonly native: boolean;
@@ -51,6 +53,7 @@ interface NativeApi {
   copyImageText(job:number,image:ImageTextSource):Promise<ImageTextResult>;
   cancelImageText(job:number):void;
   files: FileApi;
+  refreshCursor():void;
   tabletStats(): Promise<Record<string, number> | null>;
   loadSettings(): Promise<unknown>;
   onSharedSettings(cb:(value:SharedSettings)=>void):void;
@@ -89,6 +92,7 @@ export function getPlatform(): Platform {
         finally{signal.removeEventListener('abort',cancel);}
       },
       files: native.files,
+      refreshCursor: () => native.refreshCursor(),
       tabletStats: () => native.tabletStats(),
       loadSettings: () => native.loadSettings(),
       onSharedSettings: cb => native.onSharedSettings(cb),
@@ -120,6 +124,7 @@ export function getPlatform(): Platform {
       return null;
     },
     files: browserFiles(),
+    refreshCursor: () => {},
     tabletStats: async () => null,
     loadSettings: async () => browserSettings(),
     onSharedSettings: cb => window.addEventListener('storage', e => {

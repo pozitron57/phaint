@@ -10,6 +10,7 @@
 //   tabletStats()           что пришло от системы за последний штрих
 //   clipboardImage()        PNG из буфера и логический размер NSImage с учётом Retina
 //   prepareFileDialogs()    заранее создать системную файловую панель, без показа окна
+//   canRefreshCursor(handle) курсор над этим окном и все кнопки отпущены
 //   hideFullscreenTitlebar(handle) скрыть отделившуюся панель заголовка в полном экране
 //   windowInfo(handle)      состояние окна и панели заголовка для проверки полного экрана
 #import <AppKit/AppKit.h>
@@ -75,6 +76,13 @@ static NSWindow *WindowArgument(napi_env env, napi_callback_info info) {
   if(napi_get_buffer_info(env,argv[0],&bytes,&size)!=napi_ok || size!=sizeof(pointer)) return nil;
   memcpy(&pointer,bytes,sizeof(pointer));
   return pointer ? [(__bridge NSView *)pointer window] : nil;
+}
+
+static napi_value CanRefreshCursor(napi_env env, napi_callback_info info) {
+  NSWindow *window = WindowArgument(env,info);
+  if (!window.isKeyWindow || NSEvent.pressedMouseButtons) return Bool(env,false);
+  NSInteger top = [NSWindow windowNumberAtPoint:NSEvent.mouseLocation belowWindowWithWindowNumber:0];
+  return Bool(env,top == window.windowNumber);
 }
 
 // В полном экране AppKit переносит заголовок в дочернее окно. Кнопка даёт его
@@ -225,6 +233,7 @@ static void Export(napi_env env, napi_value exports, const char *name, napi_call
 NAPI_MODULE_INIT() {
   InstallTextRecognition(env,exports);
   Export(env, exports, "hideFullscreenTitlebar", HideFullscreenTitlebar);
+  Export(env, exports, "canRefreshCursor", CanRefreshCursor);
   Export(env, exports, "windowInfo", WindowInfo);
   Export(env, exports, "setPresentation", SetPresentation);
   Export(env, exports, "getPresentation", GetPresentation);

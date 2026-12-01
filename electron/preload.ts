@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('phaintNative', {
   onEdit:(cb:(command:'copy'|'paste'|'cut')=>void)=>{ipcRenderer.on('edit:command',(_event,command)=>cb(command));},
   editText:(command:'copy'|'paste'|'cut')=>{ipcRenderer.send('edit:text',command);},
   files,
+  refreshCursor: () => ipcRenderer.send('window:refresh-cursor'),
   clipboardImage: () => ipcRenderer.invoke('clipboard:image'),
   testKeys:(action:string,data:unknown={}):Promise<unknown>=>ipcRenderer.invoke('test:keys',action,data),
   testClipboard:():Promise<unknown>=>ipcRenderer.invoke('test:clipboard'),

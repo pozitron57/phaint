@@ -24,6 +24,7 @@ import { menuAccelerator, validCombo } from '../src/core/actions.ts';
 
 /** native/phaint_native.m */
 interface Native extends TextRecognitionNative {
+  canRefreshCursor(handle:Buffer):boolean;
   hideFullscreenTitlebar(handle:Buffer):boolean;
   windowInfo(handle:Buffer):{styleMask:number;titlebarHidden:boolean};
   prepareFileDialogs():number;
@@ -406,6 +407,18 @@ ipcMain.handle('window:toggle-fullscreen', (event) => {
   win.setFullScreen(!win.isFullScreen());
 });
 ipcMain.handle('window:is-fullscreen', (event) => windowOf(event)?.isFullScreen() ?? false);
+ipcMain.on('window:refresh-cursor', event => {
+  const win = windowOf(event);
+  if (!win?.isFocused() || !event.sender.isFocused()) return;
+  if (native && !native.canRefreshCursor(win.getNativeWindowHandle())) return;
+  // После ухода пера Chromium может потерять позицию наведения. Одно событие
+  // в настоящей позиции курсора заново определяет элемент и его CSS-курсор.
+  const point = screen.getCursorScreenPoint(), bounds = win.getContentBounds();
+  const x = point.x - bounds.x, y = point.y - bounds.y;
+  if (x >= 0 && x < bounds.width && y >= 0 && y < bounds.height) {
+    event.sender.sendInputEvent({ type: 'mouseMove', x, y });
+  }
+});
 ipcMain.handle('native:tablet-stats', () => native?.tabletStats() ?? null);
 ipcMain.handle('test:shot', async (event, name: unknown, rect?: Rectangle) => {
   const win = windowOf(event);

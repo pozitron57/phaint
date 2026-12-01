@@ -385,10 +385,15 @@ export class App {
   }
 
   chooseColor(color:string):void {
+    const previousCursor = this.live.style.cursor;
     this.settings.sharedStyle.color=color;
     if(this.settings.stylePerTool)this.settings[this.inkTool].color=color;
     if(this.selection?.objects.length)this.selection.recolor(color);
     this.settingsChanged();this.toolbar.update();
+    // Наведение без нажатых кнопок допустимо только между жестами.
+    if (this.live.style.cursor !== previousCursor && !this.input.drawing && !this.input.panReady && !this.input.blocked) {
+      this.platform.refreshCursor();
+    }
   }
 
   undo(): void {

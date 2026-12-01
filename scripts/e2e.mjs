@@ -11,8 +11,8 @@ const data = mkdtempSync(join(tmpdir(), 'phaint-lifecycle-'));
 const languageData=mkdtempSync(join(tmpdir(),'phaint-language-'));
 const recentData=mkdtempSync(join(tmpdir(),'phaint-recent-'));
 const windowsData=mkdtempSync(join(tmpdir(),'phaint-windows-'));
-const run = (name, extra = [], close = false) => {
-  const result = spawnSync(electron, ['.', `--run=test/e2e/${name}.js`, `--shot=dist/e2e/${name}.png`, ...extra], { encoding:'utf8', timeout:120000 });
+const run = (name, extra = [], close = false, entry = '.') => {
+  const result = spawnSync(electron, [entry, `--run=test/e2e/${name}.js`, `--shot=dist/e2e/${name}.png`, ...extra], { encoding:'utf8', timeout:120000 });
   process.stdout.write(result.stdout ?? '');
   if (result.status !== 0 || (!close && !result.stdout?.includes('"ok":true'))) {
     process.stderr.write(result.stderr ?? '');
@@ -25,6 +25,7 @@ try {
   run('language',[`--test-data=${languageData}`]);
   run('start-fullscreen',['--size=520x650']);
   run('color-cycle',['--size=520x650']);
+  run('stationary-cursor', [], false, 'test/offscreen-cursor.cjs');
   run('marker-first');
   run('pen'); run('pen-taps'); run('pen-pressure'); run('files'); run('file-cancel'); run('input'); run('stroke-lifecycle'); run('tools'); run('line'); run('ink-styles'); run('media'); run('features'); run('sine'); run('editing'); run('refinements'); run('polish'); run('geometry-tools'); run('bezier'); run('coordinates'); run('adiabat'); run('grid-crop');
   run('clipboard-export'); run('image-snap'); run('image-text'); run('windows'); run('windows-files'); run('export-quality'); run('shortcuts'); run('shortcut-gestures'); run('shortcut-layout',['--size=520x650']);
