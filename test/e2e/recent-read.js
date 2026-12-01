@@ -6,6 +6,9 @@ const wait=async check=>{for(let i=0;i<500&&!check();i++)await test.sleep(10);as
 assert(app.doc.size===0&&!app.files.file&&!app.files.dirty,'после запуска холст пуст');
 assert(app.settings.svgVersion==='2.0','последняя версия SVG переживает перезапуск');
 assert((await app.platform.files.recent()).name==='рабочий.svg','история сохранилась между процессами');
+await choices({opens:[null]});assert(!await app.files.open(),'диалог открытия отменён');
+const recentPath=await native.testFiles('recent');
+assert((await native.testFiles('lastDialog')).defaultPath===recentPath.replace(/\/[^/]+$/,'/уроки'),'папка Cmd+O пережила перезапуск отдельно от сохранения');
 assert(await native.testKeys('menu',{id:'file.recent'})==='Cmd+R','меню получило Cmd+R');
 await native.testKeys('input',{input:{type:'keyDown',keyCode:'R',modifiers:['meta']}});
 await native.testKeys('input',{input:{type:'keyUp',keyCode:'R',modifiers:['meta']}});

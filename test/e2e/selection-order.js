@@ -4,7 +4,7 @@ const assert=(ok,message)=>{if(!ok)throw new Error(message);};
 const up=code=>window.dispatchEvent(new KeyboardEvent('keyup',{code,bubbles:true}));
 const tap=(code,mods={})=>{test.key(code,mods);up(code);};
 const order=()=>[...app.doc.values()].sort((a,b)=>a.z-b.z).map(o=>o.id).join(',');
-const pixel=()=>Array.from(document.querySelector('#scene').getContext('2d').getImageData(400*app.view.dpr,300*app.view.dpr,1,1).data).slice(0,3).join(',');
+const pixel=(x=400,y=300)=>Array.from(document.querySelector('#scene').getContext('2d').getImageData(x*app.view.dpr,y*app.view.dpr,1,1).data).slice(0,3).join(',');
 const commands=[['front','KeyF',false,'⌃F','Ctrl+F'],['back','KeyB',false,'⌃B','Ctrl+B'],['forward','KeyF',true,'⌃⇧F','Ctrl+Shift+F'],['backward','KeyB',true,'⌃⇧B','Ctrl+Shift+B']];
 await native.testFiles('prepare',{name:'порядок.svg',text:'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="white"/><path fill="#c9514e" d="M220 180h300v200H220Z"/><path fill="#79ad65" d="M300 230h300v200H300Z"/><path fill="#315ca8" d="M380 280h300v200H380Z"/></svg>'});
 await native.testFiles('choices',{choices:{opens:['порядок.svg']}});assert(await app.files.open(),'открытие трёх перекрывающихся объектов');
@@ -21,6 +21,22 @@ for(const [direction,code,shift] of commands){
   assert(app.doc.get(background.id)===background,'фон не заменяется');
   assert(app.history.undo()&&!app.history.canUndo&&order()==='1,2,3,4','одна отмена');assert(app.history.redo()&&order()===expected[direction],'повтор');
 }
+// Между зелёным и синим лежит удалённый контур. Одно удержание проходит оба перекрытия.
+const far={...red,id:5,z:4,ox:red.ox+1200,bbox:{...red.bbox,minX:red.bbox.minX+1200,maxX:red.bbox.maxX+1200}};
+app.doc.replace([background,red,green,far,{...blue,z:5}]);app.history.clear();app.selection.show(red);
+const stepKey=(keyCode,type,repeat=false)=>native.testKeys('input',{input:{type,keyCode,
+  modifiers:repeat?['control','shift','isautorepeat']:['control','shift']}});
+await stepKey('F','keyDown');await test.idle();
+assert(order()==='1,3,2,5,4'&&pixel(340,260)==='201,81,78'&&pixel()==='49,92,168','первый шаг поднимает красный над зелёным');
+await stepKey('F','keyDown',true);await test.idle();
+assert(order()==='1,3,5,4,2'&&pixel()==='201,81,78','автоповтор поднимает красный над синим через удалённый контур');
+const top=app.history.state;await stepKey('F','keyDown',true);await stepKey('F','keyUp');await test.idle();
+assert(app.history.state===top&&app.selection.selected===app.doc.get(red.id),'на краю сохраняются история и выделение');
+await test.shot('steps-front');
+await stepKey('B','keyDown');await stepKey('B','keyUp');await test.idle();
+assert(order()==='1,3,5,2,4'&&pixel()==='49,92,168','первый шаг назад проходит синий');
+await stepKey('B','keyDown');await stepKey('B','keyUp');await test.idle();
+assert(order()==='1,2,3,5,4'&&pixel(340,260)==='121,173,101','повторное нажатие проходит зелёный до заднего плана');
 reset();await test.idle();assert(pixel()==='49,92,168','изначально спереди синий');await test.shot('before');
 tap('KeyF',{ctrlKey:true});await test.idle();assert(pixel()==='201,81,78','Ctrl+F рисует красный поверх остальных');await test.shot('front');
 // Выбор видит тот же верхний объект, что и отрисовка.

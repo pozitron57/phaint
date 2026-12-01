@@ -30,6 +30,8 @@ export interface StrokeObj {
 /** SVG из другого редактора или его отдельный фрагмент: сохраняем вектор, группы и эффекты. */
 export interface SvgObj {
   readonly multiply?: boolean;
+  /** Отдельный контур, который SVG хранит вместе с его оформлением и зависимостями. */
+  readonly pathFragment?: true;
   readonly pdfPage?: PdfPageRef;
   readonly clip?: readonly Pt[];
   readonly kind: 'svg';
@@ -45,7 +47,7 @@ export interface SvgObj {
   readonly bbox: BBox;
 }
 
-export interface ImageObj extends Omit<SvgObj, 'kind' | 'multiply'> { readonly kind: 'image' }
+export interface ImageObj extends Omit<SvgObj, 'kind' | 'multiply' | 'pathFragment'> { readonly kind: 'image' }
 export type PdfPageObj = (SvgObj | ImageObj) & { readonly pdfPage:PdfPageRef };
 /** Простой путь внешнего SVG; отверстия остаются внутри одного d. */
 export interface VectorObj {

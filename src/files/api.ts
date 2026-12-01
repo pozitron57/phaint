@@ -12,7 +12,7 @@ export interface FileApi {
   /** Последний рабочий файл. Путь хранится в оболочке, рендерер видит только ссылку. */
   recent?():Promise<FileRef|null>;
   read?(file:FileRef):Promise<OpenFile>;
-  remember?(file:FileRef):Promise<void>;
+  remember?(file:FileRef, action:'open'|'save'):Promise<void>;
   chooseSave(current: FileRef | null, saveAs: boolean, selection?:boolean, svgVersion?:SvgVersion): Promise<(FileRef & {svgVersion?:SvgVersion}) | null>;
   chooseExport(current: FileRef | null, format: ExportFormat, selection: boolean, previous?: FileRef): Promise<FileRef | null>;
   exportFormats?(current: FileRef): Promise<ExportFormats>;

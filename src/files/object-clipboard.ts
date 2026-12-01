@@ -53,6 +53,7 @@ export class ObjectClipboard {
         inheritImage(o,next);return next;
       });
       app.input.finishCurrent();app.history.commit({added,removed:[]});app.selectTool('select',false);app.selection!.showObjects(added);
+      if(added.length>1)app.renderer.presentTogether();
     }catch(error){await app.platform.files.error(String(error));}finally{this.busy=false;}
   }
 }

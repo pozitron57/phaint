@@ -1,4 +1,4 @@
-// Опора для переноса в X выбирается по первому касанию. Рукописные штрихи движутся свободно.
+// Опора для переноса в X выбирается по первому касанию. Рукопись и отдельные SVG-контуры движутся свободно.
 import { boxPolygon, insideClip } from '../core/clip.ts';
 import { matApply, matInvert, matMul, type Mat, type Pt } from '../core/geom.ts';
 import { objectMatrix } from '../core/transform.ts';
@@ -30,15 +30,6 @@ function anchors(o: Obj): Pt[] {
       if (o.shape?.kind === 'coordinates') points.push(point(3));
       if (o.pts.length > 3) points.push(point(o.pts.length-3));
     }
-  } else if (o.kind === 'vector' && !/[zZ]/.test(o.d) && o.d.match(/[mM]/g)?.length === 1) {
-    // У простого внешнего пути берём настоящие концы кривой, в том числе у относительных команд.
-    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
-    path.setAttribute('d',o.d);
-    const length = path.getTotalLength();
-    if (length > 0) {
-      const from = path.getPointAtLength(0), to = path.getPointAtLength(length);
-      points = [matApply(m,from.x,from.y),matApply(m,to.x,to.y)];
-    }
   }
   if (o.clip && points.length) {
     const inverse = matInvert(m), clip = o.clip;
@@ -50,7 +41,7 @@ function anchors(o: Obj): Pt[] {
 export function selectionMoveAnchor(objects: readonly Obj[], grab: Pt): Pt | null {
   let best: Pt | null = null, distance = Infinity;
   for (const o of objects) {
-    if (o.kind === 'stroke' && !o.shape) continue;
+    if (o.kind === 'vector' || (o.kind === 'stroke' && !o.shape) || (o.kind === 'svg' && o.pathFragment && !o.pdfPage)) continue;
     const b = o.bbox;
     const dx = Math.max(0,b.minX-grab.x,grab.x-b.maxX), dy = Math.max(0,b.minY-grab.y,grab.y-b.maxY);
     if (dx*dx + dy*dy >= distance) continue;

@@ -55,7 +55,7 @@ export function installFiles(testing: boolean, recoverForTest = false) {
     return { handle, name: basename(path) };
   };
   const testPath = (name: string): string => {
-    if (!/^[\wа-яА-ЯёЁ .-]+\.(svg|pdf|png|jpe?g|webp|gif|bmp)$/i.test(name) || name.includes('..')) throw new Error(t('error.testFileName'));
+    if (!/^(?:[\wа-яА-ЯёЁ -]+\/)*[\wа-яА-ЯёЁ .-]+\.(svg|pdf|png|jpe?g|webp|gif|bmp)$/i.test(name) || name.includes('..')) throw new Error(t('error.testFileName'));
     return join(testRoot, name);
   };
   const openPath=async(path:string):Promise<OpenFile>=>{
@@ -69,11 +69,18 @@ export function installFiles(testing: boolean, recoverForTest = false) {
     return {...ref,...content};
   };
 
-  ipcMain.handle('files:recent',async()=>queue.run(async()=>{
+  const absolutePath=(value:unknown):value is string=>typeof value==='string'&&isAbsolute(value)&&!value.includes('\0');
+  const readRecent=async():Promise<{path:string;openDirectory?:string}|null>=>{
     const text=await readOptional(recentPath);if(!text)return null;
     const value=JSON.parse(text);
-    if(!value||typeof value.path!=='string'||!isAbsolute(value.path)||value.path.includes('\0'))throw new Error(t('file.invalidRecentPath'));
-    return register(value.path);
+    if(!absolutePath(value?.path))throw new Error(t('file.invalidRecentPath'));
+    // У прежнего профиля есть только последний рабочий файл.
+    const openDirectory=value.version===1?dirname(value.path):value.openDirectory;
+    return {path:value.path,openDirectory:absolutePath(openDirectory)?openDirectory:undefined};
+  };
+  ipcMain.handle('files:recent',async()=>queue.run(async()=>{
+    const recent=await readRecent();
+    return recent?register(recent.path):null;
   }));
   ipcMain.handle('files:read',async(_e,ref:FileRef)=>{
     const entry=entries.get(ref?.handle);if(!entry)throw new Error(t('file.missingSelection'));
@@ -83,17 +90,20 @@ export function installFiles(testing: boolean, recoverForTest = false) {
       throw error;
     }
   });
-  ipcMain.handle('files:remember',async(_e,ref:FileRef)=>queue.run(async()=>{
+  ipcMain.handle('files:remember',async(_e,ref:FileRef,action:'open'|'save')=>queue.run(async()=>{
     const entry=entries.get(ref?.handle);if(!entry||entry.stamp===null)throw new Error(t('error.rememberUnopened'));
-    await atomicWrite(recentPath,JSON.stringify({version:1,path:entry.path}));
+    const openDirectory=action==='open'?dirname(entry.path):(await readRecent().catch(()=>null))?.openDirectory;
+    await atomicWrite(recentPath,JSON.stringify({version:2,path:entry.path,openDirectory}));
   }));
 
   ipcMain.handle('files:open', async e => {
     const win = windowOf(e);
+    const directory=(await queue.run(readRecent).catch(()=>null))?.openDirectory;
+    const defaultPath=directory&&(await stat(directory).catch(()=>null))?.isDirectory()?directory:undefined;
     let path: string | undefined;
-    if (testing) { const name = choices.opens?.shift(); if (name) path = testPath(name); }
+    if (testing) { lastDialog={format:'open',defaultPath:defaultPath??''};const name = choices.opens?.shift(); if (name) path = testPath(name); }
     else {
-      const result = await dialog.showOpenDialog(win, { title: t('file.openDrawingOrPdf'), buttonLabel: t('file.open'), filters: [{ name: t('file.drawingsAndPdfs'), extensions: ['svg','pdf',...Object.keys(imageTypes)] },{name:'SVG',extensions:['svg']},{name:t('file.images'),extensions:Object.keys(imageTypes)},{name:'PDF',extensions:['pdf']}], properties: ['openFile'] });
+      const result = await dialog.showOpenDialog(win, { title: t('file.openDrawingOrPdf'), buttonLabel: t('file.open'), defaultPath, filters: [{ name: t('file.drawingsAndPdfs'), extensions: ['svg','pdf',...Object.keys(imageTypes)] },{name:'SVG',extensions:['svg']},{name:t('file.images'),extensions:Object.keys(imageTypes)},{name:'PDF',extensions:['pdf']}], properties: ['openFile'] });
       if (!result.canceled) path = result.filePaths[0];
     }
     if (!path) return null;
@@ -297,7 +307,7 @@ export function installFiles(testing: boolean, recoverForTest = false) {
     if (action === 'close') { windowOf(e).close(); return true; }
     const path = testPath(data.name ?? 'test.svg');
     if (action === 'prepare') { await mkdir(testRoot, { recursive: true }); await atomicWrite(path, data.text ?? ''); return path; }
-    if (action === 'prepareBytes') { await mkdir(testRoot,{recursive:true});await writeFile(path,data.bytes!);return path; }
+    if (action === 'prepareBytes') { await mkdir(dirname(path),{recursive:true});await writeFile(path,data.bytes!);return path; }
     if (action === 'read') return readLimited(path);
     if (action === 'readBytes') return new Uint8Array(await readFile(path));
     if (action === 'size') return (await stat(path)).size;

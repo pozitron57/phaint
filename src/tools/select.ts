@@ -29,7 +29,7 @@ export class SelectTool implements Tool {
   objects:Obj[]=[];
   private moveStarted=false;
   private imageSnap:ImageSnap|null=null;
-  private moveAnchor?:Pt|null; // undefined до первого поиска, null у рукописного выделения.
+  private moveAnchor?:Pt|null; // undefined до первого поиска, null при свободном переносе.
   private lastResize:Mat|null=null;
   get selected():Obj|null{return this.objects[0]??null;}
   private app:App;

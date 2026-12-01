@@ -53,8 +53,8 @@ export function registerActions(app: App): void {
   add('edit.selectAll', t('action.edit.selectAll'), ['Cmd+KeyA'], () => app.selectAll());
   add('selection.order.front',t('action.selection.order.front'),['Ctrl+KeyF'],()=>app.selection?.reorder('front'));
   add('selection.order.back',t('action.selection.order.back'),['Ctrl+KeyB'],()=>app.selection?.reorder('back'));
-  add('selection.order.forward',t('action.selection.order.forward'),['Ctrl+Shift+KeyF'],()=>app.selection?.reorder('forward'));
-  add('selection.order.backward',t('action.selection.order.backward'),['Ctrl+Shift+KeyB'],()=>app.selection?.reorder('backward'));
+  add('selection.order.forward',t('action.selection.order.forward'),['Ctrl+Shift+KeyF'],()=>app.selection?.reorder('forward'),true);
+  add('selection.order.backward',t('action.selection.order.backward'),['Ctrl+Shift+KeyB'],()=>app.selection?.reorder('backward'),true);
   add('eraser.original', t('action.eraser.original'), [], () => app.toggleOriginalEraser());
   add('color.menu',t('action.color.menu'),['Shift+Tab'],()=>app.palette.toggle());
   add('color.blue',t('action.color.blue'),['KeyQ'],()=>app.palette.pick(QUICK_COLORS.blue));

@@ -68,7 +68,8 @@ export function encodeData(data: DocumentData, references = false, vectorPrefix=
       const {bbox,...fields}=o;
       if(o.kind==='stroke')return {...fields,pts:encodePoints(o.pts)};
       if(o.kind==='vector')return {...fields,d:references?undefined:o.d,asset:references?o.id:undefined};
-      return {...fields,source:references?undefined:o.source,asset:references?o.id:undefined};
+      // Признак одиночного контура восстанавливается из SVG при чтении, в том числе у старых файлов.
+      return {...fields,pathFragment:undefined,source:references?undefined:o.source,asset:references?o.id:undefined};
     })});
 }
 

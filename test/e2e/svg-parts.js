@@ -4,6 +4,7 @@ const assert=(ok,msg)=>{if(!ok)throw new Error(msg);};
 app.settings.grid.enabled=false;app.renderer.invalidateScene();
 const tiny=document.createElement('canvas');tiny.width=20;tiny.height=10;const tc=tiny.getContext('2d');tc.fillStyle='#315ca8';tc.fillRect(0,0,20,10);
 const cases=[
+  {name:'скруглённые-клавиши',count:5,body:'<rect width="400" height="300" rx="20" fill="white"/><g stroke="#315ca8" stroke-width="3" fill="#79ad65"><rect x="15" y="25" width="100" height="45" rx="7"/><rect x="140" y="25" width="65" height="45" ry="80"/><rect x="25" y="120" width="180" height="60" rx="22" ry="5"/><rect x="230" y="120" width="100" height="60" rx="5%"/></g>'},
   {name:'наследование-defs',count:2,body:'<defs color="#c9514e"><linearGradient id="g"><stop stop-color="currentColor"/><stop offset="1" stop-color="#315ca8"/></linearGradient></defs><rect x="40" y="40" width="250" height="60" fill="url(#g)"/><rect x="40" y="180" width="120" height="60" fill="#79ad65"/>'},
   {name:'линии-с-круглыми-углами',count:600,body:'<g fill="none" stroke="#315ca8" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" stroke-miterlimit="10">'+Array.from({length:600},(_,i)=>'<path d="M'+(10+i%30*12)+' '+(12+Math.floor(i/30)*12)+'l4 4 5 -2"/>').join('')+'</g>'},
   {name:'группы',count:4,body:`<defs><clipPath id="clip"><circle cx="90" cy="70" r="40"/></clipPath><mask id="mask"><rect width="400" height="300" fill="white"/><circle cx="270" cy="60" r="15" fill="black"/></mask></defs><g clip-path="url(#clip)" fill="#c9514e"><rect x="20" y="20" width="130" height="100"/><circle cx="100" cy="100" r="40"/></g><g mask="url(#mask)" fill="#79ad65"><rect x="200" y="20" width="120" height="90"/></g><image x="40" y="180" width="120" height="60" href="${tiny.toDataURL()}"/><text x="200" y="220" font-size="25" visibility="hidden">скрыто<tspan x="200" visibility="visible">Видно</tspan></text>`},
@@ -31,6 +32,10 @@ for(const c of cases){
   const source=`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" ${c.attrs??''}>${c.body}</svg>`;
   await native.testFiles('prepare',{name:c.name+'.svg',text:source});await native.testFiles('choices',{choices:{opens:[c.name+'.svg'],unsaved:['discard']}});assert(await app.files.open(),'открытие '+c.name);
   assert(app.doc.size===c.count,c.name+': число объектов '+app.doc.size);
+  if(c.name==='скруглённые-клавиши'){
+    const keys=[...app.doc.values()];
+    assert(keys.slice(0,4).every(o=>o.kind==='vector')&&!keys[0].background,'клавиши стали отдельными путями, скруглённый белый прямоугольник можно выбрать');
+  }
   if(c.count===600)assert([...app.doc.values()].every(o=>o.kind==='vector'),'каждая линия открылась контуром');
   let error=await compare(source);assert(error<.05,c.name+': пиксели '+error);
   if(c.name==='группы')await test.shot('groups');

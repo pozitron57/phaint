@@ -43,6 +43,7 @@ export class Renderer {
   private watchdog = 0;
   private timer = 0;
   private sceneDirty = true;
+  private presentTogetherAt: number | null = null;
   private transformPreview:TransformPreview|null=null;
   private settlingPreview=false;
   private liveDirty = false;
@@ -61,6 +62,7 @@ export class Renderer {
     this.lctx = live.getContext('2d') as CanvasRenderingContext2D;
     this.tiles = new TileCache(doc, grid);
     doc.onChange((change) => {
+      this.presentTogetherAt=null;
       if(this.settlingPreview||change.reset)this.setTransformPreview(null);
       this.tiles.onChange(change);
       this.sceneDirty = true;
@@ -118,6 +120,12 @@ export class Renderer {
   invalidateScene(): void {
     this.sceneDirty = true;
     this.request();
+  }
+
+  /** Открытый или вставленный SVG и рамка выделения появляются вместе, когда готов видимый холст. */
+  presentTogether(): void {
+    this.presentTogetherAt=this.view.version;
+    this.invalidateScene();
   }
 
   setTransformPreview(preview:TransformPreview|null):void {
@@ -182,14 +190,18 @@ export class Renderer {
       }
     }
     const t2 = performance.now();
-    if (this.sceneDirty) {
+    if(this.presentTogetherAt!==null&&(this.tiles.visibleReady||this.presentTogetherAt!==v.version||this.transformPreview||this.busy)){
+      this.presentTogetherAt=null;
+    }
+    const present=this.presentTogetherAt===null;
+    if (present && this.sceneDirty) {
       this.sceneDirty = false;
       drawBackground(this.sctx, v, this.grid);
       if(this.transformPreview)this.transformPreview.draw(this.sctx,this.tiles,this.grid,this.settlingPreview?undefined:()=>this.invalidateScene());
       else this.tiles.compose(this.sctx, v);
     }
     const t3 = performance.now();
-    if (this.liveDirty) {
+    if (present && this.liveDirty) {
       this.liveDirty = false;
       this.drawLive();
     }

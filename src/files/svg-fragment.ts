@@ -6,6 +6,33 @@ import { makeSvg, type SvgObj } from '../core/types.ts';
 const NS='http://www.w3.org/2000/svg';
 const resources=new WeakMap<SVGSVGElement,Map<string,Element>>();
 
+/** У штриха с градиентом, пунктиром или маской может быть несколько обёрток и один рисуемый контур. */
+export function identifyPathFragment(object: SvgObj, root: SVGSVGElement): SvgObj {
+  if (object.pdfPage) return object;
+  let node: Element = root;
+  const references = new Set<Element>();
+  while (!(node instanceof SVGGeometryElement)) {
+    if (node instanceof SVGUseElement) {
+      const href = node.href.baseVal;
+      const target = href.startsWith('#') ? root.getElementById(href.slice(1)) : null;
+      if (!target || references.has(target)) return object;
+      references.add(target);
+      node = target;
+      continue;
+    }
+    if (!node.matches('svg, g, a, symbol')) return object;
+    let graphic: Element | undefined;
+    for (const child of node.children) {
+      if (!(child instanceof SVGGraphicsElement) || child.matches('defs, symbol, clipPath')) continue;
+      if (graphic) return object;
+      graphic = child;
+    }
+    if (!graphic) return object;
+    node = graphic;
+  }
+  return {...object,pathFragment:true};
+}
+
 export function svgFragment(root:SVGSVGElement,el:SVGGraphicsElement,id:number,ox:number,oy:number):SvgObj|null {
   let originalIds=resources.get(root);
   if(!originalIds){originalIds=new Map([...root.querySelectorAll('[id]')].map(e=>[e.id,e]));resources.set(root,originalIds);}
@@ -61,7 +88,8 @@ export function svgFragment(root:SVGSVGElement,el:SVGGraphicsElement,id:number,o
     else if(a.localName==='href'&&a.value.startsWith('#')&&ids.has(a.value.slice(1)))a.value='#'+ids.get(a.value.slice(1));
     else a.value=a.value.replace(/url\(\s*['"]?#([^\s'"\)]+)['"]?\s*\)/g,(value,ref:string)=>ids.has(ref)?`url(#${ids.get(ref)})`:value);
   }
-  return makeSvg(id,id,ox+bounds.minX,oy+bounds.minY,width,height,new XMLSerializer().serializeToString(crop));
+  const fragment=makeSvg(id,id,ox+bounds.minX,oy+bounds.minY,width,height,new XMLSerializer().serializeToString(crop));
+  return identifyPathFragment(fragment,crop);
 }
 
 function fragmentBounds(el:SVGGraphicsElement):BBox|null {

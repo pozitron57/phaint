@@ -7,8 +7,8 @@ import type { ExportFormats, FileRef, OpenFile, RecoveryFile } from './api.ts';
 import type { DocumentData } from './codec.ts';
 import { DocumentWorker } from './worker-client.ts';
 import { FileProcessing } from './processing.ts';
-import { abortable, cancellationPoint, checkCancelled, isCancelled } from '../core/cancel.ts';
-import { openSvg, sanitizeSvg } from './svg-import.ts';
+import { abortable, checkCancelled, isCancelled } from '../core/cancel.ts';
+import { openSvg, sanitizeSvgObjects } from './svg-import.ts';
 import { objectMatrix, localBounds } from '../core/transform.ts';
 import { bboxUnion, bboxIntersects, matBBox, type BBox } from '../core/geom.ts';
 import { prepareObjects } from '../view/draw.ts';
@@ -280,7 +280,7 @@ export class DocumentSession {
     this.savedState = state; this.savedGrid = grid;
     if (!this.dirty) await this.clearRecovery();
     this.changed();
-    await this.rememberFile(file);
+    await this.rememberFile(file,'save');
     this.app.hud.toast(this.dirty ? t('file.savedWithNewChanges') : t('file.saved', {name:file.name}));
     return true;
   }
@@ -313,9 +313,9 @@ export class DocumentSession {
     catch (error) { console.warn(t('debug.exportPath'), error); }
   }
 
-  private async rememberFile(file:FileRef):Promise<void> {
+  private async rememberFile(file:FileRef,action:'open'|'save'):Promise<void> {
     // Ошибка вспомогательной истории не превращает удачное сохранение в неудачное.
-    try{await this.app.platform.files.remember?.({handle:file.handle,name:file.name});}catch(error){console.warn(t('debug.recentFile',{error:String(error)}));}
+    try{await this.app.platform.files.remember?.({handle:file.handle,name:file.name},action);}catch(error){console.warn(t('debug.recentFile',{error:String(error)}));}
   }
 
   open(recent=false): Promise<boolean> {
@@ -346,8 +346,9 @@ export class DocumentSession {
       await this.clearRecovery();
       const ref = {handle:file.handle,name:file.name};
       this.replace(data, ref, false);
+      if(file.type==='svg'&&data.objects.length>1)this.app.renderer.presentTogether();
       this.exportFormats = await this.readExportFormats(ref);
-      await this.rememberFile(file);
+      await this.rememberFile(file,'open');
       return true;
     }, true);
   }
@@ -464,12 +465,8 @@ export class DocumentSession {
         if (await this.app.platform.files.confirmRecovery(recovery)) {
           const data = await this.process(t('file.restoringDrawing'), async op => {
             const data=await op.worker.run<DocumentData>('decode',recovery.data,op.signal);
-            const objects:Obj[]=[];
-            for(const o of data.objects){
-              if(o.kind==='svg'){await cancellationPoint(op.signal);objects.push({...o,source:sanitizeSvg(o.source).source});}
-              else objects.push(o);
-            }
-            data.objects=objects;await prepareObjects(data.objects,op.signal);return data;
+            await sanitizeSvgObjects(data.objects,op.signal);
+            await prepareObjects(data.objects,op.signal);return data;
           });
           this.replace(data, null, true);
           this.app.hud.toast(t('file.restoredDrawing'));

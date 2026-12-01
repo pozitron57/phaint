@@ -7,7 +7,7 @@ import { type Loops } from '../core/outline.ts';
 import { strokeLoops } from '../core/shapes.ts';
 import { objectMatrix } from '../core/transform.ts';
 import type { PdfPageRef } from '../files/pdf-types.ts';
-import { isPdfPage, usesMultiply, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
+import { isPdfPage, usesMultiply, type ImageObj, type Obj, type StrokeObj, type SvgObj, type VectorObj } from '../core/types.ts';
 
 let scratch: HTMLCanvasElement | null = null;
 export function inheritImage(from: Obj, to: Obj): void {
@@ -22,30 +22,48 @@ const images = new WeakMap<Obj, HTMLImageElement|ImageBitmap>();
 const pdfImages=new WeakMap<PdfPageRef,ImageBitmap>();
 export function setPdfImage(page:PdfPageRef,image:ImageBitmap|null):void {if(image)pdfImages.set(page,image);else pdfImages.delete(page);}
 
-/** Декодируем импортированные SVG до замены документа; в кадре никогда не ждём загрузку. */
+async function decodeImage(o: SvgObj | ImageObj, density: number, signal?: AbortSignal): Promise<void> {
+  let source=o.source;
+  if(o.kind==='svg'&&isPdfPage(o)){
+    // SVG остаётся в документе векторным; миниатюра для плиток ограничена как при открытии PDF.
+    const scale=Math.min(density,Math.sqrt(1000000/(o.width*o.height)));
+    source=source.replace(/<svg\b([^>]*)>/,(_,a:string)=>`<svg${a.replace(/\s(?:width|height)="[^"]*"/g,'')} width="${Math.max(1,Math.ceil(o.width*scale))}" height="${Math.max(1,Math.ceil(o.height*scale))}">`);
+  }
+  // У короткой подписи или значка встроенный URL обходится без отдельного запроса к хранилищу Blob.
+  const url = o.kind==='image' ? source : source.length<=8192
+    ? 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(source)
+    : URL.createObjectURL(new Blob([source], { type: 'image/svg+xml' }));
+  const img = new Image();
+  try {
+    img.src=url;await abortable(img.decode(),signal);
+    const image=o.kind==='svg'&&isPdfPage(o)?await createImageBitmap(img):img;
+    if(signal?.aborted&&image instanceof ImageBitmap)image.close();
+    checkCancelled(signal);images.set(o,image);
+  } finally { if(signal?.aborted)img.src='';if(url.startsWith('blob:')) URL.revokeObjectURL(url); }
+}
+
+/** Мелкие SVG-фрагменты декодируем совместно до показа документа. Растры и страницы PDF — по одному. */
 export async function prepareObjects(objects: readonly Obj[], signal?: AbortSignal): Promise<void> {
   const area=objects.filter(isPdfPage).reduce((sum,o)=>sum+o.width*o.height,0);
   const density=Math.min(1,Math.sqrt(16000000/area));
-  let count=0;
-  for (const o of objects) {
-    if(count++%256===0)await cancellationPoint(signal);
-    if (o.kind === 'stroke' || o.kind === 'vector' || images.has(o)) continue;
-    let source=o.source;
-    if(o.kind==='svg'&&isPdfPage(o)){
-      // SVG остаётся в документе векторным; миниатюра для плиток ограничена как при
-      // открытии PDF. Браузер не держит растры сотен страниц в полном размере.
-      const scale=Math.min(density,Math.sqrt(1000000/(o.width*o.height)));
-      source=source.replace(/<svg\b([^>]*)>/,(_,a:string)=>`<svg${a.replace(/\s(?:width|height)="[^"]*"/g,'')} width="${Math.max(1,Math.ceil(o.width*scale))}" height="${Math.max(1,Math.ceil(o.height*scale))}">`);
-    }
-    const url = o.kind==='image' ? source : URL.createObjectURL(new Blob([source], { type: 'image/svg+xml' }));
-    const img = new Image();
-    try {
-      img.src = url;await abortable(img.decode(),signal);
-      const image=o.kind==='svg'&&isPdfPage(o)?await createImageBitmap(img):img;
-      if(signal?.aborted&&image instanceof ImageBitmap)image.close();
-      checkCancelled(signal);images.set(o,image);
-    } finally { if(signal?.aborted)img.src='';if(o.kind==='svg') URL.revokeObjectURL(url); }
+  const batch: (SvgObj | ImageObj)[] = [];
+  const maxPixels=4_000_000;
+  let pixels=0;
+  const decodeBatch=async()=>{
+    checkCancelled(signal);
+    const results=await Promise.allSettled(batch.map(o=>decodeImage(o,density,signal)));
+    for(const result of results)if(result.status==='rejected')throw result.reason;
+    batch.length=0;pixels=0;
+  };
+  for(let i=0;i<objects.length;i++){
+    if(i%256===0)await cancellationPoint(signal);
+    const o=objects[i];
+    if(o.kind==='stroke'||o.kind==='vector'||images.has(o))continue;
+    const size=o.kind==='svg'&&!o.pdfPage?o.width*o.height:maxPixels;
+    if(batch.length&&(batch.length>=8||pixels+size>maxPixels))await decodeBatch();
+    batch.push(o);pixels+=size;
   }
+  if(batch.length)await decodeBatch();
 }
 
 /** Петли контура → путь. Кривая идёт через середины рёбер, вершины — контрольные точки. */

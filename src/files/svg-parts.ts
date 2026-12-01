@@ -53,11 +53,32 @@ export async function svgParts(root:SVGSVGElement,ox:number,oy:number,signal?:Ab
       const o=vector??svgFragment(root,e,id,ox,oy);
       if(!o)return null;
       const b=o.bbox;
-      const whitePage=out.length===0&&vector&&!multiply&&Number(s.opacity)===1&&s.stroke==='none'&&e.localName==='rect'&&s.fill==='rgb(255, 255, 255)'&&b.minX<=ox+.01&&b.minY<=oy+.01&&b.maxX>=ox+root.width.baseVal.value-.01&&b.maxY>=oy+root.height.baseVal.value-.01;
+      // Подложка закрывает страницу до углов. У скруглённого rect в пути есть дуги A.
+      const whitePage=out.length===0&&vector&&!multiply&&Number(s.opacity)===1&&s.stroke==='none'
+        &&e.localName==='rect'&&!vector.d.includes('A')&&s.fill==='rgb(255, 255, 255)'
+        &&b.minX<=ox+.01&&b.minY<=oy+.01&&b.maxX>=ox+root.width.baseVal.value-.01&&b.maxY>=oy+root.height.baseVal.value-.01;
       out.push(whitePage?{...vector,background:true}:multiply?{...o,multiply:true}:o);
     }
     return out;
   }finally{host.remove();}
+}
+
+/** Скруглённая клавиша остаётся одним путём. Для относительных радиусов сохраняем SVG-фрагмент. */
+function rectPath(box: DOMRect, style: CSSStyleDeclaration): string | null {
+  const {x,y,width,height}=box;
+  if(width<=0||height<=0)return null;
+  const radius=(axis:'rx'|'ry')=>{
+    const value=style.getPropertyValue(axis);
+    if(value==='auto')return null;
+    return value.endsWith('px')?Number(value.slice(0,-2)):NaN;
+  };
+  const horizontal=radius('rx'),vertical=radius('ry');
+  const rx=Math.min(horizontal??vertical??0,width/2),ry=Math.min(vertical??horizontal??0,height/2);
+  if(!Number.isFinite(rx)||!Number.isFinite(ry))return null;
+  if(!rx||!ry)return `M${x} ${y}h${width}v${height}h${-width}Z`;
+  const right=x+width,bottom=y+height,arc=`A${rx} ${ry} 0 0 1 `;
+  return `M${x+rx} ${y}H${right-rx}${arc}${right} ${y+ry}V${bottom-ry}${arc}${right-rx} ${bottom}`
+    +`H${x+rx}${arc}${x} ${bottom-ry}V${y+ry}${arc}${x+rx} ${y}Z`;
 }
 
 function vectorPart(e:SVGGraphicsElement,s:CSSStyleDeclaration,id:number,ox:number,oy:number):VectorObj|null {
@@ -72,7 +93,7 @@ function vectorPart(e:SVGGraphicsElement,s:CSSStyleDeclaration,id:number,ox:numb
   let d=e.getAttribute('d')??'';
   const n=(name:string)=>{const value=(e as unknown as Record<string,{baseVal?:SVGLength}>)[name];return value?.baseVal?.value??Number(e.getAttribute(name)??0);};
   if(e.localName==='rect'){
-    if(n('rx')||n('ry'))return null;const x=n('x'),y=n('y'),w=n('width'),h=n('height');d=`M${x} ${y}h${w}v${h}h${-w}Z`;
+    d=rectPath(b,s)??'';
   }else if(e.localName==='circle'||e.localName==='ellipse'){
     const x=n('cx'),y=n('cy'),rx=e.localName==='circle'?n('r'):n('rx'),ry=e.localName==='circle'?n('r'):n('ry');
     d=`M${x-rx} ${y}a${rx} ${ry} 0 1 0 ${2*rx} 0a${rx} ${ry} 0 1 0 ${-2*rx} 0Z`;

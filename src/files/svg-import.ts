@@ -4,13 +4,14 @@
 // Изменённый во внешнем редакторе SVG никогда не заменяется устаревшими данными пера.
 // Внешняя страница вписывается по ширине при масштабе холста 1: клетки и перо как на пустом.
 import { t } from '../core/language.ts';
-import { cancellationPoint } from '../core/cancel.ts';
+import { cancellationPoint, checkCancelled } from '../core/cancel.ts';
 import { transformObject } from '../core/transform.ts';
 import { svgParts } from './svg-parts.ts';
+import { identifyPathFragment } from './svg-fragment.ts';
 import { importFit } from './import-fit.ts';
 import { takeExportGrid } from './grid-svg.ts';
 import { SCALE_MIN, SCALE_MAX } from '../view/viewport.ts';
-import { makeSvg } from '../core/types.ts';
+import { makeSvg, type Obj } from '../core/types.ts';
 import type { DocumentData } from './codec.ts';
 import { MAX_FILE_BYTES } from './codec.ts';
 import type { GridSettings } from '../core/settings.ts';
@@ -71,24 +72,35 @@ function checkCss(value: string): void {
   }
 }
 
+/** В рабочих SVG и резервных копиях проверяем встроенные фрагменты до замены документа. */
+export async function sanitizeSvgObjects(objects: Obj[], signal?: AbortSignal): Promise<void> {
+  checkCancelled(signal);
+  let deadline=performance.now()+8;
+  for(let i=0;i<objects.length;i++){
+    const o=objects[i];if(o.kind!=='svg')continue;
+    if(performance.now()>=deadline){
+      await cancellationPoint(signal);deadline=performance.now()+8;
+    }
+    const {root,source}=sanitizeSvg(o.source);
+    objects[i]=identifyPathFragment({...o,source},root);
+  }
+}
+
 export async function openSvg(text: string, worker: DocumentWorker, grid: GridSettings, screenWidth: number, screenHeight: number, options:{signal?:AbortSignal;fitToWidth?:boolean}={}): Promise<DocumentData> {
   const {signal,fitToWidth=true}=options;
   const own = await worker.run<DocumentData | null>('native', text, signal);
   if (own) {
     // Даже данные metadata считаем входным файлом, а не доверенным кодом.
-    const objects=[];
-    for(const o of own.objects){
-      if(o.kind==='svg'){await cancellationPoint(signal);objects.push({...o,source:sanitizeSvg(o.source).source});}
-      else objects.push(o);
-    }
-    own.objects=objects;
+    await sanitizeSvgObjects(own.objects,signal);
     return own;
   }
   await cancellationPoint(signal);
   const svg = sanitizeSvg(text,true);
   await cancellationPoint(signal);
   const parts=await svgParts(svg.root,svg.x,svg.y,signal);
-  const objects=parts&&(parts.length||svg.grid)?parts:[makeSvg(1,1,svg.x,svg.y,svg.width,svg.height,svg.source)];
+  const objects=parts&&(parts.length||svg.grid)?parts:[
+    identifyPathFragment(makeSvg(1,1,svg.x,svg.y,svg.width,svg.height,svg.source),svg.root),
+  ];
   const fit=importFit(svg.width,screenWidth,screenHeight);
   if(svg.grid||!fitToWidth){
     // У экспорта Phaint шаг и начало сетки заданы в исходных координатах. Вписываем

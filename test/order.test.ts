@@ -23,6 +23,31 @@ test('порядок: четыре команды сохраняют поряд�
     assert.ok(doc.topZ()>Math.max(...[...doc.values()].map(o=>o.z)));
   }
 });
+test('пошаговая перестановка проходит ближайшее перекрытие и доходит до края в обе стороны',()=>{
+  const far=(id:number)=>makeStroke(id,id,900,900,Float32Array.of(0,0,4),'black');
+  const objects=[stroke(1),far(2),stroke(3),far(4),stroke(5),far(6)];
+  const {doc,history}=setup(objects),selected=new Set([1]);
+  const step=(direction:ObjectOrder)=>history.commit(reorderObjects(doc.values(),selected,direction));
+  for(const [direction,expected] of [
+    ['forward',[2,3,1,4,5,6]], ['forward',[2,3,4,5,1,6]], ['forward',[2,3,4,5,6,1]],
+    ['backward',[2,3,4,1,5,6]], ['backward',[2,1,3,4,5,6]], ['backward',[1,2,3,4,5,6]],
+  ] as const){
+    const before=ids(doc.values());
+    step(direction);assert.deepEqual(ids(doc.values()),expected);
+    history.undo();assert.deepEqual(ids(doc.values()),before);
+    history.redo();assert.deepEqual(ids(doc.values()),expected);
+  }
+  const state=history.state;step('backward');assert.equal(history.state,state);
+});
+test('порядок группы: объекты в пустом промежутке между штрихами пропускаются',()=>{
+  const at=(id:number,x:number)=>makeStroke(id,id,x,100,Float32Array.of(0,0,4),'black');
+  const objects=[at(1,100),at(2,500),at(3,300),at(4,500),at(5,100)];
+  const {doc,history}=setup(objects),selected=new Set([1,2]);
+  history.commit(reorderObjects(doc.values(),selected,'forward'));
+  assert.deepEqual(ids(doc.values()),[3,4,1,2,5]);
+  history.commit(reorderObjects(doc.values(),selected,'forward'));
+  assert.deepEqual(ids(doc.values()),[3,4,5,1,2]);
+});
 test('порядок: фрагменты с одинаковым z получают устойчивые целые слои и сохраняются в SVG',async()=>{
   for(const [selected,direction,expected] of [[2,'forward',[1,3,2,4]],[3,'back',[3,1,2,4]]] as [number,ObjectOrder,number[]][]){
     const objects=[stroke(1,1),stroke(2,1),stroke(3,1),stroke(4,8)];
