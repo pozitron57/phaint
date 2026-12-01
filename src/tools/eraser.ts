@@ -52,7 +52,7 @@ export class EraserTool implements Tool {
         const bounds={minX:o.bbox.minX-o.ox,minY:o.bbox.minY-o.oy,maxX:o.bbox.maxX-o.ox,maxY:o.bbox.maxY-o.oy};
         o={kind:'vector',id:o.id,z:o.z,ox:o.ox,oy:o.oy,matrix:identity(),d:loopsToSvg(strokeLoops(o)),
           fill:o.color,stroke:'none',strokeWidth:0,fillRule:'nonzero',linecap:'round',linejoin:'round',opacity:1,
-          bounds,bbox:o.bbox,native:true,...(o.clip?{clip:o.clip}:{})} satisfies VectorObj;
+          bounds,bbox:o.bbox,native:true,...(o.groups?{groups:o.groups}:{}),...(o.clip?{clip:o.clip}:{})} satisfies VectorObj;
       }
       if(o.kind==='stroke'&&o.marker){
         if(strokeIntersectsSweep(o,from,to,r)&&(!(o.erasures?.length||o.clip)||this.maskedMarkerHit(o,from,to,r)))removed.push(o);
@@ -71,7 +71,7 @@ export class EraserTool implements Tool {
       if (!hit) continue;
       removed.push(o);
       for (const pts of parts){
-        const piece=withClipBounds({...makeStroke(doc.nextId(),o.z,o.ox,o.oy,pts,o.color),...(o.clip?{clip:o.clip}:{})});
+        const piece=withClipBounds({...makeStroke(doc.nextId(),o.z,o.ox,o.oy,pts,o.color),...(o.groups?{groups:o.groups}:{}),...(o.clip?{clip:o.clip}:{})});
         if(piece.bbox.maxX>piece.bbox.minX&&piece.bbox.maxY>piece.bbox.minY)added.push(piece);
       }
     }

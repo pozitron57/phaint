@@ -1,4 +1,4 @@
-// Опора для переноса в X выбирается по первому касанию. Рукопись и отдельные SVG-контуры движутся свободно.
+// Опора для переноса в X выбирается по первому касанию. У внешнего SVG опора включается модификатором.
 import { boxPolygon, insideClip } from '../core/clip.ts';
 import { matApply, matInvert, matMul, type Mat, type Pt } from '../core/geom.ts';
 import { objectMatrix } from '../core/transform.ts';
@@ -38,10 +38,11 @@ function anchors(o: Obj): Pt[] {
   return points.length ? points : boxPolygon(o.bbox);
 }
 
-export function selectionMoveAnchor(objects: readonly Obj[], grab: Pt): Pt | null {
+export function selectionMoveAnchor(objects: readonly Obj[], grab: Pt, externalSvg=false): Pt | null {
   let best: Pt | null = null, distance = Infinity;
   for (const o of objects) {
-    if (o.kind === 'vector' || (o.kind === 'stroke' && !o.shape) || (o.kind === 'svg' && o.pathFragment && !o.pdfPage)) continue;
+    const external=o.kind==='vector'&&!o.native||o.kind==='svg'&&!o.pdfPage;
+    if (external!==externalSvg || o.kind==='stroke'&&!o.shape || o.kind==='vector'&&o.native) continue;
     const b = o.bbox;
     const dx = Math.max(0,b.minX-grab.x,grab.x-b.maxX), dy = Math.max(0,b.minY-grab.y,grab.y-b.maxY);
     if (dx*dx + dy*dy >= distance) continue;

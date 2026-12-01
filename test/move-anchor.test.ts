@@ -40,7 +40,9 @@ test('у повёрнутого эллипса можно захватить ц�
 
 test('смешанная группа выбирает ближайшую опору независимо от порядка объектов',()=>{
   const arrow=shape('arrow'),image=makeImage(2,2,350,280,60,50,'png');
-  const path={...makeSvg(3,3,99,70,307,248,'<svg/>'),pathFragment:true as const};
+  const path=makeSvg(3,3,99,70,307,248,'<svg/>');
+  assert.equal(selectionMoveAnchor([path],{x:100,y:70}),null);
+  assert.deepEqual(selectionMoveAnchor([path],{x:100,y:70},true),{x:99,y:70});
   for(const objects of [[path,arrow,image],[image,arrow,path]]){
     assert.deepEqual(selectionMoveAnchor(objects,{x:406,y:318}),{x:410,y:330});
     assert.deepEqual(selectionMoveAnchor(objects,{x:99,y:70}),{x:117,y:81});

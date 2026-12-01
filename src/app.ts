@@ -26,6 +26,7 @@ import { Toolbar } from './ui/toolbar.ts';
 import { Palette } from './ui/palette.ts';
 import { ShortcutSettings } from './ui/shortcuts.ts';
 import { Renderer } from './view/renderer.ts';
+import { svgColor } from './files/svg-edit.ts';
 import { Viewport } from './view/viewport.ts';
 import { DocumentSession } from './files/session.ts';
 import { ObjectClipboard } from './files/object-clipboard.ts';
@@ -222,7 +223,9 @@ export class App {
       const color=vector.fill==='none'?vector.stroke:vector.fill;
       const rgb=/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(color);
       return rgb?'#'+rgb.slice(1).map(n=>Number(n).toString(16).padStart(2,'0')).join(''):color;
-    }return this.inkStyle.color;
+    }
+    const fragment=this.selection?.selected;
+    return (fragment?.kind==='svg'?svgColor(fragment):null)??this.inkStyle.color;
   }
   selectTool(id: DrawingTool | 'eraser' | 'select' | 'space', toggle=true): void {
     if(this.input.blocked)return;

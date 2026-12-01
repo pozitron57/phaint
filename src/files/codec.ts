@@ -62,14 +62,13 @@ function decodePoints(s: string): Float32Array {
 export function encodeData(data: DocumentData, references = false, vectorPrefix='phaint-'): string {
   const importedMultiply=data.objects.some(o=>(o.kind==='svg'||o.kind==='vector')&&o.multiply);
   const maskedImage=data.objects.some(o=>o.kind==='image'&&o.erasures?.length);
-  return JSON.stringify({version:data.objects.some(o=>isPdfPage(o)&&(o.matrix||o.clip||o.erasures))?9:maskedImage?8:importedMultiply?7:data.objects.some(o=>isPdfPage(o)&&o.kind==='svg')?6:data.pdf?5:data.objects.some(o=>o.kind==='stroke'&&o.dash?.dots)?4:data.objects.some(o=>o.clip)?3:2,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
+  return JSON.stringify({version:data.objects.some(o=>o.groups?.length)?10:data.objects.some(o=>isPdfPage(o)&&(o.matrix||o.clip||o.erasures))?9:maskedImage?8:importedMultiply?7:data.objects.some(o=>isPdfPage(o)&&o.kind==='svg')?6:data.pdf?5:data.objects.some(o=>o.kind==='stroke'&&o.dash?.dots)?4:data.objects.some(o=>o.clip)?3:2,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
     vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,
     objects:data.objects.map(o=>{
       const {bbox,...fields}=o;
       if(o.kind==='stroke')return {...fields,pts:encodePoints(o.pts)};
       if(o.kind==='vector')return {...fields,d:references?undefined:o.d,asset:references?o.id:undefined};
-      // Признак одиночного контура восстанавливается из SVG при чтении, в том числе у старых файлов.
-      return {...fields,pathFragment:undefined,source:references?undefined:o.source,asset:references?o.id:undefined};
+      return {...fields,source:references?undefined:o.source,asset:references?o.id:undefined};
     })});
 }
 
@@ -90,7 +89,7 @@ function readArrowHead(s: Record<string, unknown>): ArrowHeadStyle {
 export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
   const raw = object(JSON.parse(text));
-  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7,8,9].includes(raw.version)) throw new Error(t('error.documentVersion'));
+  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7,8,9,10].includes(raw.version)) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   let pointBytes = 0;
@@ -102,6 +101,11 @@ export function decodeData(text: string): DocumentData {
     ids.add(id);
     const x = finite(o.ox), y = finite(o.oy);
     const clipped=<T extends Obj>(value:T):T=>{
+      if(o.groups!==undefined){
+        if(!Array.isArray(o.groups)||!o.groups.length||!o.groups.every(g=>typeof g==='string'&&g.length>0)
+          ||new Set(o.groups).size!==o.groups.length)throw new Error(t('error.object'));
+        value={...value,groups:o.groups};
+      }
       if(o.clip===undefined)return value;
       if(!Array.isArray(o.clip)||o.clip.length<3||o.clip.length>256)throw new Error(t('error.crop'));
       const clip=o.clip.map(p=>{const point=object(p);return {x:finite(point.x),y:finite(point.y)};});
@@ -282,7 +286,17 @@ export async function svgArtwork(data:DocumentData,precision:number) {
   const closeVectors=()=>{if(vectorTransform!==null){parts.push('</g>');vectorTransform=null;}};
   const grid=data.grid.enabled&&data.grid.save
     ?`<g data-phaint-layer="grid"${areaTransform}>${gridSvg(area?.bounds??{minX:x,minY:y,maxX:x+width,maxY:y+height},data.grid.step,`${prefix}grid`,data.exportOptions?.grid==='paths')}</g>\n`:'';
+  let openGroups:readonly string[]=[];
+  const setGroups=(groups:readonly string[])=>{
+    let common=0;
+    while(common<openGroups.length&&common<groups.length&&openGroups[common]===groups[common])common++;
+    if(common===openGroups.length&&common===groups.length)return;
+    closeVectors();
+    parts.push('</g>'.repeat(openGroups.length-common),'<g>'.repeat(groups.length-common));
+    openGroups=groups;
+  };
   for (const o of [...data.objects].sort((a,b) => a.z-b.z)) {
+    if(o.groups||openGroups.length)setGroups(o.groups??[]);
     if(o.kind!=='vector')closeVectors();
     if (o.kind === 'stroke') {
       const scale=matrixScale(o.matrix)||1,digits=Math.min(8,precision+Math.max(0,Math.ceil(Math.log10(scale))));
@@ -316,6 +330,7 @@ export async function svgArtwork(data:DocumentData,precision:number) {
     }
   }
   closeVectors();
+  setGroups([]);
   if(area)parts.push('</g>');
   return {head,grid,body:parts.join('\n')+'\n</svg>\n',prefix};
 }

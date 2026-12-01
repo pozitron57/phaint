@@ -120,15 +120,18 @@ for(const round of [0,1]){
     const o=selection[0],b=o.bbox,x=Math.round(b.minX+(b.maxX-b.minX)/4),y=Math.round(b.minY+(b.maxY-b.minY)/4);
     app.selection.showObjects(selection);down(x,y);
     const checkMove=dx=>{
-      if(o===diagram){
-        const moved=app.doc.get(o.id);
-        check([moved.bbox.minX,moved.bbox.minY],[Math.round((b.minX+dx)/24)*24,Math.round((b.minY+9)/24)*24],'рамка составного SVG прилипает углом');
-      }else for(const original of selection){
+      for(const original of selection){
         const moved=app.doc.get(original.id);
         check([moved.ox-original.ox,moved.oy-original.oy],[dx,9],'SVG-штрих следует за пером внутри клетки');
       }
     };
     for(const dx of [13,14]){move(x+dx,y+9);checkMove(dx);}
+    if(selection.length===1){
+      test.key('AltLeft');
+      const moved=app.doc.get(o.id);
+      check([moved.bbox.minX,moved.bbox.minY],[Math.round((b.minX+14)/24)*24,Math.round((b.minY+9)/24)*24],'Alt ставит внешний SVG на сетку');
+      up('AltLeft');checkMove(14);
+    }
     lift(x+14,y+9);checkMove(14);
     if(round&&o===dashed){await test.idle();await test.shot('svg-free',{x:185,y:155,width:290,height:315});}
     app.undo();assert(selection.every(o=>app.doc.get(o.id)===o),'одна отмена переноса SVG');

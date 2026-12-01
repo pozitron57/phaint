@@ -5,7 +5,12 @@ import type { ShapeData, DashStyle } from './shapes.ts';
 import type { BBox, Mat, Pt } from './geom.ts';
 import type { PdfPageRef } from '../files/pdf-types.ts';
 
-export interface StrokeObj {
+interface GroupMember {
+  /** Постоянные группы от внешней к внутренней. Порядок z принадлежит самим объектам. */
+  readonly groups?: readonly string[];
+}
+
+export interface StrokeObj extends GroupMember {
   readonly clip?: readonly Pt[];
   readonly kind: 'stroke';
   readonly id: number;
@@ -28,10 +33,8 @@ export interface StrokeObj {
 }
 
 /** SVG из другого редактора или его отдельный фрагмент: сохраняем вектор, группы и эффекты. */
-export interface SvgObj {
+export interface SvgObj extends GroupMember {
   readonly multiply?: boolean;
-  /** Отдельный контур, который SVG хранит вместе с его оформлением и зависимостями. */
-  readonly pathFragment?: true;
   readonly pdfPage?: PdfPageRef;
   readonly clip?: readonly Pt[];
   readonly kind: 'svg';
@@ -47,10 +50,10 @@ export interface SvgObj {
   readonly bbox: BBox;
 }
 
-export interface ImageObj extends Omit<SvgObj, 'kind' | 'multiply' | 'pathFragment'> { readonly kind: 'image' }
+export interface ImageObj extends Omit<SvgObj, 'kind' | 'multiply'> { readonly kind: 'image' }
 export type PdfPageObj = (SvgObj | ImageObj) & { readonly pdfPage:PdfPageRef };
 /** Простой путь внешнего SVG; отверстия остаются внутри одного d. */
-export interface VectorObj {
+export interface VectorObj extends GroupMember {
   readonly clip?: readonly Pt[];
   readonly kind: 'vector'; readonly id: number; readonly z: number;
   readonly ox: number; readonly oy: number; readonly matrix: Mat;

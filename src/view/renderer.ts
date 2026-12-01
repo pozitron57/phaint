@@ -6,6 +6,7 @@ import type { Doc } from '../core/doc.ts';
 import type { Obj } from '../core/types.ts';
 import type { GridSettings } from '../core/settings.ts';
 import { drawBackground } from './grid.ts';
+import { newSvgResources, prepareObjects } from './draw.ts';
 import { TileCache } from './tiles.ts';
 import type { TransformPreview } from './transform-preview.ts';
 import type { Viewport } from './viewport.ts';
@@ -52,6 +53,7 @@ export class Renderer {
   private settleAt = 0;
   private seenVersion = -1;
   private movedAt = 0;
+  private loadingSvg = 0;
 
   constructor(scene: HTMLCanvasElement, live: HTMLCanvasElement, doc: Doc, view: Viewport, grid: GridSettings) {
     this.scene = scene;
@@ -65,6 +67,22 @@ export class Renderer {
       this.presentTogetherAt=null;
       if(this.settlingPreview||change.reset)this.setTransformPreview(null);
       this.tiles.onChange(change);
+      const fragments=newSvgResources(change.added);
+      if(fragments.length){
+        this.loadingSvg++;
+        void prepareObjects(fragments).catch(error=>console.error(error)).finally(()=>{
+          this.loadingSvg--;
+          const current=fragments.flatMap(o=>{
+            const now=doc.get(o.id);
+            return now?.kind==='svg'&&now.source===o.source?[now]:[];
+          });
+          if(current.length){
+            this.transformPreview?.dispose();
+            this.tiles.onChange({added:current,removed:current,top:false});
+            this.presentTogether();
+          }else this.invalidateScene();
+        });
+      }
       this.sceneDirty = true;
       this.request();
     });
@@ -87,6 +105,7 @@ export class Renderer {
 
   /** Текущая сцена и выделение дорисованы. Во время преобразования сцену даёт предпросмотр. */
   get idle(): boolean {
+    if(this.loadingSvg)return false;
     if(this.transformPreview&&!this.settlingPreview)return !this.sceneDirty&&!this.liveDirty;
     return this.tiles.fit(this.view) === 0 && !this.tiles.pending;
   }
@@ -193,7 +212,7 @@ export class Renderer {
     if(this.presentTogetherAt!==null&&(this.tiles.visibleReady||this.presentTogetherAt!==v.version||this.transformPreview||this.busy)){
       this.presentTogetherAt=null;
     }
-    const present=this.presentTogetherAt===null;
+    const present=this.presentTogetherAt===null&&!this.loadingSvg;
     if (present && this.sceneDirty) {
       this.sceneDirty = false;
       drawBackground(this.sctx, v, this.grid);

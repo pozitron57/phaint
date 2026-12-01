@@ -1,7 +1,8 @@
 // Раздвижение: фиксируем горизонталь документа и состав нижних объектов при касании.
 // Перенос вдоль Y учитывает прокрутку; локальная геометрия и порядок слоёв неизменны.
 import type { App } from '../app.ts';
-import { isLocked, type Obj } from '../core/types.ts';
+import type { Obj } from '../core/types.ts';
+import { enclosedObjects } from '../core/groups.ts';
 import { transformObject } from '../core/transform.ts';
 import { BULK_TRANSFORM_COUNT, TransformPreview } from '../view/transform-preview.ts';
 import { identity } from '../core/shapes.ts';
@@ -24,7 +25,7 @@ export class SpaceTool implements Tool {
 
   begin(s:PenSample):void {
     this.startY=this.app.view.toWorld(s.x,s.y).y;this.last={x:s.x,y:s.y};
-    this.originals=[...this.app.doc.values()].filter(o=>!isLocked(o)&&o.bbox.minY>=this.startY);
+    this.originals=enclosedObjects(this.app.doc.values(),o=>o.bbox.minY>=this.startY);
     this.current=this.originals;this.offset=0;this.active=true;
     this.app.renderer.setLive(this.draw);
   }

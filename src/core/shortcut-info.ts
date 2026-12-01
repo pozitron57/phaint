@@ -39,6 +39,8 @@ export function shortcutInfo(id:string):{group:string;description?:LabelKey} {
     'edit.pasteImageFree':'help.edit.pasteImageFree',
     'edit.cut':'help.edit.cut',
     'edit.selectAll':'help.edit.selectAll',
+    'selection.group':'help.selection.group',
+    'selection.ungroup':'help.selection.ungroup',
     'selection.order.front':'help.selection.order.front',
     'selection.order.back':'help.selection.order.back',
     'selection.order.forward':'help.selection.order.forward',

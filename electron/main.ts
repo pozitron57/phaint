@@ -166,6 +166,8 @@ function buildMenu(shortcuts:Record<string,string[]>={}): void {
         { id:'edit.paste',label:t('menu.paste'),accelerator:'Cmd+V',click:()=>edit('paste') },
         { id:'edit.selectAll',label:t('action.edit.selectAll'),accelerator:'Cmd+A',click:selectAll },
         { type:'separator' },
+        { id:'selection.group',label:t('action.selection.group'),accelerator:'Cmd+G',click:()=>action('selection.group') },
+        { id:'selection.ungroup',label:t('action.selection.ungroup'),accelerator:'Cmd+Shift+G',click:()=>action('selection.ungroup') },
         { label:t('menu.arrange'),submenu:[
           { id:'selection.order.front',label:t('action.selection.order.front'),accelerator:'Ctrl+F',click:()=>action('selection.order.front') },
           { id:'selection.order.back',label:t('action.selection.order.back'),accelerator:'Ctrl+B',click:()=>action('selection.order.back') },

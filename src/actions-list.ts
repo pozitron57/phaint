@@ -51,6 +51,8 @@ export function registerActions(app: App): void {
   add('edit.paste',t('action.edit.paste'),['Cmd+KeyV'],()=>{void app.clipboard.paste();});
   add('edit.delete', t('action.edit.delete'), ['Backspace','Delete'], () => app.deleteSelection());
   add('edit.selectAll', t('action.edit.selectAll'), ['Cmd+KeyA'], () => app.selectAll());
+  add('selection.group',t('action.selection.group'),['Cmd+KeyG'],()=>app.selection?.groupSelection());
+  add('selection.ungroup',t('action.selection.ungroup'),['Cmd+Shift+KeyG'],()=>app.selection?.ungroupSelection());
   add('selection.order.front',t('action.selection.order.front'),['Ctrl+KeyF'],()=>app.selection?.reorder('front'));
   add('selection.order.back',t('action.selection.order.back'),['Ctrl+KeyB'],()=>app.selection?.reorder('back'));
   add('selection.order.forward',t('action.selection.order.forward'),['Ctrl+Shift+KeyF'],()=>app.selection?.reorder('forward'),true);

@@ -16,6 +16,9 @@ import { reorderObjects, type ObjectOrder } from '../core/order.ts';
 import { ImageSnap } from '../core/image-snap.ts';
 import { gridSnap, snapPoint, snapSegment, snapSineAmplitude, snapSinePeriod } from '../core/snap.ts';
 import { selectionMoveAnchor } from '../view/move-anchor.ts';
+import { enclosedObjects, includeGroupMembers, selectionUnit, withoutOuterGroup } from '../core/groups.ts';
+import { recoloredPaint, recolorSvg } from '../files/svg-edit.ts';
+import { splitSvgText } from '../files/svg-letters.ts';
 
 const DRAG_THRESHOLD = 5; // экранные пиксели
 type Mode = 'none'|'selectionClick'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY';
@@ -29,7 +32,7 @@ export class SelectTool implements Tool {
   objects:Obj[]=[];
   private moveStarted=false;
   private imageSnap:ImageSnap|null=null;
-  private moveAnchor?:Pt|null; // undefined до первого поиска, null при свободном переносе.
+  private moveAnchor?:{point:Pt|null;external:boolean};
   private lastResize:Mat|null=null;
   get selected():Obj|null{return this.objects[0]??null;}
   private app:App;
@@ -57,8 +60,8 @@ export class SelectTool implements Tool {
   private curveIndex=0;
   private picker=new ObjectPicker();
   constructor(app:App){this.app=app;}
-  show(o:Obj|null):void{this.set(o?[o]:[]);}
-  showObjects(objects:Obj[]):void{this.set(objects);}
+  show(o:Obj|null):void{this.showObjects(o?[o]:[]);}
+  showObjects(objects:Obj[]):void{this.set(includeGroupMembers(objects,this.app.doc.values()));}
   selectAll():void{this.set([...this.app.doc.values()]);}
   private set(objects:Obj[],resetPivot=true):void{
     if(resetPivot)this.finishNudge();
@@ -78,7 +81,13 @@ export class SelectTool implements Tool {
     const preview=this.transformPreview;
     if(!this.replacing&&!preview)this.pivot=null;
     const added=new Map(change.added.map(o=>[o.id,o])),removed=new Set(change.removed.map(o=>o.id));
-    const objects=this.objects.flatMap(o=>added.has(o.id)?[added.get(o.id)!]:removed.has(o.id)?[]:[o]);
+    let objects=this.objects.flatMap(o=>added.has(o.id)?[added.get(o.id)!]:removed.has(o.id)?[]:[o]);
+    // Undo мог вернуть группу, пока после разгруппировки была выбрана лишь одна её деталь.
+    const restored=this.objects.some(o=>{
+      const group=added.get(o.id)?.groups?.[0];
+      return group&&group!==o.groups?.[0];
+    });
+    if(restored)objects=includeGroupMembers(objects,this.app.doc.values());
     this.set(objects,false);
     if(!preview)return;
     // Например, обновилась соседняя страница PDF. Следующий кадр заново соберёт фон.
@@ -214,15 +223,17 @@ export class SelectTool implements Tool {
     const candidates=this.app.doc.query({minX:p.x-pad,minY:p.y-pad,maxX:p.x+pad,maxY:p.y+pad});
     const found=this.picker.nearest(candidates,p,this.app.view.scale);
     if(found){
+      const members=includeGroupMembers([found],this.app.doc.values());
       if(additive){
         this.mode='selectionClick';
-        this.set(this.objects.some(o=>o.id===found.id)?this.objects.filter(o=>o.id!==found.id):[...this.objects,found]);
+        const unit=selectionUnit(found);
+        this.set(this.objects.some(o=>selectionUnit(o)===unit)?this.objects.filter(o=>selectionUnit(o)!==unit):[...this.objects,...members]);
       }
       else{
-        this.set([found]);this.mode='move';this.originals=[found];this.box=this.screenBox();
+        this.set(members);this.mode='move';this.originals=members;this.box=this.screenBox();
         this.initialManualPivot=false;this.initialPivot=this.center();
         // В самом M за видимый конец можно взяться сразу. На стержне первый жест переносит всю фигуру.
-        if(additiveOverride===undefined&&bendable(found)&&!this.app.input.held('gesture.bezier',s)){
+        if(members.length===1&&additiveOverride===undefined&&bendable(found)&&!this.app.input.held('gesture.bezier',s)){
           const start=this.app.view.toScreen(found.ox+found.pts[0],found.oy+found.pts[1]);
           const i=found.pts.length-3,end=this.app.view.toScreen(found.ox+found.pts[i],found.oy+found.pts[i+1]);
           const ds=distance(start),de=distance(end);
@@ -267,11 +278,14 @@ export class SelectTool implements Tool {
         const offset=this.imageSnap.move(this.app.doc,{x:m.e,y:m.f},view.scale,gridStep,snap&&snapToImages);
         m.e=offset.x;m.f=offset.y;
         this.app.renderer.invalidateLive();
-      }else if(gridStep){
-        if(this.moveAnchor===undefined)this.moveAnchor=selectionMoveAnchor(this.originals,a);
-        const anchor=this.moveAnchor;
-        if(anchor){
-          const point=snapPoint({x:anchor.x+m.e,y:anchor.y+m.f},gridStep);
+      }else if(!unchanged&&(gridStep||gridModifier)){
+        if(!this.moveAnchor){
+          const point=selectionMoveAnchor(this.originals,a);
+          this.moveAnchor={point:point??selectionMoveAnchor(this.originals,a,true),external:!point};
+        }
+        const anchor=this.moveAnchor.point;
+        if(anchor&&(this.moveAnchor.external?gridModifier:!!gridStep)){
+          const point=snapPoint({x:anchor.x+m.e,y:anchor.y+m.f},grid.step);
           m.e=point.x-anchor.x;m.f=point.y-anchor.y;
         }
       }
@@ -435,8 +449,8 @@ export class SelectTool implements Tool {
     }
     if(this.mode==='box'){
       const b={minX:Math.min(this.start.x,this.last.x),minY:Math.min(this.start.y,this.last.y),maxX:Math.max(this.start.x,this.last.x),maxY:Math.max(this.start.y,this.last.y)};
-      const found=[...this.app.doc.values()].filter(o=>{
-        if(isLocked(o))return false;const r=this.screenBox([o])!;
+      const found=enclosedObjects(this.app.doc.values(),o=>{
+        const r=this.screenBox([o])!;
         return r.minX>=b.minX&&r.maxX<=b.maxX&&r.minY>=b.minY&&r.maxY<=b.maxY;
       });
       let next=found;
@@ -458,12 +472,62 @@ export class SelectTool implements Tool {
   }
   private replace(next:Obj[],group?:object):void {
     if(this.keyMove&&this.keyMove.group!==group)this.finishNudge();
-    if(next.every((o,i)=>o===this.objects[i]))return;
-    const old=this.objects;this.replacing='selection';
-    try{this.app.history.commit({added:next,removed:old},group);}finally{this.replacing=null;}
+    let added=next,removed=this.objects;
+    if(next.length===removed.length&&next.some((o,i)=>o===removed[i])){
+      // Тяжёлые растры и пропущенные фрагменты не расходуют бюджет отмены смены цвета.
+      added=[];removed=[];
+      next.forEach((o,i)=>{if(o!==this.objects[i]){added.push(o);removed.push(this.objects[i]);}});
+    }
+    if(!added.length&&!removed.length)return;
+    this.replacing='selection';
+    try{this.app.history.commit({added,removed},group);}finally{this.replacing=null;}
     this.set(next,false);
   }
   remove():void {if(this.objects.length&&!this.app.input.drawing){this.app.history.commit({added:[],removed:this.objects});this.set([]);}}
+  groupSelection():void {
+    if(this.app.input.drawing||this.app.input.blocked||new Set(this.objects.map(selectionUnit)).size<2)return;
+    const id=crypto.randomUUID();
+    this.replace(this.objects.map(o=>{
+      const next={...o,groups:[id,...(o.groups??[])]};
+      inheritImage(o,next);return next;
+    }));
+  }
+
+  ungroupSelection():void {
+    if(this.app.input.drawing||this.app.input.blocked||!this.objects.length)return;
+    const doc=this.app.doc,parts=new Map<number,Obj[]>();
+    for(const o of this.objects){
+      if(o.groups?.length){
+        const next=withoutOuterGroup(o);
+        inheritImage(o,next);parts.set(o.id,[next]);
+      }else if(o.kind==='svg'){
+        const letters=splitSvgText(o,()=>doc.nextId());
+        if(letters)parts.set(o.id,letters);
+      }
+    }
+    if(!parts.size)return;
+    if([...parts.values()].every(row=>row.length===1)){
+      this.replace(this.objects.map(o=>parts.get(o.id)?.[0]??o));return;
+    }
+    // Буквы занимают место слова, в том числе под перекрывающими его соседями.
+    const selected=new Set(this.objects.map(o=>o.id)),selection:Obj[]=[],added:Obj[]=[],removed:Obj[]=[];
+    let nextLayer=0;
+    for(const o of [...doc.values()].sort((a,b)=>a.z-b.z)){
+      const row=parts.get(o.id)??[o],z=Math.max(o.z,nextLayer);
+      if(row[0]!==o||z!==o.z)removed.push(o);
+      row.forEach((part,i)=>{
+        const next=part.z===z+i?part:{...part,z:z+i};
+        if(next!==part)inheritImage(part,next);
+        if(next!==o)added.push(next);
+        if(selected.has(o.id))selection.push(next);
+      });
+      if(row.length>1||z!==o.z)nextLayer=z+row.length;
+    }
+    this.finishNudge();
+    this.replacing='selection';
+    try{this.app.history.commit({added,removed});}finally{this.replacing=null;}
+    this.set(selection);
+  }
   /** Стрелки сдвигают всю группу в экранном направлении, независимо от масштаба/поворота. */
   nudge(dx:number,dy:number,key?:KeyLike):void {
     if(!this.objects.length||this.app.input.drawing||this.app.input.blocked)return;
@@ -502,8 +566,9 @@ export class SelectTool implements Tool {
         if(o.color===color)return o;
         const next={...o,color};inheritImage(o,next);return next;
       }
+      if(o.kind==='svg')return recolorSvg(o,color);
       if(o.kind!=='vector')return o;
-      const fill=o.fill==='none'?'none':color,stroke=o.stroke==='none'?'none':color;
+      const fill=recoloredPaint(o.fill,color),stroke=recoloredPaint(o.stroke,color);
       if(fill===o.fill&&stroke===o.stroke)return o;
       const next={...o,fill,stroke};inheritImage(o,next);return next;
     }));

@@ -7,7 +7,6 @@ import { t } from '../core/language.ts';
 import { cancellationPoint, checkCancelled } from '../core/cancel.ts';
 import { transformObject } from '../core/transform.ts';
 import { svgParts } from './svg-parts.ts';
-import { identifyPathFragment } from './svg-fragment.ts';
 import { importFit } from './import-fit.ts';
 import { takeExportGrid } from './grid-svg.ts';
 import { SCALE_MIN, SCALE_MAX } from '../view/viewport.ts';
@@ -81,8 +80,7 @@ export async function sanitizeSvgObjects(objects: Obj[], signal?: AbortSignal): 
     if(performance.now()>=deadline){
       await cancellationPoint(signal);deadline=performance.now()+8;
     }
-    const {root,source}=sanitizeSvg(o.source);
-    objects[i]=identifyPathFragment({...o,source},root);
+    objects[i]={...o,source:sanitizeSvg(o.source).source};
   }
 }
 
@@ -99,7 +97,7 @@ export async function openSvg(text: string, worker: DocumentWorker, grid: GridSe
   await cancellationPoint(signal);
   const parts=await svgParts(svg.root,svg.x,svg.y,signal);
   const objects=parts&&(parts.length||svg.grid)?parts:[
-    identifyPathFragment(makeSvg(1,1,svg.x,svg.y,svg.width,svg.height,svg.source),svg.root),
+    makeSvg(1,1,svg.x,svg.y,svg.width,svg.height,svg.source),
   ];
   const fit=importFit(svg.width,screenWidth,screenHeight);
   if(svg.grid||!fitToWidth){

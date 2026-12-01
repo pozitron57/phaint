@@ -47,9 +47,15 @@ export class ObjectClipboard {
       const matrix=app.view.matrix(),screen=data.objects.map(o=>matBBox(matrix,o.bbox)).reduce(bboxUnion);
       const anchor=app.view.toWorld(screen.minX/app.view.dpr,screen.minY/app.view.dpr),dx=target.x-anchor.x,dy=target.y-anchor.y;
       let z=app.doc.topZ();
+      const groups=new Map<string,string>();
       const added=[...data.objects].sort((a,b)=>a.z-b.z).map(o=>{
         // В другом документе копия страницы использует собственный SVG из буфера.
-        const next={...o,...(isPdfPage(o)?{pdfPage:undefined}:{}),id:app.doc.nextId(),z:z++,ox:o.ox+dx,oy:o.oy+dy,bbox:{minX:o.bbox.minX+dx,minY:o.bbox.minY+dy,maxX:o.bbox.maxX+dx,maxY:o.bbox.maxY+dy}};
+        const ancestry=o.groups?.map(id=>{
+          let copy=groups.get(id);
+          if(!copy){copy=crypto.randomUUID();groups.set(id,copy);}
+          return copy;
+        });
+        const next={...o,...(ancestry?{groups:ancestry}:{}),...(isPdfPage(o)?{pdfPage:undefined}:{}),id:app.doc.nextId(),z:z++,ox:o.ox+dx,oy:o.oy+dy,bbox:{minX:o.bbox.minX+dx,minY:o.bbox.minY+dy,maxX:o.bbox.maxX+dx,maxY:o.bbox.maxY+dy}};
         inheritImage(o,next);return next;
       });
       app.input.finishCurrent();app.history.commit({added,removed:[]});app.selectTool('select',false);app.selection!.showObjects(added);

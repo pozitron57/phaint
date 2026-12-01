@@ -31,6 +31,8 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 
 **X** selects an object. Drag a box around several objects, or ⌘-click to add or remove one. To deselect several objects, hold ⌘, drag a box fully around them and lift the pen. If the box encloses only unselected objects, it adds them to the selection.
 
+**⌘G** groups the selection. **⌘⇧G** removes one group level or splits a selected SVG text label into letters. Clear the selection and click a letter to edit it individually. **Tab** changes solid fills and strokes throughout the selection in one undo step. Drag imported SVG text and artwork freely, or hold **Option** to snap to the grid.
+
 Drag inside the selection to move it, use a corner to resize or flip it, and drag the round handle to rotate. The arrow keys nudge selected objects. When the selection is empty, they pan the canvas. The coloured handles adjust shape parameters, such as the period of a sine wave. Press **B** for the current tool or selection settings.
 
 **G** shows or hides the grid. **Shift+G** opens grid spacing, grid snapping and image snapping. A hidden grid can still snap. Option temporarily reverses grid snapping while drawing a shape. Press **V** to paste a clipboard image at the pointer, or **Option+V** for exact placement. Use **⌘C / ⌘V** to copy and paste selected objects.
