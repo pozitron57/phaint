@@ -1,7 +1,7 @@
 // M: временная группа, рамка, перенос, размер, отражение, поворот, порядок и ручки фигур.
 import type { App } from '../app.ts';
 import type { Obj, StrokeObj } from '../core/types.ts';
-import { isLocked, strokeBBox, strokeWidth } from '../core/types.ts';
+import { isLocked, strokeBBox } from '../core/types.ts';
 import { bboxUnion, matApply, matBBox, matInvert, matMul, type BBox, type Mat, type Pt } from '../core/geom.ts';
 import { around, rotation, transformObject } from '../core/transform.ts';
 import { arrowHeads, coordinateAxes, identity, rebuildShape, withArrowHeadCount, withShapeBounds } from '../core/shapes.ts';
@@ -573,11 +573,11 @@ export class SelectTool implements Tool {
       const next={...o,fill,stroke};inheritImage(o,next);return next;
     }));
   }
-  changeWidths(target: (width: number) => number, group?: object): void {
+  setWidth(width: number, group?: object): void {
+    const first = this.app.selectedStroke;
+    if (!first || Math.fround(width) === first.pts[2]) return;
+    const factor = width / first.pts[2];
     this.editShapes(o => {
-      const current = strokeWidth(o), width = target(current);
-      if (width === current) return o;
-      const factor = width / current;
       const pts = o.pts.slice();
       for (let i = 2; i < pts.length; i += 3) pts[i] *= factor;
       const dash = o.dash && {...o.dash, length: o.dash.length * factor, gap: o.dash.gap * factor};

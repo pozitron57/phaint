@@ -1,6 +1,6 @@
 // Настройки инструментов и интерфейса. Старые файлы настроек дополняются новыми значениями.
 import { isLanguage, type Language } from './language.ts';
-import { normalizeWidth, type PenSettings } from './brush.ts';
+import { DEFAULT_WIDTH, DEFAULT_MARKER_WIDTH, WIDTH_MIN, WIDTH_MAX, MARKER_WIDTH_MAX, type PenSettings } from './brush.ts';
 import { DEFAULT_ARROW_HEAD, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle, type ShapeKind } from './shapes.ts';
 import { validCombo, normalizeCombo } from './actions.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
@@ -52,11 +52,11 @@ const MAX_HEAD_SETTING=30;
 export const PALETTE=[QUICK_COLORS.blue,QUICK_COLORS.green,QUICK_COLORS.red,'#000000','#ffffff','#cf914d','#946bb0'];
 export const DEFAULT_COLOR_CYCLE=PALETTE.slice(0,3);
 const style=():InkStyle=>({color:PALETTE[0],dashed:false,dotted:false,dotSpacing:3,dashLength:4,dashGap:3,round:true});
-const ink=():InkSettings=>({width:3,...style()});
+const ink=():InkSettings=>({width:DEFAULT_WIDTH,...style()});
 export function defaultSettings():Settings {
   return {version:14,language:null,startFullscreen:false,svgVersion:DEFAULT_SVG_VERSION,stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),pen:{...ink(),pressure:.5,curve:0,smoothing:.25,taper:0,speed:0},
     line:ink(),arrow:{...ink(),...DEFAULT_ARROW_HEAD,both:false,doubleHead:{...DEFAULT_ARROW_HEAD}},ellipse:ink(),
-    sine:{...ink(),amplitude:72,period:192},parabola:ink(),hyperbola:{...ink(),gamma:DEFAULT_GAMMA},marker:{...ink(),width:48,color:PALETTE[1],opacity:.5},
+    sine:{...ink(),amplitude:72,period:192},parabola:ink(),hyperbola:{...ink(),gamma:DEFAULT_GAMMA},marker:{...ink(),width:DEFAULT_MARKER_WIDTH,color:PALETTE[1],opacity:.5},
     eraser:{width:24,original:false},selection:{keepWidth:true},palette:[...PALETTE],colorCycle:[...DEFAULT_COLOR_CYCLE],customColor:'#ffffff',
     grid:{enabled:true,step:DEFAULT_GRID_STEP,save:true},snapToGrid:true,snapToImages:true,input:{predict:false},ui:{toolbar:true,debug:false},keys:{},export:defaultExportSettings()};
 }
@@ -82,7 +82,7 @@ export function mergeSettings(raw:unknown):Settings {
   if(!raw||typeof raw!=='object'||Number((raw as {version?:number}).version??0)<8)base.input.predict=false;base.palette=[...PALETTE];
   const old:Record<string,string>={'#3f6fb5':PALETTE[0],'#4d9160':PALETTE[1],'#2f3136':'#000000'};
   for(const id of ['sharedStyle','pen','line','arrow','coordinates','ellipse','sine','parabola','hyperbola','adiabat','marker'] as const){
-    const b=base[id];if('width' in b)b.width=normalizeWidth(b.width);
+    const b=base[id];if('width' in b)b.width=Math.min(id==='marker'?MARKER_WIDTH_MAX:WIDTH_MAX,Math.max(WIDTH_MIN,b.width));
     if((profile?.version??0)<14)b.color=old[b.color]??b.color;
     if(!/^#[\da-f]{6}$/i.test(b.color))b.color=PALETTE[0];
     b.dashLength=Math.min(40,Math.max(.5,b.dashLength));b.dashGap=Math.min(40,Math.max(.5,b.dashGap));
@@ -96,7 +96,7 @@ export function mergeSettings(raw:unknown):Settings {
     head.headRound=Math.min(1,Math.max(0,head.headRound));
     if(head.headType!=='filled')head.headType='open';
   }
-  base.eraser.width=normalizeWidth(base.eraser.width);
+  base.eraser.width=Math.min(120,Math.max(2,base.eraser.width));
   normalizeExportSettings(base.export,raw&&typeof raw==='object'?(raw as {export?:unknown}).export:undefined);
   // Прежний общий флажок переносится в экспорт один раз. Затем выборы независимы.
   const exported=raw&&typeof raw==='object'?(raw as {export?:Record<string,unknown>}).export:undefined;

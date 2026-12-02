@@ -105,12 +105,3 @@ export function strokeBBox(ox: number, oy: number, pts: ArrayLike<number>): BBox
 export function makeStroke(id: number, z: number, ox: number, oy: number, pts: Float32Array, color: string): StrokeObj {
   return { kind: 'stroke', id, z, ox, oy, pts, color, bbox: strokeBBox(ox, oy, pts) };
 }
-
-/** У рукописного штриха с нажимом размер выделения задаёт самое широкое место. */
-export function strokeWidth(o: StrokeObj): number {
-  let width = o.pts[2];
-  if (!o.shape && !o.marker) {
-    for (let i = 5; i < o.pts.length; i += 3) width = Math.max(width, o.pts[i]);
-  }
-  return width;
-}

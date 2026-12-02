@@ -2,7 +2,7 @@
 import { currentLanguage, setLanguage, t, type Language } from './core/language.ts';
 import { registerActions } from './actions-list.ts';
 import { Actions, type KeyLike } from './core/actions.ts';
-import { stepWidth } from './core/brush.ts';
+import { stepWidth, WIDTH_MAX, MARKER_WIDTH_MAX } from './core/brush.ts';
 import { ImageSnap } from './core/image-snap.ts';
 import { Doc } from './core/doc.ts';
 import { History } from './core/history.ts';
@@ -189,11 +189,15 @@ export class App {
   /** Сделать линию тоньше (-1) или толще (+1). */
   changeWidth(dir: 1 | -1): void {
     if (this.selection?.objects.length) {
-      this.selection.changeWidths(width => stepWidth(width, dir));
+      const stroke = this.selectedStroke;
+      if (stroke) this.selection.setWidth(stepWidth(stroke.pts[2], dir, this.maxInkWidth));
       return;
     }
-    const brush = this.tool.id === 'eraser' ? this.settings.eraser : this.widthSettings;
-    brush.width = stepWidth(brush.width, dir);
+    const eraser = this.tool.id === 'eraser';
+    const brush = eraser ? this.settings.eraser : this.widthSettings;
+    brush.width = eraser
+      ? Math.max(2, Math.min(120, Math.round(brush.width * (dir > 0 ? 1.1 : 1 / 1.1) * 10) / 10))
+      : stepWidth(brush.width, dir, this.maxInkWidth);
     this.hud.toast(`${this.tool.id === 'eraser' ? t('action.tool.eraser') : t('panel.width')} ${brush.width}`);
     this.panels.brush.sync();
     this.settingsChanged();
@@ -203,6 +207,7 @@ export class App {
     const selected=this.selectedStroke;
     return selected?(selected.marker?'marker':selected.shape?.kind??'pen'):this.lastDrawing;
   }
+  get maxInkWidth():number {return this.inkTool==='marker'?MARKER_WIDTH_MAX:WIDTH_MAX;}
   get widthSettings():Pick<InkSettings,'width'> {
     const id=this.inkTool;
     return this.settings[id==='coordinates'?'arrow':id==='adiabat'?'hyperbola':id];

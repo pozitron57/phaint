@@ -22,7 +22,7 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 | L / A / Shift+A | Straight line, arrow or double-ended arrow. Hold Shift while dragging for 15° increments. |
 | O | Circle from its centre. Hold Shift during the drag for an ellipse. |
 | H / Shift+H | A branch of a hyperbola or an adiabatic curve. The drag direction chooses the quadrant. |
-| 1 / 2 / 3 | A solid, dashed or dotted stroke. F1 decreases the width by 1 and F2 increases it by 1. All tools use the same range from 1 to 100. |
+| 1 / 2 / 3 | A solid, dashed or dotted stroke. F1 and F2 cycle through the same widths for the pen, shapes and highlighter. The width slider in the B panel moves in increments of 0.05. |
 | ⌘⇧E | Eraser. Undo restores a whole erasing gesture. Use the button below the eraser to erase parts of imported SVGs, raster images and PDF pages. |
 
 ## Adjust the board
