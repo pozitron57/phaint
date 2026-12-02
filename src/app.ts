@@ -188,10 +188,12 @@ export class App {
 
   /** Сделать линию тоньше (-1) или толще (+1). */
   changeWidth(dir: 1 | -1): void {
-    if(this.tool instanceof SelectTool && this.tool.objects.length){this.tool.width(dir>0?1.1:1/1.1);return;}
+    if (this.selection?.objects.length) {
+      this.selection.changeWidths(width => stepWidth(width, dir));
+      return;
+    }
     const brush = this.tool.id === 'eraser' ? this.settings.eraser : this.widthSettings;
-    brush.width = this.tool.id === 'eraser'
-      ? Math.max(2,Math.min(120,Math.round(brush.width*(dir>0 ? 1.1 : 1/1.1)*10)/10)) : this.tool.id==='marker'?Math.max(2,Math.min(240,Math.round(brush.width*(dir>0?1.1:1/1.1)*10)/10)):stepWidth(brush.width,dir);
+    brush.width = stepWidth(brush.width, dir);
     this.hud.toast(`${this.tool.id === 'eraser' ? t('action.tool.eraser') : t('panel.width')} ${brush.width}`);
     this.panels.brush.sync();
     this.settingsChanged();

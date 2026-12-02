@@ -83,8 +83,18 @@ test('толщина: нажатие и скорость', () => {
   assert.ok(widthFactor(p, 1, 0) > widthFactor(p, 0.1, 0));
   assert.equal(widthFactor(pen({ pressure: 0 }), 0.9, 0), 1);
   assert.ok(widthFactor(pen({ speed: 1 }), 0.5, 3000) < 1);
-  assert.ok(stepWidth(2.6, 1) > 2.6 && stepWidth(2.6, -1) < 2.6);
-  assert.ok(stepWidth(0.3, -1) >= 0.3 && stepWidth(60, 1) <= 60);
+});
+
+test('толщина: общая целая шкала и загрузка прежних настроек', () => {
+  for (let w = 1; w <= 100; w++) {
+    assert.equal(stepWidth(w, 1), Math.min(100, w + 1));
+    assert.equal(stepWidth(w, -1), Math.max(1, w - 1));
+  }
+  const settings = mergeSettings({line: {width: 2.8}, arrow: {width: 2.85}, pen: {width: .3},
+    eraser: {width: 119.5}, marker: {width: 240}, ellipse: {width: 75.5}});
+  assert.deepEqual([settings.line, settings.arrow, settings.pen, settings.eraser, settings.marker, settings.ellipse]
+    .map(tool => tool.width), [3, 3, 1, 100, 100, 76]);
+  assert.deepEqual(mergeSettings(settings), settings);
 });
 
 test('сборка штриха: волна, точка, нажим', () => {

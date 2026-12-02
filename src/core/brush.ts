@@ -16,8 +16,12 @@ export interface PenSettings {
   speed: number;
 }
 
-export const WIDTH_MIN = 0.3;
-export const WIDTH_MAX = 60;
+export const WIDTH_MIN = 1;
+export const WIDTH_MAX = 100;
+
+export function normalizeWidth(width: number): number {
+  return Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(width)));
+}
 
 /** Множитель толщины от нажатия p (0..1) и скорости v (экранные px/с). При среднем нажатии равен 1. */
 export function widthFactor(s: PenSettings, p: number, v: number): number {
@@ -28,10 +32,8 @@ export function widthFactor(s: PenSettings, p: number, v: number): number {
   return Math.max(0.12, f);
 }
 
-/** Следующая толщина для клавиш «тоньше» / «толще»: шаг около 10 %. */
+/** Старые штрихи за пределами шкалы можно менять только в сторону шкалы. */
 export function stepWidth(w: number, dir: 1 | -1): number {
-  const next = dir > 0 ? w * 1.1 : w / 1.1;
-  const rounded = Math.round(next * 20) / 20;
-  const moved = rounded === w ? w + dir * 0.05 : rounded;
-  return Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(moved * 100) / 100));
+  if ((dir > 0 && w >= WIDTH_MAX) || (dir < 0 && w <= WIDTH_MIN)) return w;
+  return normalizeWidth(w + dir);
 }

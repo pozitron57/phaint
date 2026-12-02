@@ -2,8 +2,9 @@
 // Панель не закрывается при рисовании: можно крутить ползунок и сразу пробовать штрих.
 import { t, type LabelKey } from '../core/language.ts';
 import type { App } from '../app.ts';
-import { makeStroke } from '../core/types.ts';
-import { rebuildShape, withShapeBounds, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
+import { normalizeWidth, WIDTH_MIN, WIDTH_MAX } from '../core/brush.ts';
+import { strokeWidth } from '../core/types.ts';
+import { DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
 import { h, icon } from './dom.ts';
 
 export class Panel {
@@ -156,11 +157,13 @@ export function brushPanel(app:App):Panel {
   const changed=()=>{app.settingsChanged();app.toolbar.update();};
   p.el.addEventListener('editstart',()=>{app.finishSlider();app.editGroup={};});
   p.el.addEventListener('change',()=>app.finishSlider());
-  const widthControls=(max:number)=>{
-    p.slider('panel.width',.3,max,.05,()=>app.selectedStroke?.pts[2]??app.ink.width,v=>{
-      if(app.selection?.objects.length){const old=app.selectedStroke?.pts[2]??v;app.selection.editShapes(o=>{const pts=o.pts.slice();for(let i=2;i<pts.length;i+=3)pts[i]*=v/old;const next={...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color),...(o.dash?{dash:{...o.dash,length:o.dash.length*v/old,gap:o.dash.gap*v/old}}:{})};return o.shape?rebuildShape(next):withShapeBounds(next);},app.editGroup);}else app.widthSettings.width=v;
+  const widthControls=()=>{
+    const width=()=>app.selectedStroke ? normalizeWidth(strokeWidth(app.selectedStroke)) : app.ink.width;
+    p.slider('panel.width',WIDTH_MIN,WIDTH_MAX,1,width,v=>{
+      if(app.selection?.objects.length)app.selection.changeWidths(()=>v,app.editGroup);
+      else app.widthSettings.width=v;
       changed();
-    },v=>String(Math.round(v*100)/100));
+    },String);
   };
   p.section('panel.linesAndArrows',()=>app.tool.id==='line'||app.tool.id==='arrow',()=>{
     p.choice('panel.draw',{line:'action.tool.line',arrow:'action.tool.arrow'},()=>app.tool.id,v=>app.selectTool(v as 'line'|'arrow',false));
@@ -174,8 +177,8 @@ export function brushPanel(app:App):Panel {
     p.choice('panel.presets',{'1.4':'panel.gammaSevenFifths',[String(DEFAULT_GAMMA)]:'panel.gammaFiveThirds'},()=>String(gamma()),v=>app.changeGamma(Number(v)));
   },()=>active('adiabat'));
   p.section('action.tool.space',()=>app.tool.id==='space',()=>p.note('panel.spaceHint'));
-  p.section('panel.width',()=>app.tool.id!=='eraser'&&app.tool.id!=='space'&&!active('marker'),()=>widthControls(60));
-  p.section('panel.highlighterWidth',()=>active('marker'),()=>widthControls(240));
+  p.section('panel.width',()=>app.tool.id!=='eraser'&&app.tool.id!=='space'&&!active('marker'),widthControls);
+  p.section('panel.highlighterWidth',()=>active('marker'),widthControls);
   p.section('action.tool.pen',()=>app.tool.id==='pen',()=>{
     const pen=app.settings.pen;
     p.slider('panel.pressureSensitivity',0,1,.01,()=>pen.pressure,v=>{pen.pressure=v;changed();},percent);
@@ -233,7 +236,7 @@ export function brushPanel(app:App):Panel {
     });
   });
   p.section('action.tool.eraser',()=>app.tool.id==='eraser',()=>{
-    p.slider('panel.eraserSize',2,120,1,()=>app.settings.eraser.width,v=>{app.settings.eraser.width=v;changed();},v=>String(Math.round(v)));
+    p.slider('panel.eraserSize',WIDTH_MIN,WIDTH_MAX,1,()=>app.settings.eraser.width,v=>{app.settings.eraser.width=v;changed();},String);
     p.checkbox('action.eraser.original',()=>app.settings.eraser.original,v=>{app.input.finishCurrent();app.settings.eraser.original=v;changed();});
   });
   return p;
