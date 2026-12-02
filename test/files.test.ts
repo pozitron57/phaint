@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { encodeData, decodeData, encodeSvg, nativeSvgData, type DocumentData } from '../src/files/codec.ts';
 import { makeStroke, makeSvg, makeImage } from '../src/core/types.ts';
+import { penOutline, strokeOutline } from '../src/core/outline.ts';
+import { strokeLoops } from '../src/core/shapes.ts';
 import { Doc } from '../src/core/doc.ts';
 import { History } from '../src/core/history.ts';
 import { atomicWrite, WriteQueue } from '../electron/storage.ts';
@@ -22,6 +24,21 @@ test('SVG: точный возврат координат, нажима, цве�
   assert.match(svg, /viewBox="-/);
   assert.deepEqual(await nativeSvgData(svg), data);
   assert.deepEqual(decodeData(encodeData(data)), data);
+});
+
+test('SVG: прежняя и новая кисти сохраняют собственный контур в одном рисунке', async () => {
+  const old = makeStroke(1, 1, 0, 0, Float32Array.of(0,0,5, 2,0,60, 4,0,8), '#315ca8');
+  const pen = {...old, id: 2, z: 2, brush: 'round' as const};
+  const data = {...fixture(), objects: [old, pen]};
+  assert.equal(JSON.parse(encodeData({...data, objects: [old]})).version, 2);
+  assert.equal(JSON.parse(encodeData(data)).version, 11);
+  const restored = await nativeSvgData(await encodeSvg(data));
+  assert.deepEqual(restored, data);
+  const [first, second] = restored!.objects;
+  assert.ok(first.kind === 'stroke' && second.kind === 'stroke');
+  assert.deepEqual(strokeLoops(first), strokeOutline(old.pts));
+  assert.deepEqual(strokeLoops(second), penOutline(pen.pts));
+  assert.notDeepEqual(strokeLoops(first), strokeLoops(second));
 });
 
 test('SVG: внешние правки имеют приоритет перед встроенным исходником', async () => {

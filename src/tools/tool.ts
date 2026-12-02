@@ -4,8 +4,10 @@ export interface PenSample {
   /** Экранные px (CSS) относительно холста, дробные. */
   x: number;
   y: number;
-  /** 0..1; для мыши всегда 0.5. */
+  /** 0..1; обычная мышь при контакте передаёт 0.5. */
   pressure: number;
+  /** У отрыва есть координаты, но уже нет нового отсчёта нажима. */
+  released?: boolean;
   /** Время в мс. */
   t: number;
   ctrl?:boolean; shift?:boolean; alt?:boolean; meta?:boolean;

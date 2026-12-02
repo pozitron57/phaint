@@ -58,11 +58,23 @@ function decodePoints(s: string): Float32Array {
   return pts;
 }
 
+/** Минимальная версия, которая восстановит все объекты с тем же внешним видом. */
+function dataVersion(data: DocumentData): number {
+  const {objects} = data;
+  if (objects.some(o => o.kind === 'stroke' && o.brush === 'round')) return 11;
+  if (objects.some(o => o.groups?.length)) return 10;
+  if (objects.some(o => isPdfPage(o) && (o.matrix || o.clip || o.erasures))) return 9;
+  if (objects.some(o => o.kind === 'image' && o.erasures?.length)) return 8;
+  if (objects.some(o => (o.kind === 'svg' || o.kind === 'vector') && o.multiply)) return 7;
+  if (objects.some(o => isPdfPage(o) && o.kind === 'svg')) return 6;
+  if (data.pdf) return 5;
+  if (objects.some(o => o.kind === 'stroke' && o.dash?.dots)) return 4;
+  return objects.some(o => o.clip) ? 3 : 2;
+}
+
 /** Компактная резервная копия: не строит SVG-контуры и не дублирует изображение. */
 export function encodeData(data: DocumentData, references = false, vectorPrefix='phaint-'): string {
-  const importedMultiply=data.objects.some(o=>(o.kind==='svg'||o.kind==='vector')&&o.multiply);
-  const maskedImage=data.objects.some(o=>o.kind==='image'&&o.erasures?.length);
-  return JSON.stringify({version:data.objects.some(o=>o.groups?.length)?10:data.objects.some(o=>isPdfPage(o)&&(o.matrix||o.clip||o.erasures))?9:maskedImage?8:importedMultiply?7:data.objects.some(o=>isPdfPage(o)&&o.kind==='svg')?6:data.pdf?5:data.objects.some(o=>o.kind==='stroke'&&o.dash?.dots)?4:data.objects.some(o=>o.clip)?3:2,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
+  return JSON.stringify({version:dataVersion(data),grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
     vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,
     objects:data.objects.map(o=>{
       const {bbox,...fields}=o;
@@ -89,7 +101,7 @@ function readArrowHead(s: Record<string, unknown>): ArrowHeadStyle {
 export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
   const raw = object(JSON.parse(text));
-  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7,8,9,10].includes(raw.version)) throw new Error(t('error.documentVersion'));
+  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7,8,9,10,11].includes(raw.version)) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   let pointBytes = 0;
@@ -117,6 +129,7 @@ export function decodeData(text: string): DocumentData {
       if (pointBytes > MAX_FILE_BYTES) throw new Error(t('error.pointLimit'));
       const stroke=makeStroke(id,z,x,y,decodePoints(o.pts),o.color);
       const extra:{-readonly [K in keyof StrokeObj]?:StrokeObj[K]}={};
+      if(o.brush==='round'&&!o.shape&&!o.marker)extra.brush='round';
       if(o.opacity!==undefined)extra.opacity=finite(o.opacity,.01,1);
       if(o.marker===true)extra.marker=true;
       if(o.matrix!==undefined&&extra.marker)extra.matrix=matrix(o.matrix);

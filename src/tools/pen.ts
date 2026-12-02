@@ -31,7 +31,11 @@ export class PenTool implements Tool {
   move(samples:PenSample[],predicted:PenSample[]=[]):void {
     if(!this.builder)return;
     if(samples.length)this.ctrl=this.app.input.held('gesture.marker',samples.at(-1));
-    for(const s of samples){this.samples.push(s);this.builder.add(s.x,s.y,s.pressure,s.t);}
+    for (const s of samples) {
+      this.samples.push(s);
+      if (s.released) this.builder.releaseAt(s.x, s.y);
+      else this.builder.add(s.x, s.y, s.pressure, s.t);
+    }
     if(this.samples.length>3)this.samples.splice(1,this.samples.length-3);
     this.predicted=[];window.clearTimeout(this.predictionTimer);
     if(this.id==='pen'&&this.app.settings.input.predict)for(const s of safePredictions(this.samples.at(-1)!,this.samples.at(-2),predicted)){const p=this.app.view.toWorld(s.x,s.y);this.predicted.push(p.x-this.builder.ox,p.y-this.builder.oy,this.builder.tipWidth);}
@@ -44,7 +48,7 @@ export class PenTool implements Tool {
     const b=this.builder!,s=this.style!;
     if(this.id==='marker'){pts=pts.slice();for(let i=2;i<pts.length;i+=3)pts[i]=s.width;}
     return {...makeStroke(id,z,b.ox,b.oy,pts,s.color),...(s.dashed?{dash:inkDash(s,s.width)}:{}),
-      ...(this.id==='marker'?{marker:true,opacity:this.opacity}:{})};
+      ...(this.id==='marker'?{marker:true,opacity:this.opacity}:{brush:'round'})};
   }
   private straight():Float32Array|null {
     if(this.id!=='marker'||!this.ctrl||!this.builder)return null;

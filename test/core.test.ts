@@ -7,7 +7,7 @@ import { type PenSettings, stepWidth, widthFactor } from '../src/core/brush.ts';
 import { Doc } from '../src/core/doc.ts';
 import { PointFilter } from '../src/core/filter.ts';
 import { History } from '../src/core/history.ts';
-import { loopArea, strokeOutline } from '../src/core/outline.ts';
+import { loopArea, penOutline, strokeOutline } from '../src/core/outline.ts';
 import { defaultSettings, mergeSettings } from '../src/core/settings.ts';
 import { simplify } from '../src/core/simplify.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
@@ -100,7 +100,7 @@ test('толщина: общая целая шкала и загрузка пр�
 test('сборка штриха: волна, точка, нажим', () => {
   const b = new StrokeBuilder(pen(), identity, 1, 100, 100);
   for (let i = 0; i <= 80; i++) b.add(100 + i * 4, 100 + Math.sin(i / 6) * 30, 0.2 + 0.6 * Math.abs(Math.sin(i / 10)), i * 7.5);
-  assert.ok(b.previewLoops().length >= 1);
+  assert.ok(penOutline(b.previewPoints()).length >= 1);
   const pts = b.finish();
   assert.ok(pts && pts.length % 3 === 0 && pts.length / 3 > 10);
   const last = pts.length - 3;
@@ -109,9 +109,8 @@ test('сборка штриха: волна, точка, нажим', () => {
 
   const dot = new StrokeBuilder(pen(), identity, 1, 5, 5);
   dot.add(5, 5, 0.05, 0);
-  dot.add(5.1, 5, 0.6, 8);
   const d = dot.finish();
-  assert.ok(d && d.length === 3 && d[2] >= pen().width-1e-6, 'точка не тоньше выбранной толщины');
+  assert.ok(d && d.length === 3 && d[2] < pen().width, 'лёгкое касание даёт тонкую точку');
 
   const light = new StrokeBuilder(pen(), identity, 1, 0, 0);
   const hard = new StrokeBuilder(pen(), identity, 1, 0, 0);

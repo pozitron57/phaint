@@ -204,6 +204,7 @@ export class PointerInput {
         const sample = this.sample(e, r.left, r.top);
         // У pointerup pressure уже равен нулю. Положение учитываем, толщину сохраняем.
         sample.pressure = this.lastPressure;
+        sample.released = true;
         this.app.tool.move([sample], []);
       }
     }

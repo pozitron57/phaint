@@ -71,7 +71,7 @@ export class EraserTool implements Tool {
       if (!hit) continue;
       removed.push(o);
       for (const pts of parts){
-        const piece=withClipBounds({...makeStroke(doc.nextId(),o.z,o.ox,o.oy,pts,o.color),...(o.groups?{groups:o.groups}:{}),...(o.clip?{clip:o.clip}:{})});
+        const piece=withClipBounds({...makeStroke(doc.nextId(),o.z,o.ox,o.oy,pts,o.color),...(o.brush?{brush:o.brush}:{}),...(o.groups?{groups:o.groups}:{}),...(o.clip?{clip:o.clip}:{})});
         if(piece.bbox.maxX>piece.bbox.minX&&piece.bbox.maxY>piece.bbox.minY)added.push(piece);
       }
     }

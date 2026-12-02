@@ -36,11 +36,6 @@ export class PointFilter {
     this.minCutoff = Math.min(12, Math.max(0.3, 5 / lag));
   }
 
-  reset(): void {
-    this.started = false;
-    this.speed = 0;
-  }
-
   /** t — время в миллисекундах. */
   filter(x: number, y: number, t: number): Pt {
     if (!this.started) {

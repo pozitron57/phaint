@@ -21,6 +21,8 @@ export interface StrokeObj extends GroupMember {
   /** Тройки x, y, w: осевая линия и полная толщина в точке (уже с учётом нажатия). */
   readonly pts: Float32Array;
   readonly color: string;
+  /** Круглая кисть с общей касательной между отпечатками. У прежних SVG поле отсутствует. */
+  readonly brush?: 'round';
   readonly dash?: DashStyle;
   readonly shape?: ShapeData;
   readonly marker?: boolean;

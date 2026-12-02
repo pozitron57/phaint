@@ -1,6 +1,6 @@
 // Параметрические фигуры и штриховой рисунок. Геометрия общая для Canvas, SVG и ластика.
 import { bboxUnion, matApply, matBBox, type Mat, type Pt } from './geom.ts';
-import { segmentOutline, strokeOutline, type Loops, type StrokeCap } from './outline.ts';
+import { penOutline, segmentOutline, strokeOutline, type Loops, type StrokeCap } from './outline.ts';
 import { bezierPoints, bezierTangent, headArc, pathLength, trimPath } from './bezier.ts';
 import { makeStroke, strokeBBox, type StrokeObj } from './types.ts';
 import { withClipBounds } from './clip.ts';
@@ -179,8 +179,9 @@ export function strokeLoops(o: StrokeObj): Loops {
   const parts=arrowParts(o), body=parts?.body??o.pts;
   const dash=o.dash&&parts?.startTrim?{...o.dash,offset:(o.dash.offset??0)+parts.startTrim}:o.dash;
   const pieces=dashedPoints(body,dash);
+  const outline=o.brush==='round'?penOutline:strokeOutline;
   const loops=pieces.flatMap(p=>{
-    if(!parts||dash?.dots)return strokeOutline(p);
+    if(!parts||dash?.dots)return outline(p);
     // Внутренние концы штрихов сохраняют оформление, даже если перед головкой попал пробел.
     const round=dash?.round??true;
     const first=p[0]===body[0]&&p[1]===body[1]?parts.startHead:undefined;
@@ -197,7 +198,7 @@ export function strokeLoops(o: StrokeObj): Loops {
   if(body.length>=6&&o.dash&&!o.dash.round&&o.shape?.kind!=='arrow'){
     loops.length=0;
     for(const p of pieces){
-      const n=p.length;let polys=strokeOutline(p);
+      const n=p.length;let polys=outline(p);
       for(const [x,y,dx,dy] of [[p[0],p[1],p[3]-p[0],p[4]-p[1]],[p[n-3],p[n-2],p[n-6]-p[n-3],p[n-5]-p[n-2]]]){
         polys=polys.map(poly=>clip(poly,x,y,dx,dy));
       }
