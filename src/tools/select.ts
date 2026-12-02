@@ -1,7 +1,7 @@
 // M: временная группа, рамка, перенос, размер, отражение, поворот, порядок и ручки фигур.
 import type { App } from '../app.ts';
 import type { Obj, StrokeObj } from '../core/types.ts';
-import { isLocked, strokeBBox } from '../core/types.ts';
+import { makeStroke, isLocked, strokeBBox } from '../core/types.ts';
 import { bboxUnion, matApply, matBBox, matInvert, matMul, type BBox, type Mat, type Pt } from '../core/geom.ts';
 import { around, rotation, transformObject } from '../core/transform.ts';
 import { arrowHeads, coordinateAxes, identity, rebuildShape, withArrowHeadCount, withShapeBounds } from '../core/shapes.ts';
@@ -573,16 +573,11 @@ export class SelectTool implements Tool {
       const next={...o,fill,stroke};inheritImage(o,next);return next;
     }));
   }
-  setWidth(width: number, group?: object): void {
-    const first = this.app.selectedStroke;
-    if (!first || Math.fround(width) === first.pts[2]) return;
-    const factor = width / first.pts[2];
-    this.editShapes(o => {
-      const pts = o.pts.slice();
-      for (let i = 2; i < pts.length; i += 3) pts[i] *= factor;
-      const dash = o.dash && {...o.dash, length: o.dash.length * factor, gap: o.dash.gap * factor};
-      return withShapeBounds({...o, pts, dash, bbox: strokeBBox(o.ox, o.oy, pts)});
-    }, group);
+  width(factor:number):void {
+    this.replace(this.objects.map(o=>{
+      if(o.kind!=='stroke')return o;const pts=o.pts.slice();for(let i=2;i<pts.length;i+=3)pts[i]=Math.max(.3,Math.min(240,pts[i]*factor));
+      const n={...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color),...(o.dash?{dash:{...o.dash,length:o.dash.length*factor,gap:o.dash.gap*factor}}:{})};return o.shape?rebuildShape(n):withShapeBounds(n);
+    }));
   }
   editShapes(edit:(o:StrokeObj)=>StrokeObj,group?:object):void {
     this.replace(this.objects.map(o=>o.kind==='stroke'?edit(o):o),group);

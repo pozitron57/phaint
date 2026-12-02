@@ -1,4 +1,4 @@
-// Всплывающая подсказка внизу экрана («Толщина 3», «125 %») и отладочная панель с числами о пере и отрисовке.
+// Всплывающая подсказка внизу экрана («Толщина 2.6», «125 %») и отладочная панель с числами о пере и отрисовке.
 import { currentLanguage, t } from '../core/language.ts';
 import type { App } from '../app.ts';
 import type { InkSettings } from '../core/settings.ts';
