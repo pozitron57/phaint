@@ -221,6 +221,8 @@ test('настройки: слияние отбрасывает мусор', () 
   assert.equal(s.pen.width, 5);
   assert.equal(s.pen.color, d.pen.color);
   assert.equal(s.pen.smoothing, d.pen.smoothing);
+  assert.equal(s.pen.fountain, false);
+  assert.equal(mergeSettings({pen:{fountain:true}}).pen.fountain, true);
   assert.equal(s.grid.step, 40);
   assert.deepEqual(s.palette, d.palette);
   assert.deepEqual(s.keys, { 'tool.pen': ['KeyP'] });

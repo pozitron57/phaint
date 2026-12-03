@@ -1,0 +1,70 @@
+// Характер пера при одинаковом нажиме, редком вводе и смене направления в петле.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { defaultSettings } from '../src/core/settings.ts';
+import { StrokeBuilder } from '../src/core/stroke-builder.ts';
+
+const pen = {...defaultSettings().pen, width: 4, fountain: true, pressure: 1, smoothing: 0};
+const identity = (x: number, y: number) => ({x, y});
+
+test('нисходящий ход шире обратного и поперечного, также на повёрнутом холсте', () => {
+  for (const [scale, toWorld] of [
+    [1, identity], [4, (x: number, y: number) => ({x: y/4, y: -x/4})],
+  ] as const) {
+    const stroke = (x: number, y: number, pressure = .5) => {
+      const b = new StrokeBuilder(pen, toWorld, scale, 0, 0);
+      b.add(0, 0, pressure, 0);
+      b.add(x, y, pressure, 16);
+      return b.finish()!;
+    };
+    const down = stroke(0, 200);
+    const w = down.at(-1)!;
+    assert.ok(w > 4 * stroke(0, -200).at(-1)!);
+    assert.ok(w > 4 * stroke(200, 0).at(-1)!);
+    assert.ok(stroke(0, 200, .9).at(-1)! > 2 * stroke(0, 200, .3).at(-1)!);
+    // При двух далёких событиях перо набирает почти всю толщину в начале линии.
+    assert.ok(down.some((v, i) => i % 3 === 2 && v > .9*w && Math.hypot(down[i-2], down[i-1]) < 3*pen.width));
+  }
+});
+
+test('обратный обход петли меняет местами широкий и тонкий края', () => {
+  const radius = 30;
+  for (const sign of [-1, 1]) {
+    const b = new StrokeBuilder(pen, identity, 1, 0, 0);
+    const sides: number[] = [];
+    for (let i = 0; i <= 96; i++) {
+      const a = i * Math.PI / 48;
+      b.add(sign * radius * Math.sin(a), radius * (1 - Math.cos(a)), .5, i*8);
+      if (i === 24 || i === 72) {
+        const pts = b.previewPoints();
+        const x = pts.at(-3)!;
+        sides[x < 0 ? 0 : 1] = pts.at(-1)!;
+      }
+    }
+    assert.ok(sides[sign === 1 ? 1 : 0] > 4*sides[sign === 1 ? 0 : 1]);
+  }
+});
+
+test('точка реагирует на нажим, у остановившегося пера сохраняется раскрытие', () => {
+  const b = new StrokeBuilder(pen, identity, 1, 0, 0);
+  b.add(0, 0, .1, 0);
+  const light = b.previewPoints()[2];
+  b.add(0, 0, .9, 8);
+  assert.ok(b.previewPoints()[2] > 4*light);
+  b.add(-3, 25, .6, 16);
+  const before = b.previewPoints().at(-1)! / b.tipWidth;
+  b.add(-3, 25, .1, 200);
+  assert.ok(Math.abs(b.previewPoints().at(-1)! / b.tipWidth - before) < 1e-6);
+});
+
+test('прогноз проходит тот же поворот пера и не влияет на запись при отрыве', () => {
+  const b = new StrokeBuilder({...pen, smoothing: .35, taper: .08}, identity, 1, 0, 0);
+  for (let i = 0; i <= 10; i++) b.add(0, i*2, .5, 16*i);
+  const contact = b.previewPoints();
+  const withPrediction = b.previewPoints([5, 14, b.tipWidth, 10, 8, b.tipWidth]);
+  assert.deepEqual(withPrediction.slice(0, contact.length), contact);
+  assert.ok(withPrediction.at(-1)! < contact.at(-1)! / 3);
+  assert.deepEqual(b.finish(), contact);
+  b.releaseAt(0, 20);
+  assert.deepEqual(b.finish(), contact);
+});

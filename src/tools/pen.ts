@@ -23,7 +23,7 @@ export class PenTool implements Tool {
     this.ctrl=this.app.input.held('gesture.marker',s);
     const {settings,view,renderer}=this.app;
     this.style=this.app.ink;this.opacity=this.id==='marker'?settings.marker.opacity:1;
-    const pen=this.id==='marker'?{...settings.pen,...this.style,pressure:0,speed:0,taper:0}:settings.pen;
+    const pen=this.id==='marker'?{...settings.pen,...this.style,fountain:false,pressure:0,speed:0,taper:0}:settings.pen;
     this.builder=new StrokeBuilder({...pen},(x,y)=>view.toWorld(x,y),view.scale,s.x,s.y);
     this.builder.add(s.x,s.y,s.pressure,s.t);this.samples=[s];this.predicted=[];
     renderer.settle();renderer.busy=true;renderer.setLive(this.draw);

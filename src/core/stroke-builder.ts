@@ -2,6 +2,7 @@
 // Предпросмотр и готовый объект получают один профиль нажима и сужения.
 import { type PenSettings, widthFactor } from './brush.ts';
 import { PointFilter } from './filter.ts';
+import { FountainNib } from './fountain-nib.ts';
 import type { Pt } from './geom.ts';
 import { simplify } from './simplify.ts';
 
@@ -37,6 +38,7 @@ export class StrokeBuilder {
   private toWorld: (sx: number, sy: number) => Pt;
   private scale: number;
   private filter = new PointFilter();
+  private nib?: FountainNib;
   private pressure = 0;
   private tipX = 0;
   private tipY = 0;
@@ -49,6 +51,7 @@ export class StrokeBuilder {
     const o = toWorld(sx, sy);
     this.ox = o.x;
     this.oy = o.y;
+    if (pen.fountain) this.nib = new FountainNib(o, toWorld(sx - .22, sy + 1), pen.width, scale);
     this.filter.configure(pen.smoothing);
   }
 
@@ -58,26 +61,41 @@ export class StrokeBuilder {
     this.tipY = p.y - this.oy;
   }
 
+  private appendContact(points: number[], x: number, y: number, previousWidth: number): void {
+    if (this.nib) this.nib.append(points, x, y, this.tipWidth, previousWidth);
+    else append(points, x, y, this.tipWidth);
+  }
+
   /** Реальный отсчёт в контакте. Фильтр ведёт ось, видимый конец доходит до пера. */
   add(sx: number, sy: number, pressure: number, t: number): void {
     this.setTip(sx, sy);
     const f = this.filter.filter(sx, sy, t);
     this.pressure = this.points.length ? (this.pressure + pressure) / 2 : pressure;
+    const previousWidth = this.tipWidth;
     this.tipWidth = this.pen.width * widthFactor(this.pen, this.pressure, this.filter.speed);
     const p = this.toWorld(f.x, f.y);
-    append(this.points, p.x - this.ox, p.y - this.oy, this.tipWidth);
+    this.appendContact(this.points, p.x - this.ox, p.y - this.oy, previousWidth);
   }
 
   /** Pointerup сообщает только положение. Продлеваем уже показанный след с его последним нажимом. */
   releaseAt(sx: number, sy: number): void {
     if (!this.points.length) return;
-    append(this.points, this.tipX, this.tipY, this.tipWidth);
+    this.appendContact(this.points, this.tipX, this.tipY, this.tipWidth);
     this.setTip(sx, sy);
   }
 
   previewPoints(extra?: ArrayLike<number>): Float32Array {
     const points = this.points.slice();
-    if (points.length) append(points, this.tipX, this.tipY, this.tipWidth);
+    if (points.length) this.appendContact(points, this.tipX, this.tipY, this.tipWidth);
+    if (this.nib && points.length && extra?.length) {
+      const forecast = points.slice(-3);
+      let previousWidth = this.tipWidth;
+      for (let i = 0; i < extra.length; i += 3) {
+        this.nib.append(forecast, extra[i], extra[i + 1], extra[i + 2], previousWidth);
+        previousWidth = extra[i + 2];
+      }
+      extra = forecast.slice(3);
+    }
     if (this.pen.taper > 0) taper(points, this.pen.taper * TAPER_LEN * this.pen.width);
     const contact = simplify(points, SIMPLIFY_TOL / this.scale);
     if (!extra?.length || !contact.length) return contact;

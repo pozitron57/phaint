@@ -208,6 +208,14 @@ export class App {
   private get inkStyle():InkStyle {return this.settings.stylePerTool?this.settings[this.inkTool]:this.settings.sharedStyle;}
   /** Снимок для нового штриха или кадра предпросмотра. Толщина всегда берётся у инструмента. */
   get ink():InkSettings {return {...this.inkStyle,width:this.widthSettings.width};}
+  private get penName():string {return t(this.settings.pen.fountain?'action.pen.fountain':'action.tool.pen');}
+  setFountainPen(on:boolean):void {
+    if(this.tool.id!=='pen'||this.settings.pen.fountain===on)return;
+    this.settings.pen.fountain=on;
+    this.settingsChanged();
+    this.panels.brush.sync();
+    this.hud.drawingTool(this.penName);
+  }
   setStylePerTool(on:boolean):void {
     if(on===this.settings.stylePerTool)return;
     this.settings.stylePerTool=on;this.settingsChanged();
@@ -242,7 +250,7 @@ export class App {
     this.palette.hide();this.panels.brush.sync();this.toolbar.update();this.updateCursor();
     const hint=(action:string,text:string)=>this.actions.hint(action)?` · ${this.actions.hint(action)} — ${text}`:'';
     const snap=hint('gesture.grid',this.settings.snapToGrid?t('tool.noSnapping'):t('tool.grid'));
-    const names:Record<string,string>={pen:t('action.tool.pen'),line:`${t('action.tool.line')}${snap}`,arrow:`${this.settings.arrow.both?t('action.tool.arrowBoth'):t('action.tool.arrow')}${snap}`,coordinates:`${t('tool.axesHint')}${snap}`,ellipse:`${t('tool.circle')}${hint('gesture.ellipse',t('tool.ellipse'))}${snap}`,sine:`${t('action.tool.sine')}${snap}`,parabola:`${t('tool.parabolaSetTheEndpoints')}${snap}`,hyperbola:`${t('tool.hyperbolaHint')}${snap}`,adiabat:`${t('tool.adiabatHint')}${hint('ui.brush','γ')}${snap}`,marker:`${t('action.tool.marker')}${hint('gesture.marker',t('tool.straightLine'))}`,eraser:t('action.tool.eraser'),select:t('tool.selectionHint')};
+    const names:Record<string,string>={pen:this.penName,line:`${t('action.tool.line')}${snap}`,arrow:`${this.settings.arrow.both?t('action.tool.arrowBoth'):t('action.tool.arrow')}${snap}`,coordinates:`${t('tool.axesHint')}${snap}`,ellipse:`${t('tool.circle')}${hint('gesture.ellipse',t('tool.ellipse'))}${snap}`,sine:`${t('action.tool.sine')}${snap}`,parabola:`${t('tool.parabolaSetTheEndpoints')}${snap}`,hyperbola:`${t('tool.hyperbolaHint')}${snap}`,adiabat:`${t('tool.adiabatHint')}${hint('ui.brush','γ')}${snap}`,marker:`${t('action.tool.marker')}${hint('gesture.marker',t('tool.straightLine'))}`,eraser:t('action.tool.eraser'),select:t('tool.selectionHint')};
     names.space=t('tool.spaceHint');
     if(id==='eraser'||id==='select'||id==='space')this.hud.toast(names[id]);else this.hud.drawingTool(names[id]);
   }

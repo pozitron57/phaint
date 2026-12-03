@@ -5,7 +5,7 @@ import { widthFactor, type PenSettings } from '../src/core/brush.ts';
 import { discLoop, penOutline } from '../src/core/outline.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 
-const pen: PenSettings = {width: 4, color: '#315ca8', pressure: .7, curve: .7, smoothing: .3, taper: 0, speed: .61};
+const pen: PenSettings = {width: 4, color: '#315ca8', fountain: false, pressure: .7, curve: .7, smoothing: .3, taper: 0, speed: .61};
 const identity = (x: number, y: number) => ({x, y});
 
 test('лёгкое и сильное касания используют обычную кривую нажима', () => {

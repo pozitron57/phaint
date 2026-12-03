@@ -50,6 +50,15 @@ stop = meter();
 await test.pen(pts, 7);
 out.draw = stop();
 
+// Та же траектория на том же участке с раскрытием пера.
+test.key('KeyI');
+stop = meter();
+await test.pen(pts, 7);
+out.fountain = stop();
+test.key('KeyZ');
+test.key('KeyI');
+await test.idle();
+
 // 3. Щипок: уменьшение примерно до 15 % и обратно.
 stop = meter();
 for (let i = 0; i < 60; i++) {

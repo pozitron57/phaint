@@ -25,6 +25,8 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 | 1 / 2 / 3 | A solid, dashed or dotted stroke. F1 and F2 change the width. |
 | ⌘⇧E | Eraser. Undo restores a whole erasing gesture. Use the button below the eraser to erase parts of imported SVGs, raster images and PDF pages. |
 
+To write with a fountain pen, select the pen with **D** and press **I**, or check **Fountain pen** under **B → Pen**. Try writing a lowercase “o” with steady pressure. Pull down and slightly to the left for a broad stroke. As you turn upward or across the screen, the line narrows. You can still vary the width with pressure. Press **I** again to return to the regular pen.
+
 ## Adjust the board
 
 **Tab** cycles through your drawing colors in order. Open **⌘, → Tab colors** to change a swatch, add or remove colors, or move them up and down. Click **Save** to apply the list. **Shift+Tab** opens the full palette.

@@ -15,6 +15,7 @@ const captions = {
   'tool.ellipse': ['keyboard.tool.ellipse', 'ellipse'], 'tool.sine': ['keyboard.tool.sine', 'sine'],
   'tool.parabola': ['action.tool.parabola', 'parabola'], 'tool.hyperbola': ['action.tool.hyperbola', 'hyperbola'],
   'tool.marker': ['keyboard.tool.marker', 'marker'], 'tool.select': ['keyboard.tool.select', 'select'],
+  'pen.fountain': ['keyboard.pen.fountain'],
   'style.solid': ['panel.solid', 'solid'], 'style.dashed': ['keyboard.style.dashed', 'dash'],
   'style.dotted': ['keyboard.style.dotted', 'dots'],
   'style.perTool': ['keyboard.style.perTool'],

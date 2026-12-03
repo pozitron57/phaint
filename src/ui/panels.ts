@@ -178,6 +178,7 @@ export function brushPanel(app:App):Panel {
   p.section('panel.highlighterWidth',()=>active('marker'),()=>widthControls(240));
   p.section('action.tool.pen',()=>app.tool.id==='pen',()=>{
     const pen=app.settings.pen;
+    p.checkbox('action.pen.fountain',()=>pen.fountain,v=>app.setFountainPen(v));
     p.slider('panel.pressureSensitivity',0,1,.01,()=>pen.pressure,v=>{pen.pressure=v;changed();},percent);
     p.slider('panel.pressureResponse',-1,1,.02,()=>pen.curve,v=>{pen.curve=v;changed();},v=>v.toFixed(2));
     p.slider('panel.smoothing',0,1,.01,()=>pen.smoothing,v=>{pen.smoothing=v;changed();},percent);

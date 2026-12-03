@@ -105,8 +105,9 @@
 <text x="578" y="259" font-size="13" fill="#526576" font-weight="500">Повтор</text>
 <rect x="651" y="211" width="77" height="56" rx="7" fill="#eff2f5" stroke="#ccd5dd"/>
 <text x="660" y="235" font-size="20" fill="#6b7988" font-weight="650">U</text>
-<rect x="733" y="211" width="77" height="56" rx="7" fill="#eff2f5" stroke="#ccd5dd"/>
-<text x="742" y="235" font-size="20" fill="#6b7988" font-weight="650">I</text>
+<rect x="733" y="211" width="77" height="56" rx="7" fill="#ffffff" stroke="#ccd5dd"/>
+<text x="742" y="235" font-size="20" fill="#192e48" font-weight="650">I</text>
+<text x="742" y="259" font-size="13" fill="#526576" font-weight="500">Перо</text>
 <rect x="815" y="211" width="77" height="56" rx="7" fill="#e6efff" stroke="#a6bddf"/>
 <text x="824" y="235" font-size="20" fill="#192e48" font-weight="650">O</text>
 <g transform="translate(860 216)" fill="none" color="#315ca8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="12" rx="9" ry="7"/></g>
