@@ -17,7 +17,7 @@ export function registerActions(app: App): void {
   };
 
   add('tool.pen', t('action.tool.pen'), ['KeyD', 'Cmd+Shift+KeyD'], () => app.selectTool('pen'));
-  add('tool.fountain', t('action.tool.fountain'), ['KeyI'], () => app.selectTool('fountain'));
+  add('tool.fountain', t('action.tool.fountain'), ['KeyF'], () => app.selectTool('fountain'));
   add('tool.line', t('action.tool.line'), ['KeyL'], () => {
     if(!app.selection?.setLineHeads('line'))app.selectTool('line');
   });

@@ -12,7 +12,7 @@ test('прямые клавиши цвета и штриха совместим�
   registerActions({actions} as App);
   const bindings={KeyQ:'color.blue',KeyW:'color.green',KeyE:'color.red',Digit1:'style.solid',Digit2:'style.dashed',Digit3:'style.dotted',
     KeyA:'tool.arrow','Shift+KeyA':'tool.arrowBoth','Ctrl+KeyA':'selection.flipArrowHead',KeyH:'tool.hyperbola','Shift+KeyH':'tool.adiabat',
-    KeyD:'tool.pen',KeyI:'tool.fountain','Cmd+Shift+KeyE':'tool.eraser','Cmd+KeyA':'edit.selectAll',Tab:'color.palette'};
+    KeyD:'tool.pen',KeyF:'tool.fountain','Cmd+Shift+KeyE':'tool.eraser','Cmd+KeyA':'edit.selectAll',Tab:'color.palette'};
   for(const [combo,id] of Object.entries(bindings)){
     assert.ok(actions.keysOf(id).includes(combo));
     assert.deepEqual(actions.conflicts(id,combo),[]);

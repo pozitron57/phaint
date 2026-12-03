@@ -105,10 +105,8 @@
 <text x="578" y="259" font-size="13" fill="#526576" font-weight="500">Повтор</text>
 <rect x="651" y="211" width="77" height="56" rx="7" fill="#eff2f5" stroke="#ccd5dd"/>
 <text x="660" y="235" font-size="20" fill="#6b7988" font-weight="650">U</text>
-<rect x="733" y="211" width="77" height="56" rx="7" fill="#e6efff" stroke="#a6bddf"/>
-<text x="742" y="235" font-size="20" fill="#192e48" font-weight="650">I</text>
-<g transform="translate(778 216)" fill="none" color="#315ca8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(25 12 12)"><path d="M10 2h4v4h-4zM10 6h4c.4 2.4 2.1 4.5 4.1 6.2L12 22l-6.1-9.8C7.9 10.5 9.6 8.4 10 6Z"/><path d="M12 12.5V21"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/></g></g>
-<text x="742" y="259" font-size="13" fill="#234678" font-weight="500">Перо</text>
+<rect x="733" y="211" width="77" height="56" rx="7" fill="#eff2f5" stroke="#ccd5dd"/>
+<text x="742" y="235" font-size="20" fill="#6b7988" font-weight="650">I</text>
 <rect x="815" y="211" width="77" height="56" rx="7" fill="#e6efff" stroke="#a6bddf"/>
 <text x="824" y="235" font-size="20" fill="#192e48" font-weight="650">O</text>
 <g transform="translate(860 216)" fill="none" color="#315ca8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="12" rx="9" ry="7"/></g>
@@ -139,8 +137,10 @@
 <text x="352.5" y="297" font-size="20" fill="#192e48" font-weight="650">D</text>
 <g transform="translate(388.5 278)" fill="none" color="#315ca8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.2-4.4L16.6 4.2a2 2 0 012.8 0l.4.4a2 2 0 010 2.8L8.4 18.8 4 20z"/><path d="M14.5 6.3l3.2 3.2"/></g>
 <text x="352.5" y="321" font-size="13" fill="#234678" font-weight="500">Ручка</text>
-<rect x="425.5" y="273" width="77" height="56" rx="7" fill="#eff2f5" stroke="#ccd5dd"/>
-<text x="434.5" y="297" font-size="20" fill="#6b7988" font-weight="650">F</text>
+<rect x="425.5" y="273" width="77" height="56" rx="7" fill="#e6efff" stroke="#a6bddf"/>
+<text x="434.5" y="297" font-size="20" fill="#192e48" font-weight="650">F</text>
+<g transform="translate(470.5 278)" fill="none" color="#315ca8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(25 12 12)"><path d="M10 2h4v4h-4zM10 6h4c.4 2.4 2.1 4.5 4.1 6.2L12 22l-6.1-9.8C7.9 10.5 9.6 8.4 10 6Z"/><path d="M12 12.5V21"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/></g></g>
+<text x="434.5" y="321" font-size="13" fill="#234678" font-weight="500">Перо</text>
 <rect x="507.5" y="273" width="77" height="56" rx="7" fill="#ffffff" stroke="#ccd5dd"/>
 <text x="516.5" y="297" font-size="20" fill="#192e48" font-weight="650">G</text>
 <g transform="translate(552.5 278)" fill="none" color="#315ca8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/></g>

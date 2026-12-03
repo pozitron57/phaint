@@ -66,7 +66,7 @@ function label(text, left) {
 const words = [];
 if (app.tool.id !== 'pen') throw new Error('В новом профиле ожидалась обычная ручка');
 const button = app.toolbar.el.querySelector('[data-action="tool.fountain"]');
-if (!button?.querySelector('svg') || !button.title.includes('I')) throw new Error('На панели нужна кнопка пера с подсказкой I');
+if (!button?.querySelector('svg') || !button.title.includes('F')) throw new Error('На панели нужна кнопка пера с подсказкой F');
 button.click();
 test.key('KeyB');
 const panel = app.panels.brush.el;
@@ -93,12 +93,12 @@ await test.shot('controls', {x: 0, y: 0, width: Math.ceil(bounds.right+15), heig
 const normalWidth = app.settings.pen.width;
 test.key('F2');
 if (!(app.settings.fountain.width > normalWidth) || app.settings.pen.width !== normalWidth) throw new Error('У пера должна быть своя толщина');
-test.key('KeyI');
-if (app.tool.id !== 'pen' || button.classList.contains('active') || !details.hidden) throw new Error('Повторное I возвращает ручку');
+test.key('KeyF');
+if (app.tool.id !== 'pen' || button.classList.contains('active') || !details.hidden) throw new Error('Повторное F возвращает ручку');
 test.key('KeyB');
 for (const [column, fountain] of [false, true].entries()) {
   const x = rect.x + 26 + column * 400, y = rect.y;
-  if (fountain) test.key('KeyI');
+  if (fountain) test.key('KeyF');
   if (app.tool.id !== (fountain ? 'fountain' : 'pen')) throw new Error('Выбран другой инструмент');
   label(fountain ? 'Перо' : 'Обычная ручка', x);
   words.push(write(word, x + 1, y + 9, 1.80, 7.3));
@@ -159,11 +159,11 @@ if (fountain.thin > .6 * round.thin || fountain.thick < 1.15 * round.thick) {
   throw new Error(`При одинаковом движении перьевая ручка потеряла контраст: ${JSON.stringify({round, fountain})}`);
 }
 app.selectTool('marker', false);
-test.key('KeyI');
-if (app.tool.id !== 'fountain') throw new Error('I должна выбирать перо из маркера');
-test.key('KeyI');
-if (app.tool.id !== 'marker') throw new Error('Повторное I должно вернуть маркер');
-test.key('KeyI');
+test.key('KeyF');
+if (app.tool.id !== 'fountain') throw new Error('F должна выбирать перо из маркера');
+test.key('KeyF');
+if (app.tool.id !== 'marker') throw new Error('Повторное F должно вернуть маркер');
+test.key('KeyF');
 test.key('KeyD');
 if (app.tool.id !== 'pen' || app.settings.writingTool !== 'pen') throw new Error('D выбирает обычную ручку');
 return { ok: true, objects: app.doc.size, round, fountain };
