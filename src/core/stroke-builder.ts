@@ -51,7 +51,11 @@ export class StrokeBuilder {
     const o = toWorld(sx, sy);
     this.ox = o.x;
     this.oy = o.y;
-    if (pen.fountain) this.nib = new FountainNib(o, toWorld(sx - .22, sy + 1), pen.width, scale);
+    if (pen.fountain) {
+      // Ход вниз-влево раскрывает перо; нижняя кромка касается связки,
+      // идущей вправо с подъёмом около 20°. Оба направления заданы на планшете.
+      this.nib = new FountainNib(o, toWorld(sx - .22, sy + 1), toWorld(sx + .36, sy + 1), pen.width, scale);
+    }
     this.filter.configure(pen.smoothing);
   }
 
@@ -97,16 +101,19 @@ export class StrokeBuilder {
       extra = forecast.slice(3);
     }
     if (this.pen.taper > 0) taper(points, this.pen.taper * TAPER_LEN * this.pen.width);
-    const contact = simplify(points, SIMPLIFY_TOL / this.scale);
+    const axis = simplify(points, SIMPLIFY_TOL / this.scale);
+    const contact = this.nib ? this.nib.alignTurns(axis) : axis;
     if (!extra?.length || !contact.length) return contact;
-    // Прогноз продолжает готовый кончик. Его исчезновение при отрыве сохраняет
-    // всю принятую часть, включая уже показанное сужение.
-    const preview = new Float32Array(contact.length + extra.length);
-    preview.set(contact);
-    preview.set(extra, contact.length);
+    // Прогноз ведёт собственную кромку. Принятая часть остаётся точно такой,
+    // какой её сохранит отрыв без дополнительных движений.
+    let forecast: Float32Array = Float32Array.from(extra);
     if (this.pen.taper > 0) {
-      for (let i = contact.length + 2; i < preview.length; i += 3) preview[i] *= TIP_SCALE;
+      for (let i = 2; i < forecast.length; i += 3) forecast[i] *= TIP_SCALE;
     }
+    if (this.nib) forecast = this.nib.alignTurns(forecast);
+    const preview = new Float32Array(contact.length + forecast.length);
+    preview.set(contact);
+    preview.set(forecast, contact.length);
     return preview;
   }
 
