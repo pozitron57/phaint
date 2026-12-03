@@ -45,11 +45,13 @@ export class PointerInput {
     this.app = app;
     this.el = el;
     el.addEventListener('pointerdown', this.down);
-    window.addEventListener('pointermove', this.move);
-    // Завершающее событие может прийти уже за пределами холста после потери захвата.
+    // После потери захвата движение и отрыв могут прийти другому элементу окна.
+    window.addEventListener('pointermove', this.move, true);
     window.addEventListener('pointerup', this.up, true);
     window.addEventListener('pointercancel', this.up, true);
-    el.addEventListener('lostpointercapture', this.up);
+    el.addEventListener('lostpointercapture', e => {
+      if (e.pointerId === this.active && !el.hasPointerCapture(e.pointerId)) this.capture(e.pointerId);
+    });
     el.addEventListener('wheel', this.wheel, { passive: false });
     el.addEventListener('contextmenu', this.contextMenu);
     window.addEventListener('keydown', (e) => {
@@ -104,8 +106,10 @@ export class PointerInput {
     const controlSelect=this.held('gesture.select',{ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey,meta:e.metaKey});
     if (this.blocked || (e.button!==0&&!(e.button===2&&(controlSelect||e.ctrlKey||this.ctrlDown))) || e.pointerType === 'touch') return;
     if (this.active !== -1) {
-      if (e.pointerId !== this.active) return;
-      // Новый контакт того же пера: предыдущий отрыв мог не дойти от драйвера.
+      // После отрыва за окном вернувшееся перо может получить новый pointerId.
+      // Новый основной контакт того же типа завершает прежний, если тот уже без захвата.
+      if (e.pointerId !== this.active &&
+        (!e.isPrimary || e.pointerType !== this.lastType || this.el.hasPointerCapture(this.active))) return;
       this.finish(true);
     }
     e.preventDefault();
@@ -115,12 +119,9 @@ export class PointerInput {
     if(startingSelection)this.app.selectTool('select',false);
     this.contactMask=e.button===2?2:1;
     this.position={x:e.clientX,y:e.clientY};
-    try {
-      this.el.setPointerCapture(e.pointerId);
-    } catch {
-      // Синтетические события в тестах не имеют настоящего указателя.
-    }
     this.active = e.pointerId;
+    this.lastType = e.pointerType;
+    this.capture(e.pointerId);
     if (this.panReady) {
       this.panning = true;
       this.panX = e.clientX; this.panY = e.clientY;
@@ -128,7 +129,6 @@ export class PointerInput {
       return;
     }
     this.drawing = true;
-    this.lastType = e.pointerType;
     this.lastPressure = e.pressure;
     this.rateSamples = 0;
     this.rateEvents = 0;
@@ -149,7 +149,21 @@ export class PointerInput {
     this.app.tool.secondary?.(s);
   };
 
+  private capture(id: number): void {
+    try {
+      this.el.setPointerCapture(id);
+    } catch {
+      // Указатель мог покинуть окно. Обработчики окна продолжат тот же жест при возврате.
+    }
+  }
+
+  private hasContact(e: PointerEvent): boolean {
+    // У Wacom бывает нажим без флага кнопки, в том числе у пера с типом mouse.
+    return (e.buttons & this.contactMask) !== 0 || (e.buttons === 0 && e.pressure > 0);
+  }
+
   private move = (e: PointerEvent): void => {
+    if (this.active !== -1 && e.pointerId !== this.active) return;
     if(!this.panReady && this.active===-1 && e.target!==this.el)return;
     const known=this.position!==null;
     this.position={x:e.clientX,y:e.clientY};
@@ -157,29 +171,42 @@ export class PointerInput {
       if(known) this.pan(e); else {this.panX=e.clientX;this.panY=e.clientY;}
       return;
     }
-    if (e.pointerId !== this.active) {
+    if (this.active === -1) {
       this.lastType = e.pointerType;
       return;
     }
-    if (!(e.buttons & this.contactMask)) {
-      // Перо уже над планшетом: завершаем по последней контактной точке, без линии к курсору.
-      this.finish(true);
-      return;
-    }
     if (this.panning) {
-      this.pan(e);
+      if (this.hasContact(e)) this.pan(e);
+      else this.finish(true);
       return;
     }
     const r = this.el.getBoundingClientRect();
-    let list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-    if (list.length === 0) list = [e];
+    const list = e.getCoalescedEvents?.() ?? [];
+    const last = list.at(-1);
+    const lastInContact = last && this.hasContact(last);
+    const inContact = this.hasContact(e);
     const samples: PenSample[] = [];
-    for (const c of list) samples.push(this.sample(c, r.left, r.top));
+    for (const c of list) {
+      if (this.hasContact(c)) samples.push(this.sample(c, r.left, r.top));
+    }
+    if (inContact && !lastInContact) samples.push(this.sample(e, r.left, r.top));
+    if (samples.length) this.moveTool(e, r, samples);
+    if (inContact || lastInContact) return;
+
+    // На крайнем пикселе и за окном может прийти пустое наведение посреди штриха.
+    // Пропускаем его координаты. Отрыв за краем по-прежнему принимает окно.
+    const atEdge = e.clientX < r.left + 1 || e.clientX >= r.right - 1
+      || e.clientY < r.top + 1 || e.clientY >= r.bottom - 1;
+    if (e.buttons !== 0 || !atEdge) this.finish(true);
+  };
+
+  private moveTool(e: PointerEvent, r: DOMRect, samples: PenSample[]): void {
     const predicted: PenSample[] = [];
     if (this.app.settings.input.predict && this.app.tool.id==='pen' && e.getPredictedEvents) for (const p of e.getPredictedEvents()) predicted.push(this.sample(p, r.left, r.top));
     this.app.tool.move(samples, predicted);
 
-    if (e.pressure > 0) this.lastPressure = e.pressure;
+    const pressure = samples[samples.length - 1].pressure;
+    if (pressure > 0) this.lastPressure = pressure;
     this.predictedCount = predicted.length;
     this.rateSamples += samples.length;
     this.rateEvents++;
@@ -191,11 +218,10 @@ export class PointerInput {
       this.rateEvents = 0;
       this.rateStart = e.timeStamp;
     }
-  };
+  }
 
   private up = (e: PointerEvent): void => {
     if (e.pointerId !== this.active) return;
-    if (e.type === 'lostpointercapture' && this.el.hasPointerCapture(e.pointerId)) return;
     if (e.type === 'pointerup') {
       this.position={x:e.clientX,y:e.clientY};
       if (this.panning) this.pan(e);
@@ -208,8 +234,7 @@ export class PointerInput {
         this.app.tool.move([sample], []);
       }
     }
-    // Потеря захвата/контакта — завершение, а не команда удалить уже написанное.
-    // Координаты служебных событий (часто 0,0) выше намеренно не принимаются.
+    // У pointercancel сохраняем только уже полученные контактные точки.
     this.finish(true);
   };
 

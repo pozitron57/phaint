@@ -50,9 +50,10 @@ const restored=[...app.doc.values()][0];
 assert(restored.color===line.color && String(restored.pts)===String(line.pts),'SVG сохраняет цвет и геометрию');
 test.pointer('pointerdown',250,500,.4);test.pointer('pointermove',850,520,.6);test.key('Escape');await test.idle();
 assert(app.doc.size===1 && !app.input.drawing && !app.renderer.busy,'Esc отменяет только предпросмотр');
-// Потеря захвата сохраняет линию, как и для ручки; координаты служебного события не используются.
+// После потери захвата наведение без контакта фиксирует последнюю длину линии.
 test.pointer('pointerdown',250,550,.4);test.pointer('pointermove',850,550,.6);
-test.pointer('lostpointercapture',0,0,0);await test.idle();
+test.pointer('lostpointercapture',0,0,0,'pen',{buttons:0});
+test.pointer('pointermove',900,580,0,'pen',{buttons:0});await test.idle();
 assert(app.doc.size===2,'потеря захвата не теряет прямую');
 const lost=[...app.doc.values()].at(-1);assert(lost.pts[3]===600 && lost.pts[4]===0,'служебные координаты не портят конец');
 test.key('KeyD',{metaKey:true,shiftKey:true});

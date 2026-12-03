@@ -41,6 +41,11 @@ for(const event of ['pointercancel','lostpointercapture','blur','tool']){
   p=world(200,200);point('pointerdown',p);point('pointermove',{x:p.x,y:p.y+40});
   if(event==='blur')window.dispatchEvent(new Event('blur'));
   else if(event==='tool')app.selectTool('pen',false);
+  else if(event==='lostpointercapture'){
+    test.pointer(event,0,0,0,'pen',{buttons:0});
+    assert(app.input.drawing,'потеря захвата сохраняет текущий перенос');
+    point('pointerup',{x:p.x,y:p.y+40});
+  }
   else point(event,{x:0,y:0});
   assert(!app.input.drawing&&near(app.doc.get(3).oy,360),event+': фиксируется последнее контактное положение');
   tap('KeyZ',{metaKey:true});assert(originals.every(o=>app.doc.get(o.id)===o),event+': один Undo');app.selectTool('space',false);
