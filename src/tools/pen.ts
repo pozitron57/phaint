@@ -48,6 +48,7 @@ export class PenTool implements Tool {
     const b=this.builder!,s=this.style!;
     if(this.id==='marker'){pts=pts.slice();for(let i=2;i<pts.length;i+=3)pts[i]=s.width;}
     return {...makeStroke(id,z,b.ox,b.oy,pts,s.color),...(s.dashed?{dash:inkDash(s,s.width)}:{}),
+      ...(b.nibAngle===undefined?{}:{nibAngle:b.nibAngle}),
       ...(this.id==='marker'?{marker:true,opacity:this.opacity}:{brush:'round'})};
   }
   private straight():Float32Array|null {

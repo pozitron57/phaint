@@ -1,6 +1,6 @@
 // Параметрические фигуры и штриховой рисунок. Геометрия общая для Canvas, SVG и ластика.
 import { bboxUnion, matApply, matBBox, type Mat, type Pt } from './geom.ts';
-import { penOutline, segmentOutline, strokeOutline, type Loops, type StrokeCap } from './outline.ts';
+import { fountainOutline, penOutline, segmentOutline, strokeOutline, type Loops, type StrokeCap } from './outline.ts';
 import { bezierPoints, bezierTangent, headArc, pathLength, trimPath } from './bezier.ts';
 import { makeStroke, strokeBBox, type StrokeObj } from './types.ts';
 import { withClipBounds } from './clip.ts';
@@ -179,7 +179,9 @@ export function strokeLoops(o: StrokeObj): Loops {
   const parts=arrowParts(o), body=parts?.body??o.pts;
   const dash=o.dash&&parts?.startTrim?{...o.dash,offset:(o.dash.offset??0)+parts.startTrim}:o.dash;
   const pieces=dashedPoints(body,dash);
-  const outline=o.brush==='round'?penOutline:strokeOutline;
+  const angle = o.nibAngle;
+  const outline = angle !== undefined ? (p: Float32Array) => fountainOutline(p, angle)
+    : o.brush === 'round' ? penOutline : strokeOutline;
   const loops=pieces.flatMap(p=>{
     if(!parts||dash?.dots)return outline(p);
     // Внутренние концы штрихов сохраняют оформление, даже если перед головкой попал пробел.

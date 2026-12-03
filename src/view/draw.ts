@@ -15,7 +15,8 @@ export function inheritImage(from: Obj, to: Obj): void {
   if(image&&'source' in from&&'source' in to&&from.source===to.source)images.set(to,image);
   // Маска и перенос не меняют сам путь. Не разбираем заново длинный d при каждом отсчёте ластика.
   const samePath=from.kind==='vector'&&to.kind==='vector'&&from.d===to.d
-    ||from.kind==='stroke'&&to.kind==='stroke'&&from.pts===to.pts&&from.shape===to.shape&&from.dash===to.dash&&from.brush===to.brush;
+    ||from.kind==='stroke'&&to.kind==='stroke'&&from.pts===to.pts&&from.shape===to.shape&&from.dash===to.dash
+      &&from.brush===to.brush&&from.nibAngle===to.nibAngle;
   const path=paths.get(from);if(samePath&&path)paths.set(to,path);
 }
 const paths = new WeakMap<Obj, Path2D>();

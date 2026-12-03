@@ -73,7 +73,7 @@ for (const [label, angle, radius, downPressure, exitPressure] of [
         assert.deepEqual(b.previewPoints(), contact);
       }
     }
-    const stroke = {...makeStroke(1, 1, 0, 0, b.finish()!, '#000000'), brush: 'round' as const};
+    const stroke = {...makeStroke(1, 1, 0, 0, b.finish()!, '#000000'), brush: 'round' as const, nibAngle: b.nibAngle};
     // Тем же касанием контура, что у ластика, находим обе стороны чернил поперёк линии.
     function edge(distance: number, sign: 1 | -1 = 1): number {
       let near = -2 * width, far = 2 * width;

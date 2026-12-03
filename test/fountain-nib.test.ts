@@ -1,6 +1,8 @@
 // Характер пера при одинаковом нажиме, редком вводе и смене направления в петле.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { strokeIntersectsSweep } from '../src/core/hit.ts';
+import { makeStroke } from '../src/core/types.ts';
 import { defaultSettings } from '../src/core/settings.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 
@@ -15,15 +17,26 @@ test('нисходящий ход шире обратного и попереч�
       const b = new StrokeBuilder(pen, toWorld, scale, 0, 0);
       b.add(0, 0, pressure, 0);
       b.add(x, y, pressure, 16);
-      return b.finish()!;
+      const pts = b.finish()!;
+      const stroke = {...makeStroke(1, 1, 0, 0, pts, '#000'), brush: 'round' as const, nibAngle: b.nibAngle};
+      const mid = toWorld(x/2, y/2), dx = mid.x / Math.hypot(mid.x, mid.y), dy = mid.y / Math.hypot(mid.x, mid.y);
+      // Измеряем поперёк чернил на середине длинного установившегося хода.
+      let lo = 0, hi = 3*pen.width;
+      for (let i = 0; i < 16; i++) {
+        const r = (lo + hi)/2, p = {x: mid.x - dy*r, y: mid.y + dx*r};
+        if (strokeIntersectsSweep(stroke, p, p, 0)) lo = r;
+        else hi = r;
+      }
+      return {pts, width: 2*lo};
     };
     const down = stroke(0, 200);
-    const w = down.at(-1)!;
-    assert.ok(w > 4 * stroke(0, -200).at(-1)!);
-    assert.ok(w > 4 * stroke(200, 0).at(-1)!);
-    assert.ok(stroke(0, 200, .9).at(-1)! > 2 * stroke(0, 200, .3).at(-1)!);
+    const w = down.width;
+    assert.ok(w > 4 * stroke(0, -200).width);
+    assert.ok(w > 4 * stroke(200, 0).width);
+    assert.ok(stroke(0, 200, .9).width > 2 * stroke(0, 200, .3).width);
     // При двух далёких событиях перо набирает почти всю толщину в начале линии.
-    assert.ok(down.some((v, i) => i % 3 === 2 && v > .9*w && Math.hypot(down[i-2], down[i-1]) < 3*pen.width));
+    const pts = down.pts;
+    assert.ok(pts.some((v, i) => i % 3 === 2 && v > .9*pts.at(-1)! && Math.hypot(pts[i-2], pts[i-1]) < 3*pen.width));
   }
 });
 

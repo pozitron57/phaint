@@ -2,77 +2,78 @@
 // В документ попадают обычные тройки x, y, w с уже рассчитанной толщиной.
 import type { Pt } from './geom.ts';
 
-function unit(from: Pt, to: Pt): Pt {
-  const dx = to.x - from.x, dy = to.y - from.y;
-  const length = Math.hypot(dx, dy);
-  return {x: dx / length, y: dy / length};
+/** Отношение толщины рабочей площадки пера к её ширине. */
+export const NIB_ASPECT = .22;
+
+/** Направление последнего реального шага и касательная в его конце. */
+export interface NibMotion {
+  dx: number;
+  dy: number;
+  length: number;
+  tx: number;
+  ty: number;
+  meanX: number;
+  meanY: number;
 }
 
 export class FountainNib {
+  readonly angle: number;
   private readonly axis: Pt;
-  private readonly edge: Pt;
+  private readonly blade: Pt;
   private readonly response: number;
+  private readonly scale: number;
 
-  constructor(start: Pt, pull: Pt, edge: Pt, width: number, scale: number) {
-    this.axis = unit(start, pull);
-    this.edge = unit(start, edge);
+  constructor(start: Pt, pull: Pt, blade: Pt, width: number, scale: number) {
+    const unit = (p: Pt) => {
+      const dx = p.x - start.x, dy = p.y - start.y, length = Math.hypot(dx, dy);
+      return {x: dx / length, y: dy / length};
+    };
+    this.scale = scale;
+    this.axis = unit(pull);
+    this.blade = unit(blade);
+    this.angle = Math.atan2(this.blade.y, this.blade.x);
     this.response = Math.max(.65 / scale, .55 * width);
   }
 
-  /** Ведём внешнюю кромку от тонкой связки назад к ножке буквы.
-   * Радиус отпечатка сохраняется, излишек у стыка уходит внутрь широкого хода.
-   * Последний отпечаток всегда лежит в точке отрыва. */
-  alignTurns(points: Float32Array): Float32Array {
-    const last = points.length - 3;
-    if (last < 3) return points;
-    const knots: {at: number; point: number[]}[] = [];
-    let nextX = points[last], nextY = points[last + 1], outer = points[last + 2] / 2;
-    let rate = 0, exitLength = 0, onExit = false;
-    for (let i = last - 3; i >= 0; i -= 3) {
-      const x = points[i], y = points[i + 1], radius = points[i + 2] / 2;
-      const dx = nextX - x, dy = nextY - y, distance = Math.hypot(dx, dy);
-      const nextRadius = points[i + 5] / 2;
-      const nextShift = nextRadius - outer;
-      if (distance > 0) {
-        const pull = (dx * this.axis.x + dy * this.axis.y) / distance;
-        // На связке наружный край почти параллелен ходу пера. Вдоль ножки
-        // допускаем больший уклон, распределяя поправку по её нижней части.
-        rate = .09 + .13 * Math.max(0, pull) ** 2;
-        onExit = pull < .6;
-      }
-      if (onExit) exitLength += distance;
-      else if (nextShift === 0) exitLength = 0;
-      // Первый короткий шаг за поворотом может уточнить уже видимый край
-      // лишь на долю пройденного расстояния, в том числе при резком снятии нажима.
-      const limit = Math.max(outer + distance * rate, radius - .65 * exitLength);
-      if (nextShift > 0 && radius < limit && distance > 0) {
-        // Пересечение продолжения кромки с исходным контуром на редких отсчётах.
-        const t = nextShift / (limit - radius + nextShift);
-        knots.push({at: i + 3, point: [nextX - dx * t, nextY - dy * t, 2 * (nextRadius + (radius - nextRadius) * t)]});
-      }
-      outer = onExit || nextShift > 0 ? Math.min(radius, limit) : radius;
-      const shift = radius - outer;
-      points[i] = x - shift * this.edge.x;
-      points[i + 1] = y - shift * this.edge.y;
-      nextX = x;
-      nextY = y;
+  /** Интерполируем только новый шаг. Обе касательные берём из уже полученных
+   * движений, так что при следующем событии дуга остаётся на месте. */
+  append(points: number[], x: number, y: number, width: number, previousWidth: number,
+    motion?: NibMotion): NibMotion | undefined {
+    const i = points.length - 3, x0 = points[i], y0 = points[i + 1];
+    if (i < 0 || (x === x0 && y === y0)) {
+      this.deposit(points, x, y, width, previousWidth);
+      return motion;
     }
-    if (!knots.length) return points;
-    const result = new Float32Array(points.length + 3 * knots.length);
-    let start = 0, dest = 0;
-    for (const {at, point} of knots.reverse()) {
-      result.set(points.subarray(start, at), dest);
-      dest += at - start;
-      result.set(point, dest);
-      dest += 3;
-      start = at;
+    const length = Math.hypot(x - x0, y - y0), dx = (x - x0)/length, dy = (y - y0)/length;
+    // На прямой среднее направление имеет единичную длину. В маленькой петле
+    // направления частично гасят друг друга, и широкая сторона меньше заплывает.
+    const retain = Math.exp(-length / (3*this.response));
+    const meanX = dx + ((motion?.meanX ?? dx) - dx)*retain;
+    const meanY = dy + ((motion?.meanY ?? dy) - dy)*retain;
+    const turn = 1 - meanX*meanX - meanY*meanY;
+    const spread = 1 - .70*turn*turn;
+    let endSlope = 0, lastWidth = previousWidth;
+    // Пологая дуга продолжает предыдущую касательную. Резкая смена
+    // направления сохраняет угол; скачок между редкими событиями остаётся прямым.
+    if (motion && length <= 3 * motion.length && dx*motion.tx + dy*motion.ty > .60) {
+      const startSlope = (dx*motion.ty - dy*motion.tx) / (dx*motion.tx + dy*motion.ty);
+      endSlope = (motion.dx*dy - motion.dy*dx) * length / (length + motion.length);
+      const bend = length * this.scale * (Math.abs(startSlope) + Math.abs(endSlope));
+      const steps = Math.min(12, Math.ceil(Math.sqrt(bend / .4)));
+      for (let k = 1; k < steps; k++) {
+        const t = k / steps;
+        const offset = length*t*(1-t)*(startSlope*(1-t) - endSlope*t);
+        const w = previousWidth + (width - previousWidth)*t;
+        this.deposit(points, x0 + (x-x0)*t - dy*offset, y0 + (y-y0)*t + dx*offset, w, lastWidth, spread);
+        lastWidth = w;
+      }
     }
-    result.set(points.subarray(start), dest);
-    return result;
+    this.deposit(points, x, y, width, lastWidth, spread);
+    const norm = Math.hypot(1, endSlope);
+    return {dx, dy, length, meanX, meanY, tx: (dx - dy*endSlope)/norm, ty: (dy + dx*endSlope)/norm};
   }
 
-  /** Продолжает только переданную ось. Живой кончик и прогноз могут пробовать ту же кисть на копии. */
-  append(points: number[], x: number, y: number, width: number, previousWidth: number): void {
+  private deposit(points: number[], x: number, y: number, width: number, previousWidth: number, spread = 1): void {
     const i = points.length - 3;
     if (i < 0) {
       points.push(x, y, width * .50);
@@ -89,7 +90,11 @@ export class FountainNib {
 
     const pull = (dx * this.axis.x + dy * this.axis.y) / distance;
     // Поперечный ход — волосная линия. При движении на себя створки расходятся.
-    const target = .28 + .07 * pull * pull + 1.25 * Math.max(0, pull) ** 2;
+    const acrossBlade = (dx * this.blade.y - dy * this.blade.x) / distance;
+    const footprint = Math.sqrt(NIB_ASPECT ** 2 + (1 - NIB_ASPECT ** 2) * acrossBlade ** 2);
+    // Даже при движении вдоль узкой кромки волосная линия остаётся читаемой.
+    const hairline = (.28 + .07 * pull * pull) / Math.max(.48, footprint);
+    const target = hairline + 1.25 * spread * Math.max(0, pull) ** 2;
     const response = this.response * (target < opening ? .65 : 1);
     const openingAt = (d: number) => target + (opening - target) * Math.exp(-d / response);
     // Даже при двух далёких отсчётах переход занимает всего несколько толщин пера.

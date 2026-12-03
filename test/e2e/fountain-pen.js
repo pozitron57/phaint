@@ -88,20 +88,54 @@ test.pointer('pointermove', rect.x + rect.width + 30, rect.y + rect.height + 30,
 await test.idle();
 await test.shot('comparison', rect);
 if (app.doc.size !== 6) throw new Error('В образце ожидалось шесть рукописных штрихов');
-const stored = await app.files.worker.run('native', await app.files.worker.run('svg', app.files.snapshot()));
+const svg = await app.files.worker.run('svg', app.files.snapshot());
+const stored = await app.files.worker.run('native', svg);
 for (const original of app.doc.values()) {
   const copy = stored.objects.find(o => o.id === original.id);
-  if (!copy || !copy.pts.every((p,i) => p === original.pts[i]) || copy.pts.length !== original.pts.length) {
+  if (!copy || copy.nibAngle !== original.nibAngle || !copy.pts.every((p,i) => p === original.pts[i]) || copy.pts.length !== original.pts.length) {
     throw new Error('Изменилась геометрия после открытия SVG');
   }
 }
+const paths = new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('g[transform] > path');
+const ctx = document.createElement('canvas').getContext('2d');
 const measure = object => {
-  const widths = Array.from(object.pts).filter((_, i) => i % 3 === 2).sort((a,b) => a-b);
+  const index = stored.objects.findIndex(o => o.id === object.id);
+  const path = new Path2D(paths[index].getAttribute('d'));
+  const p = object.pts, sections = [], widths = [];
+  // Снимаем сечения видимого SVG через каждые два пикселя оси. У наклонённого
+  // эллипса ширина следа поперёк движения зависит ещё и от угла площадки.
+  let next = 1;
+  for (let i = 3; i < p.length; i += 3) {
+    const dx = p[i] - p[i-3], dy = p[i+1] - p[i-2], length = Math.hypot(dx, dy);
+    if (!length) continue;
+    for (; next < length; next += 2) {
+      const x = p[i-3] + dx * next/length, y = p[i-2] + dy * next/length;
+      sections.push({x, y, nx: -dy/length, ny: dx/length});
+    }
+    next -= length;
+  }
+  for (const [i, s] of sections.entries()) {
+    // У пересечений и параллельных ножек сечение может захватить соседнюю линию.
+    if (sections.some((other, j) => Math.abs(i-j) > 16 && Math.hypot(s.x-other.x, s.y-other.y) < 14)) continue;
+    if (!ctx.isPointInPath(path, s.x, s.y)) continue;
+    let width = 0;
+    for (const sign of [-1, 1]) {
+      let d = .125;
+      while (d < 14 && ctx.isPointInPath(path, s.x + sign*s.nx*d, s.y + sign*s.ny*d)) d += .25;
+      width += d;
+    }
+    widths.push(width);
+  }
+  if (!widths.length) throw new Error('В рукописном штрихе не нашлось сечений чернил');
+  widths.sort((a,b) => a-b);
   return { thin: widths[Math.floor(widths.length * .1)], thick: widths[Math.floor(widths.length * .9)] };
 };
 const [round, fountain] = words.map(measure);
+if (words[0].nibAngle !== undefined || !Number.isFinite(words[1].nibAngle)) {
+  throw new Error('Перьевая ручка должна сохранять направление своего отпечатка');
+}
 if (fountain.thin > .6 * round.thin || fountain.thick < 1.15 * round.thick) {
-  throw new Error('При одинаковом движении перьевая ручка потеряла контраст');
+  throw new Error(`При одинаковом движении перьевая ручка потеряла контраст: ${JSON.stringify({round, fountain})}`);
 }
 app.selectTool('marker', false);
 test.key('KeyI');

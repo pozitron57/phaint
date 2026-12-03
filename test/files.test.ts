@@ -41,6 +41,20 @@ test('SVG: прежняя и новая кисти сохраняют собст
   assert.notDeepEqual(strokeLoops(first), strokeLoops(second));
 });
 
+test('SVG и резервная копия сохраняют наклон пера рядом с круглой кистью v11', async () => {
+  const round = {...makeStroke(1, 1, 0, 0, Float32Array.of(0,0,9, -1,12,10, 9,11,2), '#315ca8'), brush: 'round' as const};
+  const fountain = {...round, id: 2, z: 2, nibAngle: -.2};
+  const data = {...fixture(), objects: [round, fountain]};
+  const recovery = encodeData(data);
+  assert.equal(JSON.parse(recovery).version, 12);
+  assert.deepEqual(decodeData(recovery), data);
+  const svg = await encodeSvg(data);
+  assert.deepEqual(await nativeSvgData(svg), data);
+  const paths = [...svg.matchAll(/<path fill="#315ca8" d="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(paths.length, 2);
+  assert.notEqual(paths[0], paths[1]);
+});
+
 test('SVG: внешние правки имеют приоритет перед встроенным исходником', async () => {
   const svg = await encodeSvg(fixture());
   assert.equal(await nativeSvgData(svg.replace('fill="#3f6fb5"', 'fill="#ff0000"')), null);
