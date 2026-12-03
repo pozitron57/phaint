@@ -25,7 +25,7 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 | 1 / 2 / 3 | A solid, dashed or dotted stroke. F1 and F2 change the width. |
 | ⌘⇧E | Eraser. Undo restores a whole erasing gesture. Use the button below the eraser to erase parts of imported SVGs, raster images and PDF pages. |
 
-To write with a fountain pen, select the pen with **D** and press **I**, or check **Fountain pen** under **B → Pen**. Try writing a lowercase “o” with steady pressure. Pull down and slightly to the left for a broad stroke. As you turn upward or across the screen, the line narrows. You can still vary the width with pressure. Press **I** again to return to the regular pen.
+For handwritten labels, choose **Fountain pen** beside the regular pen or press **I**. Try writing a lowercase “u” and “o” with steady pressure. Pull down and slightly left for a broad stroke, then rise for a fine connecting line. Press **B** to see a handwriting sample. Adjust **Stroke contrast** to change the difference between broad and fine strokes, or **Nib slant** to rotate the broad direction to suit your hand. Width and pressure sensitivity are saved with the nib. **D** selects the regular pen. Press **I** again to return to the previous tool.
 
 ## Adjust the board
 

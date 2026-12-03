@@ -221,12 +221,29 @@ test('настройки: слияние отбрасывает мусор', () 
   assert.equal(s.pen.width, 5);
   assert.equal(s.pen.color, d.pen.color);
   assert.equal(s.pen.smoothing, d.pen.smoothing);
-  assert.equal(s.pen.fountain, false);
-  assert.equal(mergeSettings({pen:{fountain:true}}).pen.fountain, true);
+  assert.equal(s.writingTool, 'pen');
   assert.equal(s.grid.step, 40);
   assert.deepEqual(s.palette, d.palette);
   assert.deepEqual(s.keys, { 'tool.pen': ['KeyP'] });
   assert.deepEqual(mergeSettings(null), d);
+});
+
+test('прежний флажок и назначение I переходят в отдельный пресет пера один раз', () => {
+  const keys = {'pen.fountain': ['KeyJ']};
+  const pen = {fountain: true, width: 3.15, pressure: .53, curve: .70, taper: .07, speed: .60, color: '#743151'};
+  const s = mergeSettings({version: 14, pen, keys});
+  assert.equal(s.writingTool, 'fountain');
+  assert.deepEqual(s.fountain, {...defaultSettings().fountain, width: 3.15, pressure: .53, color: '#743151'});
+  assert.equal(s.pen.taper, .07);
+  assert.deepEqual(s.keys, {'tool.fountain': ['KeyJ']});
+  s.pen.width = 12;
+  s.fountain.slant = -32;
+  s.fountain.contrast = .91;
+  assert.deepEqual(mergeSettings(s), s);
+  const explicit = mergeSettings({version: 14, keys: {...keys, 'tool.fountain': []}});
+  assert.deepEqual(explicit.keys, {'tool.fountain': []});
+  const bounded = mergeSettings({fountain: {width: .01, contrast: 4, slant: -90, pressure: -1}});
+  assert.deepEqual(bounded.fountain, {...defaultSettings().fountain, width: .3, contrast: 1, slant: -45, pressure: 0});
 });
 
 test('цвет и штрих: перенос старых пресетов и независимое сохранение обоих режимов', () => {

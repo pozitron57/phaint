@@ -3,31 +3,31 @@
 // разреженные отсчёты и касания-точки; быстрый проход не оставляет промежутков между событиями.
 import type { Pt } from './geom.ts';
 import type { StrokeObj } from './types.ts';
-import { NIB_ASPECT } from './fountain-nib.ts';
+import { LEGACY_NIB_ASPECT } from './fountain-nib.ts';
 
 type Interval = [number, number];
 const EPS = 1e-9;
 
 // Касательные к эллипсу, заданные нормалями в системе пера. Погрешность
-// внешней огибающей меньше 0,00008 × (радиус ластика + большая полуось / NIB_ASPECT).
+// внешней огибающей меньше 0,00008 × (радиус ластика + большая полуось / отношение осей).
 const nibNormals = Array.from({length: 256}, (_, i) => {
   const angle = 2 * Math.PI * i / 256, x = Math.cos(angle), y = Math.sin(angle);
-  return {x, y, spread: Math.hypot(x, NIB_ASPECT * y) / 2};
+  return {x, y};
 });
 
 /** У каждой касательной сумма опорных расстояний капсулы и отпечатка линейна
  * по ширине. Пересечение ограничений сразу даёт непрерывный интервал вдоль оси. */
-function nibSweep(angle: number, ax: number, ay: number, bx: number, by: number, radius: number) {
+function nibSweep(angle: number, aspect: number, ax: number, ay: number, bx: number, by: number, radius: number) {
   const c = Math.cos(angle), s = Math.sin(angle);
   // Отсчёт от начала ластика сохраняет точность на длинном штрихе.
   const ux = bx - ax, uy = by - ay, length = Math.hypot(ux, uy);
   const plane = (nx: number, ny: number, spread: number) =>
     ({nx, ny, spread, offset: radius + Math.max(0, nx * ux + ny * uy)});
-  const planes = nibNormals.map(({x, y, spread}) => plane(c*x - s*y, s*x + c*y, spread));
+  const planes = nibNormals.map(({x, y}) => plane(c*x - s*y, s*x + c*y, Math.hypot(x, aspect*y)/2));
   if (length) {
     // У боковин следа свои точные нормали, в том числе при длинном косом проходе.
     const nx = -uy / length, ny = ux / length;
-    const spread = Math.hypot(c*nx + s*ny, NIB_ASPECT * (c*ny - s*nx)) / 2;
+    const spread = Math.hypot(c*nx + s*ny, aspect * (c*ny - s*nx)) / 2;
     planes.push(plane(nx, ny, spread), plane(-nx, -ny, spread));
   }
   return (x: number, y: number, dx: number, dy: number, w: number, dw: number): Interval[] => {
@@ -104,7 +104,7 @@ function cuts(x: number, y: number, dx: number, dy: number, w: number, dw: numbe
 export function eraseStroke(stroke: StrokeObj, from: Pt, to: Pt, radius: number): Float32Array[] | null {
   const p=stroke.pts;
   const ax=from.x-stroke.ox, ay=from.y-stroke.oy, bx=to.x-stroke.ox, by=to.y-stroke.oy;
-  const nib = stroke.nibAngle === undefined ? undefined : nibSweep(stroke.nibAngle, ax, ay, bx, by, radius);
+  const nib = stroke.nibAngle === undefined ? undefined : nibSweep(stroke.nibAngle, stroke.nibAspect ?? LEGACY_NIB_ASPECT, ax, ay, bx, by, radius);
   if (p.length===3) {
     if (nib) return nib(p[0],p[1],0,0,p[2],0).length ? [] : null;
     return distance2(p[0],p[1],ax,ay,bx,by)<=(radius+p[2]/2)**2 ? [] : null;

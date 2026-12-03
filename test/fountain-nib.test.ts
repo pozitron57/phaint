@@ -6,7 +6,7 @@ import { makeStroke } from '../src/core/types.ts';
 import { defaultSettings } from '../src/core/settings.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 
-const pen = {...defaultSettings().pen, width: 4, fountain: true, pressure: 1, smoothing: 0};
+const pen = {...defaultSettings().fountain, width: 4, pressure: 1};
 const identity = (x: number, y: number) => ({x, y});
 
 test('нисходящий ход шире обратного и поперечного, также на повёрнутом холсте', () => {
@@ -18,7 +18,7 @@ test('нисходящий ход шире обратного и попереч�
       b.add(0, 0, pressure, 0);
       b.add(x, y, pressure, 16);
       const pts = b.finish()!;
-      const stroke = {...makeStroke(1, 1, 0, 0, pts, '#000'), brush: 'round' as const, nibAngle: b.nibAngle};
+      const stroke = {...makeStroke(1, 1, 0, 0, pts, '#000'), ...b.brush};
       const mid = toWorld(x/2, y/2), dx = mid.x / Math.hypot(mid.x, mid.y), dy = mid.y / Math.hypot(mid.x, mid.y);
       // Измеряем поперёк чернил на середине длинного установившегося хода.
       let lo = 0, hi = 3*pen.width;
@@ -70,14 +70,24 @@ test('точка реагирует на нажим, у остановившег
   assert.ok(Math.abs(b.previewPoints().at(-1)! / b.tipWidth - before) < 1e-6);
 });
 
-test('прогноз проходит тот же поворот пера и не влияет на запись при отрыве', () => {
-  const b = new StrokeBuilder({...pen, smoothing: .35, taper: .08}, identity, 1, 0, 0);
+test('перо рисует по реальному контакту и сохраняет последний видимый след', () => {
+  const b = new StrokeBuilder(pen, identity, 1, 0, 0);
   for (let i = 0; i <= 10; i++) b.add(0, i*2, .5, 16*i);
   const contact = b.previewPoints();
   const withPrediction = b.previewPoints([5, 14, b.tipWidth, 10, 8, b.tipWidth]);
-  assert.deepEqual(withPrediction.slice(0, contact.length), contact);
-  assert.ok(withPrediction.at(-1)! < contact.at(-1)! / 3);
+  assert.deepEqual(withPrediction, contact);
   assert.deepEqual(b.finish(), contact);
   b.releaseAt(0, 20);
   assert.deepEqual(b.finish(), contact);
+});
+
+test('контраст задаёт разницу ходов, наклон поворачивает направление широкого штриха', () => {
+  const endpointWidth = (contrast: number, slant: number, x: number, y: number) => {
+    const b = new StrokeBuilder({...pen, contrast, slant}, identity, 1, 0, 0);
+    b.add(0, 0, .5, 0);
+    b.add(x, y, .5, 200);
+    return b.finish()!.at(-1)!;
+  };
+  assert.equal(endpointWidth(0, -35, 100, -100), endpointWidth(0, 35, 0, 100));
+  assert.ok(endpointWidth(1, -35, 100, 100) > 2*endpointWidth(1, 35, 100, 100));
 });

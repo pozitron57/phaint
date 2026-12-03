@@ -20,6 +20,7 @@ export class Toolbar {
       'aside',
       { class: 'toolbar' },
       this.button('tool.pen', 'pen', 'action.tool.pen'),
+      this.button('tool.fountain', 'fountain', 'action.tool.fountain'),
       this.button('tool.line', 'line', 'action.tool.line'),
       this.button('tool.coordinates','coordinates','action.tool.coordinates'),
       this.button('tool.marker','marker','action.tool.marker'),
@@ -90,6 +91,7 @@ export class Toolbar {
       else if (b.action === 'edit.redo') disabled = !app.history.canRedo;
       else if (b.action === 'view.fullscreen') active = app.fullscreen;
       b.el.classList.toggle('active', active);
+      if(b.action.startsWith('tool.'))b.el.setAttribute('aria-pressed',String(active));
       b.el.disabled = disabled;
       const hint=app.actions.hint(hintAction);b.el.title=title+(hint?` (${hint})`:'');
       if(b.action==='edit.pasteImage'){

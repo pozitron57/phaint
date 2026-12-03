@@ -11,12 +11,14 @@ const width = 10;
 test('перепады нажима сохраняют ось прямого хода, поправка разворота заканчивается возле буквы', () => {
   // При повёрнутом на 90° виде экранный ход вниз идёт по мировой X, вправо — по −Y.
   const toWorld = (x: number, y: number) => ({x: y, y: -x});
-  const pen = {...defaultSettings().pen, width, fountain: true, pressure: 1, smoothing: 0};
+  const pen = {...defaultSettings().fountain, width, pressure: 1};
   const b = new StrokeBuilder(pen, toWorld, 1, 0, 0);
   const foot = 12 * width;
   for (let i = 0; i <= 12; i++) {
     b.add(0, i * width, i % 4 === 0 ? .2 : .8, i * 8);
-    assert.equal(b.previewPoints().at(-3), i * width);
+    const ink = {...makeStroke(1, 1, 0, 0, b.previewPoints(), '#000'), ...b.brush};
+    const tip = toWorld(0, i * width);
+    assert.ok(strokeIntersectsSweep(ink, tip, tip, 0), 'Острый конец пера должен касаться бумаги');
   }
   const down = b.previewPoints();
   for (let i = 1; i < down.length; i += 3) assert.ok(Math.abs(down[i]) < 1e-5);
@@ -43,7 +45,7 @@ for (const [label, angle, radius, downPressure, exitPressure] of [
   ['скруглённый поворот к горизонтали', 0, 1.6, .62, .62],
 ] as const) {
   test(`перьевая ручка: из нижнего края выходит тонкая связка — ${label}`, () => {
-    const pen = {...defaultSettings().pen, width, fountain: true, smoothing: 0, pressure: .53, curve: .7, taper: .07};
+    const pen = {...defaultSettings().fountain, width, pressure: .53};
     const b = new StrokeBuilder(pen, (x, y) => ({x, y}), 1, 0, 0);
     let time = 0;
     const add = (x: number, y: number, pressure: number) => b.add(x, y, pressure, time += 8);
@@ -66,14 +68,14 @@ for (const [label, angle, radius, downPressure, exitPressure] of [
       add(p.x, p.y, exitPressure);
       if (i === 1) {
         const contact = b.previewPoints(), ahead = point(4, 0);
-        assert.deepEqual(contact.slice(-3, -1), Float32Array.of(p.x, p.y));
+        const ink = {...makeStroke(1, 1, 0, 0, contact, '#000'), ...b.brush};
+        assert.ok(strokeIntersectsSweep(ink, p, p, 0));
         const predicted = b.previewPoints([ahead.x, ahead.y, b.tipWidth]);
-        assert.ok(predicted.length > contact.length);
-        assert.deepEqual(predicted.slice(0, contact.length), contact);
+        assert.deepEqual(predicted, contact);
         assert.deepEqual(b.previewPoints(), contact);
       }
     }
-    const stroke = {...makeStroke(1, 1, 0, 0, b.finish()!, '#000000'), brush: 'round' as const, nibAngle: b.nibAngle};
+    const stroke = {...makeStroke(1, 1, 0, 0, b.finish()!, '#000000'), ...b.brush};
     // Тем же касанием контура, что у ластика, находим обе стороны чернил поперёк линии.
     function edge(distance: number, sign: 1 | -1 = 1): number {
       let near = -2 * width, far = 2 * width;

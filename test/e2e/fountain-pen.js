@@ -37,7 +37,7 @@ function pointer(type, x, y, pressure) {
   live.dispatchEvent(event);
 }
 function write(path, x, y, scale, width) {
-  app.settings.pen.width = width;
+  app.widthSettings.width = width;
   const axis = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   axis.setAttribute('d', path);
   const length = axis.getTotalLength(), samples = Math.ceil(length * scale / 1.65);
@@ -64,22 +64,43 @@ function label(text, left) {
   document.body.appendChild(caption);
 }
 const words = [];
-if (app.settings.pen.fountain !== false) throw new Error('В новом профиле ожидалась обычная ручка');
+if (app.tool.id !== 'pen') throw new Error('В новом профиле ожидалась обычная ручка');
+const button = app.toolbar.el.querySelector('[data-action="tool.fountain"]');
+if (!button?.querySelector('svg') || !button.title.includes('I')) throw new Error('На панели нужна кнопка пера с подсказкой I');
+button.click();
 test.key('KeyB');
-const name = app.actions.list().find(action => action.id === 'pen.fountain').title;
-const option = [...app.panels.brush.el.querySelectorAll('label.check')]
-  .find(el => el.textContent === name)?.querySelector('input');
-if (!option || option.checked) throw new Error('Начальное значение галочки перьевой ручки');
-option.click();
-if (!app.settings.pen.fountain || !option.checked) throw new Error('Галочка не включила перьевую ручку');
+const panel = app.panels.brush.el;
+const controls = [...panel.querySelectorAll('fieldset:not([hidden]) > label.row')]
+  .filter(row => !row.closest('details'));
+if (controls.length !== 4 || app.tool.id !== 'fountain' || !button.classList.contains('active')) {
+  throw new Error('У пера должны быть свои четыре ползунка и подсветка кнопки');
+}
+const sample = panel.querySelector('canvas'), before = sample.toDataURL();
+const contrast = controls[1].querySelector('input'), initial = contrast.value;
+contrast.value = '0';
+contrast.dispatchEvent(new Event('input'));
+if (app.settings.fountain.contrast !== 0 || before === sample.toDataURL()) throw new Error('Контраст должен сразу менять образец');
+contrast.value = initial;
+contrast.dispatchEvent(new Event('input'));
+const details = panel.querySelector('details');
+if (details.hidden || details.open) throw new Error('Настройки рисунка линии у пера должны быть свёрнуты');
+details.querySelector('summary').click();
+if (!details.open || !details.querySelector('[data-value="dash"]')) throw new Error('Панель должна давать доступ к рисунку линии');
+details.querySelector('summary').click();
+await test.idle();
+const bounds = panel.getBoundingClientRect();
+await test.shot('controls', {x: 0, y: 0, width: Math.ceil(bounds.right+15), height: Math.ceil(bounds.bottom+15)});
+const normalWidth = app.settings.pen.width;
+test.key('F2');
+if (!(app.settings.fountain.width > normalWidth) || app.settings.pen.width !== normalWidth) throw new Error('У пера должна быть своя толщина');
 test.key('KeyI');
-if (app.settings.pen.fountain || option.checked) throw new Error('I не выключила режим или не обновила галочку');
+if (app.tool.id !== 'pen' || button.classList.contains('active') || !details.hidden) throw new Error('Повторное I возвращает ручку');
 test.key('KeyB');
 for (const [column, fountain] of [false, true].entries()) {
   const x = rect.x + 26 + column * 400, y = rect.y;
   if (fountain) test.key('KeyI');
-  if (app.settings.pen.fountain !== fountain) throw new Error('Неверный режим ручки');
-  label(fountain ? 'Перьевая ручка' : 'Обычная ручка', x);
+  if (app.tool.id !== (fountain ? 'fountain' : 'pen')) throw new Error('Выбран другой инструмент');
+  label(fountain ? 'Перо' : 'Обычная ручка', x);
   words.push(write(word, x + 1, y + 9, 1.80, 7.3));
   write(word, x, y + 161, .72, 2.6);
   write(loops, x + 212, y + 178, .78, 3.2);
@@ -92,7 +113,7 @@ const svg = await app.files.worker.run('svg', app.files.snapshot());
 const stored = await app.files.worker.run('native', svg);
 for (const original of app.doc.values()) {
   const copy = stored.objects.find(o => o.id === original.id);
-  if (!copy || copy.nibAngle !== original.nibAngle || !copy.pts.every((p,i) => p === original.pts[i]) || copy.pts.length !== original.pts.length) {
+  if (!copy || copy.nibAngle !== original.nibAngle || copy.nibAspect !== original.nibAspect || !copy.pts.every((p,i) => p === original.pts[i]) || copy.pts.length !== original.pts.length) {
     throw new Error('Изменилась геометрия после открытия SVG');
   }
 }
@@ -139,5 +160,10 @@ if (fountain.thin > .6 * round.thin || fountain.thick < 1.15 * round.thick) {
 }
 app.selectTool('marker', false);
 test.key('KeyI');
-if (app.tool.id !== 'marker' || !app.settings.pen.fountain) throw new Error('I изменила режим у маркера');
+if (app.tool.id !== 'fountain') throw new Error('I должна выбирать перо из маркера');
+test.key('KeyI');
+if (app.tool.id !== 'marker') throw new Error('Повторное I должно вернуть маркер');
+test.key('KeyI');
+test.key('KeyD');
+if (app.tool.id !== 'pen' || app.settings.writingTool !== 'pen') throw new Error('D выбирает обычную ручку');
 return { ok: true, objects: app.doc.size, round, fountain };

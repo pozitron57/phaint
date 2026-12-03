@@ -180,7 +180,7 @@ export function strokeLoops(o: StrokeObj): Loops {
   const dash=o.dash&&parts?.startTrim?{...o.dash,offset:(o.dash.offset??0)+parts.startTrim}:o.dash;
   const pieces=dashedPoints(body,dash);
   const angle = o.nibAngle;
-  const outline = angle !== undefined ? (p: Float32Array) => fountainOutline(p, angle)
+  const outline = angle !== undefined ? (p: Float32Array) => fountainOutline(p, angle, o.nibAspect)
     : o.brush === 'round' ? penOutline : strokeOutline;
   const loops=pieces.flatMap(p=>{
     if(!parts||dash?.dots)return outline(p);

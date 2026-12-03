@@ -47,23 +47,26 @@ const samples = [
 ];
 const rect = { x: 118, y: 120, width: 1060, height: 215 };
 const zoom = 135 / (24*2); // 135 пикселей записи на клетку 24 единицы.
-app.selectTool('pen');
+app.selectTool('fountain', false);
 app.settings.grid.enabled = false;
 app.settings.input.predict = true;
-Object.assign(app.settings.pen, {color:'#315ba8', width:3.15, fountain:true, pressure:.53,
-  curve:.70, smoothing:.30, taper:.07, speed:.60});
+Object.assign(app.settings.fountain, {color:'#315ba8', width:3.15, pressure:.53});
 app.settings.sharedStyle.color = '#315ba8';
 app.settingsChanged();
 app.view.reset();
 app.view.zoomAt(rect.x, rect.y, zoom);
 await test.idle();
 const dpr = app.view.dpr;
-let time = 5000;
+let time = 5000, predictionRequests = 0;
 function pointer(type, p, pressure) {
   const event = new PointerEvent(type, {clientX:p.x, clientY:p.y, pointerType:'pen', pointerId:5,
     pressure, buttons:type === 'pointerup' ? 0 : 1, button:type === 'pointermove' ? -1 : 0,
     cancelable:true, bubbles:true, isPrimary:true});
   Object.defineProperty(event, 'timeStamp', {value:time});
+  if (type === 'pointermove') Object.defineProperty(event, 'getPredictedEvents', {value:() => {
+    predictionRequests++;
+    return [];
+  }});
   time += 1000/60;
   live.dispatchEvent(event);
 }
@@ -101,8 +104,8 @@ function releaseDifference(contact, background, settled) {
 }
 const changed = [], released = [];
 async function writeDigits(width, rowY) {
-  app.settings.pen.width = width;
-  // За пределами ширины пера с запасом на фильтр движения и сужение кончика.
+  app.settings.fountain.width = width;
+  // Проверяем чернила за пределами рабочей площадки пера.
   const clearance = 1.5 * zoom * width;
   for (const [digit, path] of samples.entries()) {
     const x = rect.x + 14 + digit*61 - Math.min(...path.map(p => p[0]))/2;
@@ -117,6 +120,12 @@ async function writeDigits(width, rowY) {
       pointer(i ? 'pointermove' : 'pointerdown', p, .22+.66*contact);
       await test.frames(1);
       const current = snapshot(live, area);
+      if (digit === 0 && i === 32) {
+        // Перо задерживается у основания двойки дольше, чем живёт прогноз ручки.
+        await test.frames(8);
+        const paused = snapshot(live, area);
+        if (current.data.some((value, j) => value !== paused.data[j])) throw Error('При паузе изменился видимый след');
+      }
       if (previous) worst = Math.max(worst, changedInk(previous, current, area, previousTip, p, clearance));
       previous = current;
       previousTip = p;
@@ -137,6 +146,7 @@ await test.idle();
 await test.shot('digits', rect);
 await test.shot('fine', {...rect, y:rect.y + Math.round(rowGap * enlargement)});
 if (app.doc.size !== 2*samples.length) throw Error('Каждая цифра должна состоять из одного штриха');
+if (predictionRequests !== 0) throw Error('Перо запросило прогноз обычной ручки');
 // Допуск в один квадратный экранный пиксель учитывает округления растеризатора.
 if (Math.max(...changed, ...released) > 1) {
   throw Error(`Изменились уже нанесённые чернила в кв. px: во время письма ${changed}, при отрыве ${released}`);

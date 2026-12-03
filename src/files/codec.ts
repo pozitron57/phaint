@@ -61,6 +61,7 @@ function decodePoints(s: string): Float32Array {
 /** Минимальная версия, которая восстановит все объекты с тем же внешним видом. */
 function dataVersion(data: DocumentData): number {
   const {objects} = data;
+  if (objects.some(o => o.kind === 'stroke' && o.nibAspect !== undefined)) return 13;
   if (objects.some(o => o.kind === 'stroke' && o.nibAngle !== undefined)) return 12;
   if (objects.some(o => o.kind === 'stroke' && o.brush === 'round')) return 11;
   if (objects.some(o => o.groups?.length)) return 10;
@@ -102,7 +103,8 @@ function readArrowHead(s: Record<string, unknown>): ArrowHeadStyle {
 export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
   const raw = object(JSON.parse(text));
-  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7,8,9,10,11,12].includes(raw.version)) throw new Error(t('error.documentVersion'));
+  const version = raw.version;
+  if (typeof version!=='number'||![1,2,3,4,5,6,7,8,9,10,11,12,13].includes(version)) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   let pointBytes = 0;
@@ -131,7 +133,10 @@ export function decodeData(text: string): DocumentData {
       const stroke=makeStroke(id,z,x,y,decodePoints(o.pts),o.color);
       const extra:{-readonly [K in keyof StrokeObj]?:StrokeObj[K]}={};
       if(o.brush==='round'&&!o.shape&&!o.marker)extra.brush='round';
-      if(raw.version===12&&extra.brush&&o.nibAngle!==undefined)extra.nibAngle=finite(o.nibAngle,-Math.PI,Math.PI);
+      if(version>=12&&extra.brush&&o.nibAngle!==undefined){
+        extra.nibAngle=finite(o.nibAngle,-Math.PI,Math.PI);
+        if(version>=13&&o.nibAspect!==undefined)extra.nibAspect=finite(o.nibAspect,.1,1);
+      }
       if(o.opacity!==undefined)extra.opacity=finite(o.opacity,.01,1);
       if(o.marker===true)extra.marker=true;
       if(o.matrix!==undefined&&extra.marker)extra.matrix=matrix(o.matrix);

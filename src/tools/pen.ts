@@ -1,4 +1,4 @@
-// Ручка и маркер. Контур одного прохода заливается один раз: самопересечения не темнеют.
+// Ручка, перо и маркер. Контур одного прохода заливается один раз: самопересечения не темнеют.
 import { safePredictions } from '../core/prediction.ts';
 import type { App } from '../app.ts';
 import { StrokeBuilder } from '../core/stroke-builder.ts';
@@ -9,7 +9,7 @@ import type { InkSettings } from '../core/settings.ts';
 import { inkDash } from '../core/shapes.ts';
 
 export class PenTool implements Tool {
-  readonly id:'pen'|'marker';
+  readonly id:'pen'|'fountain'|'marker';
   private app:App;
   private builder:StrokeBuilder|null=null;
   private samples:PenSample[]=[];
@@ -18,12 +18,13 @@ export class PenTool implements Tool {
   private opacity=1;
   private predictionTimer=0;
   private ctrl=false;
-  constructor(app:App,id:'pen'|'marker'='pen'){this.app=app;this.id=id;}
+  constructor(app:App,id:'pen'|'fountain'|'marker'='pen'){this.app=app;this.id=id;}
   begin(s:PenSample):void {
     this.ctrl=this.app.input.held('gesture.marker',s);
     const {settings,view,renderer}=this.app;
     this.style=this.app.ink;this.opacity=this.id==='marker'?settings.marker.opacity:1;
-    const pen=this.id==='marker'?{...settings.pen,...this.style,fountain:false,pressure:0,speed:0,taper:0}:settings.pen;
+    const pen=this.id==='fountain'?settings.fountain:this.id==='marker'
+      ?{...settings.pen,...this.style,pressure:0,speed:0,taper:0}:settings.pen;
     this.builder=new StrokeBuilder({...pen},(x,y)=>view.toWorld(x,y),view.scale,s.x,s.y);
     this.builder.add(s.x,s.y,s.pressure,s.t);this.samples=[s];this.predicted=[];
     renderer.settle();renderer.busy=true;renderer.setLive(this.draw);
@@ -48,8 +49,7 @@ export class PenTool implements Tool {
     const b=this.builder!,s=this.style!;
     if(this.id==='marker'){pts=pts.slice();for(let i=2;i<pts.length;i+=3)pts[i]=s.width;}
     return {...makeStroke(id,z,b.ox,b.oy,pts,s.color),...(s.dashed?{dash:inkDash(s,s.width)}:{}),
-      ...(b.nibAngle===undefined?{}:{nibAngle:b.nibAngle}),
-      ...(this.id==='marker'?{marker:true,opacity:this.opacity}:{brush:'round'})};
+      ...(this.id==='marker'?{marker:true,opacity:this.opacity}:b.brush)};
   }
   private straight():Float32Array|null {
     if(this.id!=='marker'||!this.ctrl||!this.builder)return null;

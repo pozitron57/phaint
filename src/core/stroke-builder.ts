@@ -1,9 +1,10 @@
 // Отсчёты пера → ось штриха. Касание, движение и обороты используют одну кисть.
 // Предпросмотр и готовый объект получают один профиль нажима и сужения.
-import { type PenSettings, widthFactor } from './brush.ts';
+import { type FountainSettings, type PenSettings, widthFactor } from './brush.ts';
 import { PointFilter } from './filter.ts';
-import { FountainNib, type NibMotion } from './fountain-nib.ts';
+import { FountainNib } from './fountain-nib.ts';
 import type { Pt } from './geom.ts';
+import type { StrokeObj } from './types.ts';
 import { simplify } from './simplify.ts';
 
 /** Допуск упрощения оси, экранные px. */
@@ -17,7 +18,7 @@ function append(points: number[], x: number, y: number, w: number): void {
   if (x !== points[i] || y !== points[i + 1] || w !== points[i + 2]) points.push(x, y, w);
 }
 
-function taper(points: number[], startLength: number, endLength: number): void {
+function taper(points: number[], length: number): void {
   let total = 0;
   for (let i = 3; i < points.length; i += 3) {
     total += Math.hypot(points[i] - points[i - 3], points[i + 1] - points[i - 2]);
@@ -25,7 +26,7 @@ function taper(points: number[], startLength: number, endLength: number): void {
   let dist = 0;
   for (let i = 0; i < points.length; i += 3) {
     if (i) dist += Math.hypot(points[i] - points[i - 3], points[i + 1] - points[i - 2]);
-    const progress = Math.min(dist / startLength, (total - dist) / endLength);
+    const progress = Math.min(dist, total - dist) / length;
     if (progress < 1) points[i + 2] *= TIP_SCALE + (1 - TIP_SCALE) * Math.sqrt(progress);
   }
 }
@@ -34,30 +35,35 @@ export class StrokeBuilder {
   readonly ox: number;
   readonly oy: number;
   private points: number[] = [];
-  private pen: PenSettings;
+  private readonly widthAt: (pressure: number, speed: number) => number;
+  private readonly taperLength: number;
   private toWorld: (sx: number, sy: number) => Pt;
   private scale: number;
   private filter = new PointFilter();
-  private nib?: FountainNib;
-  private motion?: NibMotion;
-  get nibAngle(): number | undefined { return this.nib?.angle; }
+  private readonly nib?: FountainNib;
+  readonly brush: Pick<StrokeObj, 'brush' | 'nibAngle' | 'nibAspect'>;
   private pressure = 0;
   private tipX = 0;
   private tipY = 0;
   tipWidth = 0;
 
-  constructor(pen: PenSettings, toWorld: (sx: number, sy: number) => Pt, scale: number, sx: number, sy: number) {
-    this.pen = pen;
+  constructor(brush: PenSettings | FountainSettings, toWorld: (sx: number, sy: number) => Pt, scale: number, sx: number, sy: number) {
     this.toWorld = toWorld;
     this.scale = scale;
     const o = toWorld(sx, sy);
     this.ox = o.x;
     this.oy = o.y;
-    if (pen.fountain) {
-      // Наклон площадки и направление широкого хода фиксируются в координатах планшета.
-      this.nib = new FountainNib(o, toWorld(sx - .22, sy + 1), toWorld(sx + 1, sy - .20), pen.width, scale);
+    if ('contrast' in brush) {
+      this.nib = new FountainNib(brush, toWorld, scale, sx, sy);
+      this.widthAt = pressure => brush.width * Math.max(.12, 1 + brush.pressure*(2*pressure**1.2 - 1));
+      this.brush = {brush:'round', nibAngle:this.nib.angle, nibAspect:this.nib.aspect};
+      this.taperLength = 0;
+    } else {
+      this.brush = {brush:'round'};
+      this.filter.configure(brush.smoothing);
+      this.widthAt = (pressure, speed) => brush.width * widthFactor(brush, pressure, speed);
+      this.taperLength = brush.taper * TAPER_LEN * brush.width;
     }
-    this.filter.configure(pen.smoothing);
   }
 
   private setTip(sx: number, sy: number): void {
@@ -66,56 +72,38 @@ export class StrokeBuilder {
     this.tipY = p.y - this.oy;
   }
 
-  private appendContact(points: number[], x: number, y: number, previousWidth: number, motion?: NibMotion): NibMotion | undefined {
-    if (this.nib) return this.nib.append(points, x, y, this.tipWidth, previousWidth, motion);
-    append(points, x, y, this.tipWidth);
-    return undefined;
-  }
-
-  /** Реальный отсчёт в контакте. Фильтр ведёт ось, видимый конец доходит до пера. */
+  /** У ручки фильтр ведёт ось. Перо сразу кладёт отпечаток в точку контакта. */
   add(sx: number, sy: number, pressure: number, t: number): void {
     this.setTip(sx, sy);
-    const f = this.filter.filter(sx, sy, t);
     this.pressure = this.points.length ? (this.pressure + pressure) / 2 : pressure;
-    const previousWidth = this.tipWidth;
-    this.tipWidth = this.pen.width * widthFactor(this.pen, this.pressure, this.filter.speed);
-    const p = this.toWorld(f.x, f.y);
-    this.motion = this.appendContact(this.points, p.x - this.ox, p.y - this.oy, previousWidth, this.motion);
+    if (this.nib) {
+      const previousWidth = this.tipWidth;
+      this.tipWidth = this.widthAt(this.pressure, 0);
+      this.nib.add(this.points, this.tipX, this.tipY, this.tipWidth, previousWidth, t);
+    } else {
+      const f = this.filter.filter(sx, sy, t), p = this.toWorld(f.x, f.y);
+      this.tipWidth = this.widthAt(this.pressure, this.filter.speed);
+      append(this.points, p.x - this.ox, p.y - this.oy, this.tipWidth);
+    }
   }
 
   /** Pointerup сообщает только положение. Продлеваем уже показанный след с его последним нажимом. */
   releaseAt(sx: number, sy: number): void {
     if (!this.points.length) return;
-    this.motion = this.appendContact(this.points, this.tipX, this.tipY, this.tipWidth, this.motion);
+    if (!this.nib) append(this.points, this.tipX, this.tipY, this.tipWidth);
     this.setTip(sx, sy);
+    this.nib?.release(this.points, this.tipX, this.tipY, this.tipWidth);
   }
 
   previewPoints(extra?: ArrayLike<number>): Float32Array {
+    if (this.nib) return simplify(this.points, 0);
     const points = this.points.slice();
-    let motion = this.motion;
-    if (points.length) motion = this.appendContact(points, this.tipX, this.tipY, this.tipWidth, motion);
-    if (this.nib && points.length && extra?.length) {
-      const forecast = points.slice(-3);
-      let previousWidth = this.tipWidth;
-      for (let i = 0; i < extra.length; i += 3) {
-        motion = this.nib.append(forecast, extra[i], extra[i + 1], extra[i + 2], previousWidth, motion);
-        previousWidth = extra[i + 2];
-      }
-      extra = forecast.slice(3);
-    }
-    if (this.pen.taper > 0) {
-      const length = this.pen.taper * TAPER_LEN * this.pen.width;
-      // У пера сужение при отрыве укладывается в одну ширину наконечника.
-      // Длинный входной росчерк не заставляет чернила расти вдали от руки.
-      taper(points, length, this.nib ? Math.min(length, this.pen.width) : length);
-    }
-    // Отпечатки пера закреплены за отсчётами. Новые движения только продлевают след.
-    const contact = simplify(points, this.nib ? 0 : SIMPLIFY_TOL / this.scale);
+    if (points.length) append(points, this.tipX, this.tipY, this.tipWidth);
+    if (this.taperLength > 0) taper(points, this.taperLength);
+    const contact = simplify(points, SIMPLIFY_TOL / this.scale);
     if (!extra?.length || !contact.length) return contact;
-    // Прогноз ведёт собственную кромку. Принятая часть остаётся точно такой,
-    // какой её сохранит отрыв без дополнительных движений.
-    const forecast: Float32Array = Float32Array.from(extra);
-    if (this.pen.taper > 0) {
+    const forecast = Float32Array.from(extra);
+    if (this.taperLength > 0) {
       for (let i = 2; i < forecast.length; i += 3) forecast[i] *= TIP_SCALE;
     }
     const preview = new Float32Array(contact.length + forecast.length);

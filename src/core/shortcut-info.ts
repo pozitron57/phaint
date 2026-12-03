@@ -6,12 +6,11 @@ export function shortcutInfo(id:string):{group:string;description?:LabelKey} {
   const prefix=id.split('.')[0];
   let group=({tool:'tools',style:'drawing',color:'drawing',width:'drawing',eraser:'drawing',selection:'selection',view:'view',file:'files',edit:'files',ui:'ui',app:'app',debug:'debug'} as Record<string,string>)[prefix]??'ui';
   if(prefix==='arrowHead')return {group:'drawing',description:'help.arrowHeadStep'};
-  if(id==='pen.fountain')return {group:'drawing',description:'help.pen.fountain'};
   if(id==='edit.delete'||id==='edit.selectAll')group='selection';
   if(/^view\.(left|right|up|down)$/.test(id))return {group:'selection',description:'help.nudgeOrPan'};
   if(id.startsWith('selection.move'))return {group:'selection',description:'help.moveSelection'};
   const descriptions:Partial<Record<string,LabelKey>>={
-    'tool.pen':'help.tool.pen', 'tool.select':'help.tool.select',
+    'tool.pen':'help.tool.pen', 'tool.fountain':'help.tool.fountain', 'tool.select':'help.tool.select',
     'tool.space':'help.tool.space',
     'tool.ellipse':'help.tool.ellipse',
     'tool.hyperbola':'help.tool.hyperbola',
@@ -67,7 +66,7 @@ export const GESTURES:Gesture[]=[
   {...gesture('gesture.nudgeFast','action.gesture.nudgeFast','Cmd','help.gesture.nudgeFast',['selection.keys']),keys:['Cmd','Shift'],group:'selection'},
   gesture('gesture.pan','action.gesture.pan','Space','help.gesture.pan',['*'],'hold'),
   gesture('gesture.zoom','action.gesture.zoom','Ctrl','help.gesture.zoom',['wheel']),
-  gesture('gesture.select','action.gesture.select','Cmd','help.gesture.select',['pen','eraser','line','arrow','coordinates','marker','ellipse','sine','parabola','hyperbola','adiabat']),
+  gesture('gesture.select','action.gesture.select','Cmd','help.gesture.select',['pen','fountain','eraser','line','arrow','coordinates','marker','ellipse','sine','parabola','hyperbola','adiabat']),
   gesture('gesture.angle','action.gesture.angle','Shift','help.gesture.angle',['line','arrow','endpoint']),
   gesture('gesture.grid','action.gesture.grid','Alt','help.gesture.grid',['line','arrow','coordinates','ellipse','sine','parabola','hyperbola','adiabat','select.move','resize','endpoint']),
   gesture('gesture.bezier','action.gesture.bezier','Ctrl','help.gesture.bezier',['line','arrow','select.begin']),

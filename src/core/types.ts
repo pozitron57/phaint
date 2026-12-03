@@ -25,6 +25,8 @@ export interface StrokeObj extends GroupMember {
   readonly brush?: 'round';
   /** Большая ось отпечатка перьевой ручки в локальных координатах, радианы. */
   readonly nibAngle?: number;
+  /** Отношение малой оси отпечатка к большой. У пера из metadata v12 оно равно 0,22. */
+  readonly nibAspect?: number;
   readonly dash?: DashStyle;
   readonly shape?: ShapeData;
   readonly marker?: boolean;

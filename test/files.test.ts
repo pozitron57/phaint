@@ -55,6 +55,20 @@ test('SVG и резервная копия сохраняют наклон пе�
   assert.notEqual(paths[0], paths[1]);
 });
 
+test('рисунок с тремя поколениями ручки хранит их разные контуры в SVG и восстановлении', async () => {
+  const round = {...makeStroke(1, 1, 0, 0, Float32Array.of(0,0,9, -1,12,10, 9,11,2), '#315ca8'), brush: 'round' as const};
+  const flat = {...round, id: 2, z: 2, nibAngle: .12};
+  const soft = {...flat, id: 3, z: 3, nibAspect: .72};
+  const data = {...fixture(), objects: [round, flat, soft]};
+  const recovery = encodeData(data);
+  assert.equal(JSON.parse(recovery).version, 13);
+  assert.deepEqual(decodeData(recovery), data);
+  const svg = await encodeSvg(data);
+  assert.deepEqual(await nativeSvgData(svg), data);
+  const paths = [...svg.matchAll(/<path fill="#315ca8" d="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(new Set(paths).size, 3);
+});
+
 test('SVG: внешние правки имеют приоритет перед встроенным исходником', async () => {
   const svg = await encodeSvg(fixture());
   assert.equal(await nativeSvgData(svg.replace('fill="#3f6fb5"', 'fill="#ff0000"')), null);

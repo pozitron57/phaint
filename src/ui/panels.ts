@@ -5,6 +5,7 @@ import type { App } from '../app.ts';
 import { makeStroke } from '../core/types.ts';
 import { rebuildShape, withShapeBounds, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
 import { h, icon } from './dom.ts';
+import { drawFountainSample } from './fountain-sample.ts';
 
 export class Panel {
   readonly el: HTMLElement;
@@ -120,9 +121,26 @@ export class Panel {
     this.container.append(el);
   }
 
-  section(title:LabelKey,visible:()=>boolean,build:()=>void,enabled=()=>true):void {
+  section(title:LabelKey,visible:()=>boolean,build:()=>void,enabled=()=>true,foldWhen?:()=>boolean):void {
     const parent=this.container,group=h('fieldset',null,h('legend',null,this.label(title)));parent.append(group);this.container=group;
-    build();this.container=parent;this.syncs.push(()=>{group.hidden=!visible();group.disabled=!enabled();});
+    build();this.container=parent;
+    const fold=foldWhen && h('details',{class:'panel-fold'},h('summary',null,this.label(title)));
+    if(fold)group.before(fold);
+    this.syncs.push(()=>{
+      group.hidden=!visible();group.disabled=!enabled();
+      if(fold && foldWhen){
+        const compact=foldWhen();
+        if(compact && group.parentElement!==fold)fold.append(group);
+        if(!compact && group.parentElement===fold)fold.after(group);
+        fold.hidden=!compact || group.hidden;
+      }
+    });
+  }
+  sample(label:LabelKey,draw:(canvas:HTMLCanvasElement)=>void):void {
+    const canvas=h('canvas',{class:'nib-sample',role:'img'});
+    this.attribute(canvas,'aria-label',label);
+    this.container.append(canvas);
+    this.syncs.push(()=>{if(this.open)draw(canvas);});
   }
   row(build:()=>void):void {
     const parent=this.container,group=h('div',{class:'checks-row'});parent.append(group);this.container=group;
@@ -174,17 +192,24 @@ export function brushPanel(app:App):Panel {
     p.choice('panel.presets',{'1.4':'panel.gammaSevenFifths',[String(DEFAULT_GAMMA)]:'panel.gammaFiveThirds'},()=>String(gamma()),v=>app.changeGamma(Number(v)));
   },()=>active('adiabat'));
   p.section('action.tool.space',()=>app.tool.id==='space',()=>p.note('panel.spaceHint'));
-  p.section('panel.width',()=>app.tool.id!=='eraser'&&app.tool.id!=='space'&&!active('marker'),()=>widthControls(60));
+  p.section('panel.width',()=>app.tool.id!=='eraser'&&app.tool.id!=='space'&&app.tool.id!=='fountain'&&!active('marker'),()=>widthControls(60));
   p.section('panel.highlighterWidth',()=>active('marker'),()=>widthControls(240));
   p.section('action.tool.pen',()=>app.tool.id==='pen',()=>{
     const pen=app.settings.pen;
-    p.checkbox('action.pen.fountain',()=>pen.fountain,v=>app.setFountainPen(v));
     p.slider('panel.pressureSensitivity',0,1,.01,()=>pen.pressure,v=>{pen.pressure=v;changed();},percent);
     p.slider('panel.pressureResponse',-1,1,.02,()=>pen.curve,v=>{pen.curve=v;changed();},v=>v.toFixed(2));
     p.slider('panel.smoothing',0,1,.01,()=>pen.smoothing,v=>{pen.smoothing=v;changed();},percent);
     p.slider('panel.endTaper',0,1,.01,()=>pen.taper,v=>{pen.taper=v;changed();},percent);
     p.slider('panel.thinFastStrokes',0,1,.01,()=>pen.speed,v=>{pen.speed=v;changed();},percent);
     p.checkbox('panel.predictStrokeTip',()=>app.settings.input.predict,v=>{app.settings.input.predict=v;changed();});
+  });
+  p.section('action.tool.fountain',()=>app.tool.id==='fountain',()=>{
+    const nib=app.settings.fountain;
+    p.sample('panel.handwritingSample',canvas=>{if(app.tool.id==='fountain')drawFountainSample(canvas,nib,app.ink);});
+    widthControls(60);
+    p.slider('panel.nibContrast',0,1,.01,()=>nib.contrast,v=>{nib.contrast=v;changed();},percent);
+    p.slider('panel.nibSlant',-45,45,1,()=>nib.slant,v=>{nib.slant=v;changed();},v=>v+'°');
+    p.slider('panel.pressureSensitivity',0,1,.01,()=>nib.pressure,v=>{nib.pressure=v;changed();},percent);
   });
   p.section('panel.stroke',()=>app.tool.id!=='eraser'&&app.tool.id!=='space',()=>{
     p.checkbox('action.style.perTool',()=>app.settings.stylePerTool,v=>app.setStylePerTool(v));
@@ -201,7 +226,7 @@ export function brushPanel(app:App):Panel {
     p.slider('panel.dashLengthLineWidth',.5,20,.25,length,v=>update('dashLength',v),v=>v.toFixed(2),()=>app.linePattern!=='dash');
     p.slider('panel.gapLineWidth',.5,20,.25,gap,v=>update('dashGap',v),v=>v.toFixed(2),()=>app.linePattern!=='dash');
     p.slider('panel.dotSpacingLineWidth',1.25,20,.25,spacing,v=>update('dotSpacing',v),v=>v.toFixed(2),()=>app.linePattern!=='dots');
-  });
+  },()=>true,()=>app.tool.id==='fountain');
   p.section('panel.arrowhead',()=>active('arrow'),()=>{
     const both=()=>!coordinates()&&(selected('arrow')?.shape?.both??app.settings.arrow.both);
     const head=()=>selected('arrow')?.shape??app.arrowHeadSettings(app.tool.id==='coordinates'?'coordinates':'arrow');

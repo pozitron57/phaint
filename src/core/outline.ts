@@ -13,7 +13,7 @@
 //      Для фигур и маркера строится лента с заданными торцами и дисками на тесных завитках.
 // Все петли одной ориентации, поэтому при заливке nonzero их объединение никогда не даёт дыр.
 
-import { NIB_ASPECT } from './fountain-nib.ts';
+import { LEGACY_NIB_ASPECT } from './fountain-nib.ts';
 import type { Pt } from './geom.ts';
 
 export type Loops = Float32Array[];
@@ -72,16 +72,16 @@ export function penOutline(pts: Float32Array): Loops {
 
 /** В координатах площадки след пера — огибающая кругов. Прямые между
  * последовательными отпечатками сохраняют нанесённые чернила при продлении оси. */
-export function fountainOutline(pts: Float32Array, angle: number): Loops {
+export function fountainOutline(pts: Float32Array, angle: number, aspect = LEGACY_NIB_ASPECT): Loops {
   const c = Math.cos(angle), s = Math.sin(angle), axis: number[] = [];
   for (let i = 0; i < pts.length; i += 3) {
     const x = pts[i], y = pts[i + 1];
-    axis.push(c*x + s*y, (c*y - s*x) / NIB_ASPECT, pts[i + 2]);
+    axis.push(c*x + s*y, (c*y - s*x) / aspect, pts[i + 2]);
   }
   const loops: Loops = [];
   brushSweep(loops, axis);
   for (const loop of loops) for (let i = 0; i < loop.length; i += 2) {
-    const x = loop[i], y = loop[i + 1] * NIB_ASPECT;
+    const x = loop[i], y = loop[i + 1] * aspect;
     loop[i] = c*x - s*y;
     loop[i + 1] = s*x + c*y;
   }

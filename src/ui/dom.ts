@@ -53,6 +53,7 @@ export const ICONS: Record<string, string> = {
   color: '<circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/>',
   open: '<path d="M3 7V5h6l2 2h10v13H3V7z"/><path d="M3 10h18"/>',
   save: '<path d="M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-8h8v8"/>',
+  fountain: '<g transform="rotate(25 12 12)"><path d="M10 2h4v4h-4zM10 6h4c.4 2.4 2.1 4.5 4.1 6.2L12 22l-6.1-9.8C7.9 10.5 9.6 8.4 10 6Z"/><path d="M12 12.5V21"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/></g>',
   pen: '<path d="M4 20l1.2-4.4L16.6 4.2a2 2 0 012.8 0l.4.4a2 2 0 010 2.8L8.4 18.8 4 20z"/><path d="M14.5 6.3l3.2 3.2"/>',
   sliders:
     '<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/>',
