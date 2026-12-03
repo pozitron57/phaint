@@ -27,6 +27,7 @@ try {
   run('color-cycle',['--size=520x650']);
   run('stationary-cursor', [], false, 'test/offscreen-cursor.cjs');
   run('marker-first');
+  run('eraser-redraw');
   run('width');
   run('fountain-pen'); run('fountain-digits');
   run('pen'); run('pen-taps'); run('pen-pressure'); run('files'); run('file-cancel'); run('input'); run('stroke-lifecycle'); run('tools'); run('line'); run('ink-styles'); run('media'); run('features'); run('sine'); run('editing'); run('refinements'); run('polish'); run('geometry-tools'); run('bezier'); run('coordinates'); run('adiabat'); run('grid-crop');

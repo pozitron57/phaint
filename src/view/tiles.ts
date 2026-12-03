@@ -42,8 +42,8 @@ interface Tile {
   queue: Obj[] | null;
   next: number;
   background: boolean;
-  /** Локальный прямоугольник пикселей: исправить только его поверх готовой плитки. */
-  region:BBox|null;
+  /** Сначала обновить эти пиксели. complete означает, что остальной front уже точен. */
+  region:{bounds:BBox;complete:boolean}|null;
   /** Нижние слои; baseReady означает, что готовы также верхние слои. */
   base:HTMLCanvasElement|null;
   baseReady:boolean;
@@ -357,14 +357,19 @@ export class TileCache {
         for (const o of c.added) this.drawOnTop(level, o);
       } else {
         const isCur = level === this.cur;
-        if(c.damage)this.invalidateRegion(level,c.damage,isCur);
-        else if(c.removed.length+c.added.length>256){
+        if(c.damage){
+          if(isCur)this.invalidateRegion(level,c.damage,'exact');
+          else this.invalidate(level,c.damage,false);
+          continue;
+        }
+        if(c.removed.length+c.added.length>256){
           const bounds=[...c.removed,...c.added].reduce((b,o)=>bboxUnion(b,o.bbox),(c.removed[0]??c.added[0]).bbox);
           this.invalidate(level,bounds,isCur);
         }else{
           for (const o of c.removed) this.invalidate(level, o.bbox, isCur);
           for (const o of c.added) this.invalidate(level, o.bbox, isCur);
         }
+        if(isCur && c.priority)this.invalidateRegion(level,c.priority,'priority');
       }
     }
     this.pending = true;
@@ -588,7 +593,9 @@ export class TileCache {
         t.empty = false;
         t.queue = null;
         t.next = 0;
-        t.region=null;
+        // Между кадрами приходят несколько движений. Сохраняем ещё не показанный след,
+        // но после изменения геометрии плитке также нужна полная перерисовка.
+        if(t.region)t.region.complete=false;
       } else {
         this.releaseTile(t);
         level.tiles.delete(k);
@@ -596,27 +603,30 @@ export class TileCache {
     });
   }
 
-  private invalidateRegion(level:Level,box:BBox,isCur:boolean):void {
+  private invalidateRegion(level:Level,box:BBox,mode:'exact'|'priority'):void {
     const b=matBBox(level.D,box);
-    this.forTiles(level,box,(t,k)=>{
-      if(!isCur){this.releaseTile(t);level.tiles.delete(k);return;}
-      if(!t.front||(!t.ready&&!t.region)){t.ready=false;t.queue=null;t.next=0;return;}
+    this.forTiles(level,box,t=>{
+      if(mode==='priority' && (t.ready || !t.front))return;
+      const complete=t.ready || t.region?.complete === true;
+      if(mode==='exact' && !complete){t.queue=null;t.next=0;}
+      if(!t.front){t.ready=false;return;}
       const region={minX:Math.max(0,Math.floor(b.minX-t.i*TILE)-2),minY:Math.max(0,Math.floor(b.minY-t.j*TILE)-2),
         maxX:Math.min(TILE,Math.ceil(b.maxX-t.i*TILE)+2),maxY:Math.min(TILE,Math.ceil(b.maxY-t.j*TILE)+2)};
       if(region.maxX<=region.minX||region.maxY<=region.minY)return;
-      t.region=t.region?bboxUnion(t.region,region):region;t.ready=false;
+      t.region={bounds:t.region?bboxUnion(t.region.bounds,region):region,complete};
+      t.ready=false;
     });
   }
 
   /** Восстанавливаем под ластиком все слои: сетку, защищённые картинки и остальные линии. */
   private renderRegion(level:Level,t:Tile,deadline:number):boolean {
-    const r=t.region!,x=r.minX,y=r.minY,w=r.maxX-x,h=r.maxY-y;
+    const {bounds:r,complete}=t.region!,x=r.minX,y=r.minY,w=r.maxX-x,h=r.maxY-y;
     const c=this.patch??=document.createElement('canvas');
     if(c.width!==w||c.height!==h){c.width=w;c.height=h;}else this.clear(c);
     const ctx=context(c),m={...level.D,e:-t.i*TILE-x,f:-t.j*TILE-y};
     const worldBounds=()=>matBBox(matInvert(m),{minX:0,minY:0,maxX:w,maxY:h});
-    if(t.background)drawBackground(ctx,{width:w,height:h,scale:level.scale,dpr:level.dpr,rotSteps:level.rotSteps,matrix:()=>m,worldBounds},this.grid);
     const objects=this.doc.query(matBBox(matInvert(m),{minX:-2,minY:-2,maxX:w+2,maxY:h+2})).sort((a,b)=>a.z-b.z);
+    if(t.background || objects.some(usesMultiply))drawBackground(ctx,{width:w,height:h,scale:level.scale,dpr:level.dpr,rotSteps:level.rotSteps,matrix:()=>m,worldBounds},this.grid);
     for(let i=0;i<objects.length;i++){
       drawObj(ctx,objects[i],level.D,m.e,m.f);
       if((i+1)%BATCH===0){
@@ -628,7 +638,7 @@ export class TileCache {
     }
     flush(ctx);
     const front=context(t.front!);front.save();front.setTransform(1,0,0,1,0,0);front.clearRect(x,y,w,h);front.drawImage(c,x,y);front.restore();flush(front);
-    t.region=null;t.ready=true;return true;
+    t.region=null;t.ready=complete;return true;
   }
 
   /** Вызвать fn для существующих плиток уровня, задетых мировой рамкой. */

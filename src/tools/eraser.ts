@@ -41,8 +41,9 @@ export class EraserTool implements Tool {
     const from=this.previous, group=this.group;
     if (!from || !group) return;
     const {doc,history}=this.app, r=this.radius;
-    const candidates=doc.query({minX:Math.min(from.x,to.x)-r,minY:Math.min(from.y,to.y)-r,
-      maxX:Math.max(from.x,to.x)+r,maxY:Math.max(from.y,to.y)+r});
+    const sweep={minX:Math.min(from.x,to.x)-r,minY:Math.min(from.y,to.y)-r,
+      maxX:Math.max(from.x,to.x)+r,maxY:Math.max(from.y,to.y)+r};
+    const candidates=doc.query(sweep);
     const added: Obj[]=[], removed: Obj[]=[];
     for (let o of candidates) {
       if(isLocked(o)) continue;
@@ -76,7 +77,7 @@ export class EraserTool implements Tool {
         if(piece.bbox.maxX>piece.bbox.minX&&piece.bbox.maxY>piece.bbox.minY)added.push(piece);
       }
     }
-    history.commit({added,removed},group);
+    history.commit({added,removed},group,sweep);
     this.previous=to;
   }
 

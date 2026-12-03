@@ -1,5 +1,6 @@
 // Отмена и повтор. Правка — пара списков «добавлено / удалено»; отмена применяет её наоборот.
 import type { Doc } from './doc.ts';
+import type { BBox } from './geom.ts';
 import type { Obj } from './types.ts';
 import { HistoryMemory } from './history-memory.ts';
 
@@ -47,7 +48,7 @@ export class History {
   }
 
   /** Применить правку к документу и запомнить её. */
-  commit(edit: Edit, group?: object): void {
+  commit(edit: Edit, group?: object, priority?: BBox): void {
     if (!edit.added.length && !edit.removed.length) return;
     const previous = this.done.at(-1);
     if (previous?.group && previous.group !== group) this.endGroup(previous.group);
@@ -66,7 +67,7 @@ export class History {
     this.undone.length = 0;
     // Незавершённый жест и прежний Redo временно удерживаются для точного Esc.
     if (!group) this.trim();
-    this.doc.apply(edit.added, edit.removed);
+    this.doc.apply(edit.added, edit.removed, priority);
   }
 
   /** Один проход ластика — одна отмена, даже если он менял документ во многих кадрах. */

@@ -14,6 +14,8 @@ export interface DocChange {
   readonly top: boolean;
   /** Менялась только маска: точная область для быстрой перерисовки и её отмены. */
   readonly damage?: BBox;
+  /** Эту часть изменённой геометрии нужно показать первой, пока готовится остальная плитка. */
+  readonly priority?: BBox;
 }
 
 type Listener = (change: DocChange) => void;
@@ -63,7 +65,7 @@ export class Doc {
     for (const fn of this.listeners) fn({ added: objects, removed, top: false, reset: true });
   }
 
-  apply(added: readonly Obj[], removed: readonly Obj[]): void {
+  apply(added: readonly Obj[], removed: readonly Obj[], priority?: BBox): void {
     const sameBounds=added.length===removed.length&&added.every((o,i)=>o.id===removed[i].id&&o.bbox===removed[i].bbox&&this.objs.get(o.id)===removed[i]);
     const rebuild=!sameBounds&&removed.length>TOP_LIMIT&&removed.length>this.size/2;
     if(rebuild)this.index.clear();
@@ -83,7 +85,7 @@ export class Doc {
     else if(rebuild)this.index.load([...this.objs.values()]);
     else if (added.length > TOP_LIMIT) this.index.load(added);
     else for (const o of added) this.index.insert(o);
-    const change: DocChange = { added, removed, top,damage:maskDamage(added,removed) };
+    const change: DocChange = { added, removed, top, damage:maskDamage(added,removed), priority };
     for (const fn of this.listeners) fn(change);
   }
 
