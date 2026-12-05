@@ -93,7 +93,8 @@ for beat in range(beats):
 keys = [event for event in cues["events"] if event["keys"] == "⌫"]
 for event in cues["events"]:
     if event["keys"] in ("F", "Tab") and not event.get("gesture", False):
-        piano(offset + event["at"] / 60, 81 if event["keys"] == "F" else 78, .12, -.20, .33)
+        first_pen = event["keys"] == "F"
+        piano(offset + event["at"] / 60, 81 if first_pen else 78, .15 if first_pen else .12, -.20, .33)
 for i, event in enumerate(keys):
     at = offset + event["at"] / 60
     pan = np.clip(event.get("x", 640) / 640 - 1, -1, 1)

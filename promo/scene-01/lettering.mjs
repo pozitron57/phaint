@@ -1,5 +1,11 @@
 // Траектории кончика пера. Время в кадрах, координаты — на общей строке каллиграфа.
 // Точка i, перекладина t и оба росчерка P принадлежат своим буквам.
+export const fps = 60;
+export const frames = 450;
+export const ink = '#263e83';
+export const hand = { x: 491, y: 58, scale: 1.47 };
+export const brush = { width: 11.1, contrast: .94, slant: 21, pressure: .76 };
+export const pressFrame = 35;
 export const strokes = [
   {
     letter: 'P', start: 63, end: 92,

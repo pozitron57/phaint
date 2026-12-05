@@ -7,15 +7,6 @@ const nextPaint = () => new Promise(resolve => requestAnimationFrame(() => reque
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export function check(value, message) { if (!value) throw Error(message); }
 
-function penCursor(icon) {
-  const doc = new DOMParser().parseFromString(icon, 'image/svg+xml');
-  const nib = doc.getElementById('nib').cloneNode(true);
-  nib.removeAttribute('transform');
-  nib.querySelector('path[fill="url(#metal)"]').setAttribute('stroke', '#8795aa');
-  return url('<svg xmlns="' + NS + '" width="48" height="68" viewBox="0 0 48 68"><g transform="translate(2 65) rotate(23) scale(.6) translate(0 -120)">' +
-    doc.getElementById('metal').outerHTML + '<path d="M-6 55L-5 25Q-5 20 0 20Q5 20 5 25L6 55Z" fill="#253b78"/>' + nib.outerHTML + '</g></svg>');
-}
-
 export class Take {
   constructor(options) {
     this.app = window.__phaint.app;
@@ -32,7 +23,6 @@ export class Take {
     this.position = [105, 118];
     this.modifiers = {};
     this.contact = false;
-    this.nib = penCursor(options.icon);
     this.arrow = url(arrow);
     const style = document.createElement('style');
     style.textContent = [
@@ -89,9 +79,7 @@ export class Take {
     const [x,y] = this.position;
     let source = this.arrow, w = 17, h = 21, ox = 1.5, oy = 1.5;
     const onCanvas = document.elementFromPoint(x,y) === this.live;
-    if (onCanvas && this.app.tool.id === 'fountain') {
-      source = this.nib; w = 39; h = 55.25; ox = 1.625; oy = 52.8;
-    } else if (onCanvas && this.app.tool.id !== 'select') {
+    if (onCanvas && this.app.tool.id !== 'select') {
       const css = this.live.style.cursor;
       const bitmap = css.match(/data:image\/png;base64,[a-zA-Z0-9+/=]+/);
       const spot = css.match(/(\d+)\s+(\d+),\s*crosshair/);
@@ -100,7 +88,7 @@ export class Take {
     if (this.tip.getAttribute('src') !== source) this.tip.src = source;
     Object.assign(this.tip.style, { width:w+'px', height:h+'px', transform:'translate('+ (x-ox)+'px,'+(y-oy)+'px)' });
     Object.assign(this.touch.style, { left:x+'px', top:y+'px' });
-    this.touch.hidden = !this.contact || this.app.tool.id === 'fountain';
+    this.touch.hidden = !this.contact;
   }
   async frame(duration = 1) {
     if (!duration) return;
@@ -142,26 +130,51 @@ export class Take {
     await this.travel(a,moveFrames); this.pointer('pointerdown',a); await this.frame(holdFrames);
     await this.travel(b,drawFrames,true); this.pointer('pointerup',b); await this.frame(3);
   }
-  axis(d) {
-    const path = document.createElementNS(NS,'path'); path.setAttribute('d',d); return path;
-  }
-  async write(d, origin, scale, duration, pressure) {
-    const path = this.axis(d), length = path.getTotalLength(), steps = Math.max(duration*3,Math.ceil(length*scale/1.35));
-    const start = this.total;
-    let i=0, p;
-    for (let f=0;f<duration;f++) {
-      const stop=Math.round((f+1)*steps/duration);
-      for (;i<=stop;i++) {
-        const u=i/steps, s=length*(u-.61*Math.sin(2*Math.PI*u)/(2*Math.PI));
-        const pos=path.getPointAtLength(s), a=path.getPointAtLength(Math.max(0,s-1)), b=path.getPointAtLength(Math.min(length,s+1));
-        const down=(b.y-a.y)/(Math.hypot(b.x-a.x,b.y-a.y)||1);
-        p=[origin[0]+scale*pos.x,origin[1]+scale*pos.y];
-        this.pointer(i?'pointermove':'pointerdown',p,pressure(s,length,down,u),(start+u*duration)*1000/60);
-      }
-      if (f===duration-1) this.pointer('pointerup',p,0,(start+duration)*1000/60);
-      await this.frame();
+  // Подпись рисуется событиями обычной ручки. По длине исходного штриха воспроизводим и позицию, и нажим.
+  async writeStroke(points, origin, scale, duration) {
+    const length=[0];
+    for(let i=1;i<points.length;i++)length.push(length[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
+    const begin=this.total, steps=duration*3;
+    let segment=1, p;
+    for(let step=0;step<=steps;step++) {
+      const t=step/steps, s=length.at(-1)*(t-.48*Math.sin(2*Math.PI*t)/(2*Math.PI));
+      while(segment<points.length-1 && length[segment]<s)segment++;
+      const a=points[segment-1], b=points[segment];
+      const u=Math.max(0,Math.min(1,(s-length[segment-1])/(length[segment]-length[segment-1]||1)));
+      p=[origin[0]+scale*(a[0]+(b[0]-a[0])*u),origin[1]+scale*(a[1]+(b[1]-a[1])*u)];
+      const width=(a[2]+(b[2]-a[2])*u)*.80;
+      const pressure=Math.max(.02,Math.min(.98,width/this.app.ink.width-.5));
+      this.pointer(step?'pointermove':'pointerdown',p,pressure,(begin+t*duration)*1000/60);
+      if(step===steps)this.pointer('pointerup',p,0,(begin+duration)*1000/60);
+      if(step && step%3===0)await this.frame();
     }
     return [...this.app.doc.values()].at(-1);
+  }
+  async scrollPage(distance, frames) {
+    let previous=0;
+    for(let f=1;f<=frames;f++) {
+      const next=distance*smooth(f/frames);
+      this.live.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:this.position[0],
+        clientY:this.position[1],deltaY:next-previous,deltaMode:0}));
+      previous=next;
+      await this.frame();
+    }
+  }
+  async panelControl(element, caption) {
+    const panel=element.closest('.panel'), bounds=panel.getBoundingClientRect();
+    const rect=element.getBoundingClientRect();
+    const shift=rect.bottom>bounds.bottom-16 ? rect.bottom-bounds.bottom+42 :
+      rect.top<bounds.top+12 ? rect.top-bounds.top-30 : 0;
+    if(shift) {
+      await this.travel([bounds.x+bounds.width*.75,bounds.y+bounds.height*.6],12);
+      this.gestureCue('Прокрутить панель');
+      const start=panel.scrollTop;
+      for(let f=1;f<=16;f++){panel.scrollTop=start+shift*smooth(f/16);await this.frame();}
+    }
+    const r=element.getBoundingClientRect(), point=[r.x+r.width/2,r.y+r.height/2];
+    check(element.contains(document.elementFromPoint(...point)),'Элемент панели должен быть видим');
+    this.gestureCue(caption); await this.travel(point,16);
+    this.contact=true; await this.frame(5); element.click(); this.contact=false; element.blur(); await this.frame(16);
   }
   async open(name, svg, expected) {
     await this.native.testFiles('prepare',{name,text:svg});

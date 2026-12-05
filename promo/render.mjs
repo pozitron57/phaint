@@ -2,10 +2,11 @@
 // --scene=1 или --scene=2 снимает отдельную сцену. --join монтирует готовые сцены.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import electron from 'electron';
 import { buildSync } from 'esbuild';
+import { opening } from './scene-01/animation.mjs';
 import { nativeSvgData } from '../src/files/codec.ts';
 
 const here=import.meta.dirname;
@@ -20,9 +21,8 @@ const reportFile=join(work,'take.json');
 const dir=n=>join(here,'scene-0'+n);
 console.log('Материалы записи',work);
 
-function record() {
-  const options={scene,preview,sheet:read('docs/keyboard.ru.svg'),icon:read('assets/icon.svg')};
-  if (scene===2) options.title=read(join(dir(1),'Phaint.svg'));
+function record(title) {
+  const options={preview,title};
   const bundle=buildSync({entryPoints:[join(here,'shoot.mjs')],platform:'browser',bundle:true,format:'iife',globalName:'PhaintFilm',target:'es2022',write:false});
   const script=join(work,'shoot.js'), batch=550;
   let first=Number(option('resume-at')??0), result;
@@ -69,8 +69,8 @@ function verifyMovie(path,frames) {
     Math.abs(Number(audio.duration)-frames/60)>.001) throw Error('Длительность или формат дорожек в '+path);
 }
 async function verifyDocuments(take) {
-  const sheet=await nativeSvgData(take.keyboard),title=await nativeSvgData(take.title);
-  if(sheet?.objects.length!==79 || !title || new Set(title.objects.map(o=>o.groups?.[0]??o.id)).size!==6) throw Error('Шпаргалка или буквы не восстановились');
+  const title=await nativeSvgData(take.title);
+  if(!title || new Set(title.objects.map(o=>o.groups?.[0]??o.id)).size!==6) throw Error('Шесть букв не восстановились');
   if(!take.graph)return;
   const graph=await nativeSvgData(take.graph),end=await nativeSvgData(take.end);
   if(!graph||!end||graph.objects.length!==end.objects.length)throw Error('График не восстановился');
@@ -84,22 +84,27 @@ async function verifyDocuments(take) {
   if(shifted.length!==take.graphObjects||graph.objects.length-shifted.length!==8)throw Error('Выделение захватило лишние штрихи');
 }
 
-function video(take,start,end,n) {
+function graphVideo(take) {
   const entries=[];
-  let expected=start;
+  let expected=0;
   for (const [i,f] of take.sequence.entries()) {
-    if(f.start<start || f.start>=end)continue;
     if(f.start!==expected)throw Error('Пропущен кадр '+expected);
     expected+=f.frames;
     const file='screen.f'+String(i).padStart(5,'0')+'.png';
     entries.push("file '"+file+"'\noption framerate 60\nduration "+(f.frames/60).toFixed(9));
   }
-  if(expected!==end||!entries.length)throw Error('Неполная запись сцены '+n);
+  if(expected!==take.frames||!entries.length)throw Error('Неполная запись графика');
   entries.push(entries.at(-1).split('\nduration')[0]);
-  const list=join(work,'frames-'+n+'.ffconcat'),video=join(work,'picture-'+n+'.mp4');
+  const list=join(work,'frames-2.ffconcat'),video=join(work,'picture-2.mp4');
   writeFileSync(list,'ffconcat version 1.0\n'+entries.join('\n')+'\n');
-  ffmpeg(['-f','concat','-safe','0','-i',list,'-an','-vf','fps=60,scale=1920:1080:flags=lanczos:out_color_matrix=bt709:out_range=tv,'+
-    'setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709','-frames:v',String(end-start),
+  const intro=join(dir(1),'scene-01.mp4'), last=Number(media(intro).picture.nb_frames)-1;
+  // Пока надпись неподвижна, за четверть секунды проявляются бумага редактора и его инструменты.
+  const editor='[0:v]fps=60,scale=1920:1080:flags=lanczos:out_color_matrix=bt709:out_range=tv,'+
+    'setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,format=yuv420p[editor]';
+  const paper='[1:v]trim=start_frame='+last+',setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=0.25,'+
+    'format=yuva420p,fade=t=out:start_frame=0:nb_frames=15:alpha=1[paper]';
+  const transition=editor+';'+paper+';[editor][paper]overlay=eof_action=pass:repeatlast=0[v]';
+  ffmpeg(['-f','concat','-safe','0','-i',list,'-i',intro,'-an','-filter_complex',transition,'-map','[v]','-frames:v',String(take.frames),
     '-c:v','libx264','-preset','fast','-crf','16','-pix_fmt','yuv420p','-video_track_timescale','60000','-movflags','+faststart+write_colr',video]);
   return video;
 }
@@ -150,38 +155,55 @@ function joinSavedScenes() {
     // У AAC есть упреждающий пакет. Список для монтажа должен отсчитывать время от первого видеокадра.
     const picture=join(work,name+'-picture.mp4');
     ffmpeg(['-i',file,'-map','0:v:0','-c:v','copy','-an','-video_track_timescale','60000',picture]);
-    clips.push({file:picture,frames});
+    clips.push({name,file:picture,frames});
     total+=frames;
   }
   if(!clips.length)throw Error('Нет готовых сцен для монтажа');
-  const out=montage(clips,soundtrack(total,events));
+  const wav=soundtrack(total,events), out=montage(clips,wav);
+  let start=0;
+  const deliveries=[];
+  for(const clip of clips) {
+    const part=join(work,'music-'+clip.name+'.mp4');
+    mux(['-i',clip.file],wav,start,start+clip.frames,part);
+    verifyMovie(part,clip.frames);
+    deliveries.push([part,join(here,clip.name,clip.name+'.mp4')]);
+    start+=clip.frames;
+  }
+  for(const [part,target] of deliveries)publish(part,target);
   publish(out,join(here,'Phaint.mp4'));
 }
 
+function publishScene(n,picture,frames,events,offset=0) {
+  const name='scene-0'+n+'.mp4', out=join(work,name);
+  mux(['-i',picture],soundtrack(frames,events,offset),0,frames,out);
+  verifyMovie(out,frames);
+  publish(out,join(dir(n),name));
+  publishText(JSON.stringify({frames,events})+'\n',join(dir(n),'music.json'));
+}
+
 async function shoot() {
-  const result=process.argv.includes('--encode-only')?JSON.parse(read(reportFile)):record();
-  await verifyDocuments(result);
-  console.log('Кадры',result.frames,'стык',result.cut,'объектов графика',result.graphObjects??0);
-  if(result.preview || process.argv.includes('--record-only'))return;
-  const clips=result.scene===1?[[1,0,result.frames]]:result.scene===2?[[2,0,result.frames]]:[[1,0,result.cut],[2,result.cut,result.frames]];
-  const events=result.events.filter(e=>!e.gesture && ['⌫','F','Tab'].includes(e.keys)).map(({at,keys,x})=>({at,keys,x}));
-  const musicOffset=result.scene===2?Number(media(join(dir(1),'scene-01.mp4')).picture.nb_frames):0;
-  const wav=soundtrack(result.frames,events,musicOffset);
-  const pictures=[],deliveries=[];
-  for (const [n,start,end] of clips) {
-    const picture=video(result,start,end,n),out=join(work,'scene-0'+n+'.mp4');
-    mux(['-i',picture],wav,start,end,out); pictures.push({file:picture,frames:end-start});
-    verifyMovie(out,end-start);
-    deliveries.push([out,join(dir(n),basename(out))]);
-    const local=events.filter(e=>e.at>=start && e.at<end).map(e=>({...e,at:e.at-start}));
-    const cues=join(work,'music-'+n+'.json');
-    writeFileSync(cues,JSON.stringify({frames:end-start,events:local})+'\n');
-    deliveries.push([cues,join(dir(n),'music.json')]);
+  let title;
+  if(scene!==2) {
+    const take=await opening(work,preview,option('take'));
+    await verifyDocuments(take);
+    title=take.title;
+    if(!preview) {
+      publishScene(1,take.picture,take.frames,take.events);
+      publishText(title,join(dir(1),'Phaint.svg'));
+    }
+    console.log('Вступление',take.frames,'кадров');
+    if(scene===1)return;
   }
-  if(pictures.length>1)deliveries.push([montage(pictures,wav),join(here,'Phaint.mp4')]);
-  for(const [source,target] of deliveries)publish(source,target);
-  if(result.scene!==2) {publishText(result.keyboard,join(dir(1),'Клавиатура.svg'));publishText(result.title,join(dir(1),'Phaint.svg'));}
-  if(result.graph) {publishText(result.graph,join(dir(2),'График.svg'));publishText(result.end,join(dir(2),'Финал.svg'));}
+  title??=read(join(dir(1),'Phaint.svg'));
+  const take=process.argv.includes('--encode-only')?JSON.parse(read(reportFile)):record(title);
+  await verifyDocuments(take);
+  console.log('График',take.frames,'кадров, объектов',take.graphObjects);
+  if(take.preview || process.argv.includes('--record-only'))return;
+  const events=take.events.filter(e=>!e.gesture && e.keys==='Tab').map(({at,keys})=>({at,keys}));
+  const introFrames=Number(media(join(dir(1),'scene-01.mp4')).picture.nb_frames);
+  publishScene(2,graphVideo(take),take.frames,events,introFrames);
+  publishText(take.graph,join(dir(2),'График.svg')); publishText(take.end,join(dir(2),'Финал.svg'));
+  if(!scene)joinSavedScenes();
 }
 
 if(process.argv.includes('--join'))joinSavedScenes();
