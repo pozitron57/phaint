@@ -98,7 +98,7 @@ function graphVideo(take) {
   const list=join(work,'frames-2.ffconcat'),video=join(work,'picture-2.mp4');
   writeFileSync(list,'ffconcat version 1.0\n'+entries.join('\n')+'\n');
   const intro=join(dir(1),'scene-01.mp4'), last=Number(media(intro).picture.nb_frames)-1;
-  // Пока надпись неподвижна, за четверть секунды проявляются бумага редактора и его инструменты.
+  // Пока надпись неподвижна, за четверть секунды проявляется сетка холста.
   const editor='[0:v]fps=60,scale=1920:1080:flags=lanczos:out_color_matrix=bt709:out_range=tv,'+
     'setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,format=yuv420p[editor]';
   const paper='[1:v]trim=start_frame='+last+',setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=0.25,'+
@@ -199,7 +199,7 @@ async function shoot() {
   await verifyDocuments(take);
   console.log('График',take.frames,'кадров, объектов',take.graphObjects);
   if(take.preview || process.argv.includes('--record-only'))return;
-  const events=take.events.filter(e=>!e.gesture && e.keys==='Tab').map(({at,keys})=>({at,keys}));
+  const events=take.events.filter(e=>e.keys==='Tab → N').map(({at})=>({at,keys:'Tab'}));
   const introFrames=Number(media(join(dir(1),'scene-01.mp4')).picture.nb_frames);
   publishScene(2,graphVideo(take),take.frames,events,introFrames);
   publishText(take.graph,join(dir(2),'График.svg')); publishText(take.end,join(dir(2),'Финал.svg'));

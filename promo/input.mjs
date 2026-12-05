@@ -26,6 +26,7 @@ export class Take {
     this.arrow = url(arrow);
     const style = document.createElement('style');
     style.textContent = [
+      '#ui > .toast{display:none}',
       '.cast-hud,.cast-tip,.cast-touch{position:fixed;pointer-events:none;z-index:10000}',
       '.cast-hud{left:16px;bottom:15px;display:flex;gap:11px;align-items:center;padding:8px 13px 8px 8px;background:#1f304e;color:white;border:1px solid #53627a;border-radius:12px;box-shadow:0 3px 12px #1f304e26;font:550 15px/1.1 -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap}',
       '.cast-hud kbd{font:650 17px/1.15 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.03em;min-width:26px;text-align:center;padding:4px 8px;border:1px solid #8a9ab5;border-bottom-width:2px;border-radius:6px;color:#fff4d9;background:#344661}',
@@ -76,6 +77,8 @@ export class Take {
   }
   cursor() {
     this.previous.hidden=!(this.total<this.previousUntil);
+    const panel=this.app.panels.brush;
+    this.hud.style.left=panel.open ? (panel.el.getBoundingClientRect().right+14)+'px' : '';
     const [x,y] = this.position;
     let source = this.arrow, w = 17, h = 21, ox = 1.5, oy = 1.5;
     const onCanvas = document.elementFromPoint(x,y) === this.live;
@@ -94,7 +97,11 @@ export class Take {
     if (!duration) return;
     this.cursor();
     const index = this.sequence.length;
-    this.sequence.push({ frames: duration, start: this.total });
+    const app=this.app, menu=app.panels.brush.open;
+    const toolbarVisible=!app.toolbar.el.hidden;
+    check(toolbarVisible===menu && !app.panels.background.open && !app.palette.open,
+      'Панели должны появляться и скрываться вместе, кадр '+this.total);
+    this.sequence.push({frames:duration,start:this.total,...(menu?{menu:true}:{})});
     if (!this.preview && index >= this.firstShot && index < this.lastShot) {
       await nextPaint();
       await this.native.shot('f' + String(index).padStart(5, '0'));
@@ -149,16 +156,6 @@ export class Take {
       if(step && step%3===0)await this.frame();
     }
     return [...this.app.doc.values()].at(-1);
-  }
-  async scrollPage(distance, frames) {
-    let previous=0;
-    for(let f=1;f<=frames;f++) {
-      const next=distance*smooth(f/frames);
-      this.live.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:this.position[0],
-        clientY:this.position[1],deltaY:next-previous,deltaMode:0}));
-      previous=next;
-      await this.frame();
-    }
   }
   async panelControl(element, caption) {
     const panel=element.closest('.panel'), bounds=panel.getBoundingClientRect();

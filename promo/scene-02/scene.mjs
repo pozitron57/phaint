@@ -7,16 +7,10 @@ export async function sceneTwo(take, title) {
   const app=take.app, last=()=>[...app.doc.values()].at(-1);
   const titleIds=new Set([...app.doc.values()].map(o=>o.id));
   const tool=(code,id,keys,label)=>{take.key(code,keys,label);check(app.tool.id===id,'Инструмент '+keys);};
-  async function thickness(count) {
-    take.cue('F2','Увеличить толщину');
-    for(let i=0;i<count;i++){take.keyEvent('keydown','F2',{},i>0);await take.frame(i?3:7);}
-    take.keyEvent('keyup','F2'); await take.frame(10);
-  }
-  async function triangle() {
-    take.key('KeyB','B','Настройки наконечника'); await take.frame(18);
-    const button=app.panels.brush.el.querySelector('[data-choice="panel.shape"] [data-value="filled"]');
-    await take.panelControl(button,'Наконечник «Треугольник»');
-    take.key('KeyB','B','Закрыть настройки'); await take.frame(9);
+  async function thickness(count, key='F2') {
+    take.cue(key,key==='F2'?'Увеличить толщину':'Тоньше · удерживать');
+    for(let i=0;i<count;i++){take.keyEvent('keydown',key,{},i>0);await take.frame(i?3:7);}
+    take.keyEvent('keyup',key); await take.frame(10);
   }
   async function label(name,position,scale,durations,approach) {
     for(const [i,points] of glyphs[name].entries()) {
@@ -27,12 +21,26 @@ export async function sceneTwo(take, title) {
   }
 
   await take.mark('scene-02-start'); await take.frame(20);
-  take.gestureCue('Прокрутить холст вниз');
-  await take.scrollPage(360-app.view.toWorld(640,360).y,45);
+  take.cue('Пробел','Сдвинуть холст вверх');
+  take.pointer('pointermove',take.position);
+  take.keyEvent('keydown','Space');
+  await take.travel([take.position[0],take.position[1]-(360-app.view.toWorld(640,360).y)],45);
+  take.keyEvent('keyup','Space');
   check(app.view.toWorld(640,360).y===360,'Надпись освобождает место для графика');
   await take.frame(10);
   tool('KeyC','coordinates','C','Координаты'); await take.frame(24);
-  await thickness(5); await triangle();
+  await thickness(5);
+  // Оси и стрелки запоминают наконечники отдельно. A и C меняют инструмент внутри одной открытой панели.
+  take.key('KeyN','N → B','Меню и настройки');
+  take.keyEvent('keydown','KeyB'); take.keyEvent('keyup','KeyB'); await take.mark('menu-open'); await take.frame(30);
+  const triangle=app.panels.brush.el.querySelector('[data-choice="panel.shape"] [data-value="filled"]');
+  await take.panelControl(triangle,'Треугольник для осей');
+  tool('KeyA','arrow','A','Настроить стрелку'); await take.frame(16);
+  await take.panelControl(triangle,'Треугольник для стрелки');
+  await take.travel([375,252],15); take.hud.hidden=true;
+  await take.mark('menu-read'); await take.frame(150);
+  take.key('KeyN','N','Скрыть меню'); await take.mark('menu-closed'); await take.frame(12);
+  tool('KeyC','coordinates','C','Координаты'); await take.frame(18);
   await take.travel([328,247],22); take.pointer('pointerdown',take.position); await take.frame(10);
   await take.travel([995,635],49,true); await take.frame(7);
   await take.travel([1017,635],13,true); await take.frame(7);
@@ -54,7 +62,7 @@ export async function sceneTwo(take, title) {
   const arc=last();
   check(app.doc.size===count+1 && arc.ox===320 && arc.oy===480 && arc.shape.length===640 && arc.shape.height===160 && arc.shape.bend===-200,'Парабола по образцу');
 
-  tool('KeyA','arrow','A','Начальная скорость'); await take.frame(23); await triangle();
+  tool('KeyA','arrow','A','Начальная скорость'); await take.frame(23);
   await take.travel([327,486],16); take.pointer('pointerdown',take.position); await take.frame(8);
   await take.travel([473,305],29,true); await take.frame(6); await take.travel([485,286],17,true);
   await take.mark('velocity-snap'); await take.frame(13); take.pointer('pointerup',take.position); await take.frame(9);
@@ -93,23 +101,17 @@ export async function sceneTwo(take, title) {
   await take.gesture(p,dest,0,43);
   const moved=app.doc.get(title.h);
   check(Math.abs(moved.ox-original.ox-dx)<.05 && Math.abs(moved.oy-original.oy-dy)<.05,'Перенос той же h');
-  // Настройка доступна в панели X и позволяет уменьшить толщину вместе с буквой.
-  take.key('KeyB','B','Параметры выделения'); await take.frame(20);
-  const box=[...app.panels.brush.el.querySelectorAll('label')].find(e=>e.textContent.includes('Сохранять толщину линий'))?.querySelector('input');
-  check(box?.checked,'Флажок толщины в панели X');
-  await take.panelControl(box,'Масштабировать толщину');
-  check(!app.settings.selection.keepWidth,'Настройка толщины');
-  take.key('KeyB','B','Закрыть параметры'); await take.frame(10);
   const b=moved.bbox, k=82/(b.maxY-b.minY);
   take.cue('⇧ + угол','Уменьшить и сузить h');
   take.modifiers={shiftKey:true}; take.keyEvent('keydown','ShiftLeft');
   await take.gesture([b.minX,b.minY],[b.maxX-(b.maxX-b.minX)*k*.58,b.maxY-(b.maxY-b.minY)*k],19,37,8);
   take.modifiers={}; take.keyEvent('keyup','ShiftLeft');
+  await thickness(11,'F1');
   const small=app.doc.get(title.h);
   check(Math.abs(small.bbox.maxY-small.bbox.minY-82)<5 && small.bbox.maxX-small.bbox.minX<64,'Размер метки h');
   await take.mark('resize-h'); await take.frame(14);
-  take.key('KeyQ','Q','Синий для метки h'); await take.frame(16);
-  take.key('Escape','Esc','Снять выделение'); await take.frame(13);
+  take.key('KeyQ','Q → Esc','Синий для h');
+  take.keyEvent('keydown','Escape'); take.keyEvent('keyup','Escape'); await take.frame(26);
   await take.travel([1125,671],13); take.hud.hidden=true;
   const graph=await take.snapshot();
   await take.mark('drawing'); await take.frame(62);
@@ -122,7 +124,8 @@ export async function sceneTwo(take, title) {
   check(app.selection.objects.length===expected.length && expected.every(o=>app.selection.objects.some(item=>item.id===o.id)),
     'Рамка графика: выбраны '+app.selection.objects.map(o=>o.id)+'; нужны '+expected.map(o=>o.id));
   const before=app.currentColor;
-  take.key('Tab','Tab','Сменить цвет графика'); await take.frame(31); await take.mark('color');
+  take.key('Tab','Tab → N','Цвет графика');
+  take.keyEvent('keydown','KeyN'); take.keyEvent('keyup','KeyN'); await take.frame(31); await take.mark('color');
   check(app.currentColor!==before && app.selection.objects.every(o=>o.color===app.currentColor),'Один цвет для всего графика');
   const rest=[...app.doc.values()].filter(o=>!expected.some(e=>e.id===o.id));
   const view=app.view.version;

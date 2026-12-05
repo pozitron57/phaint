@@ -10,7 +10,7 @@ from scipy.signal import butter, fftconvolve, sosfilt
 
 
 RATE = 48000
-BEAT = 60 / 96
+BEAT = 60 / 108
 with open(sys.argv[1], encoding="utf-8") as file:
     cues = json.load(file)
 offset = cues.get("musicOffset", 0) / 60
@@ -46,6 +46,16 @@ def piano(at, note, volume, pan, decay=.52):
     place(at, volume * env * (body + bell), pan)
 
 
+def bass(beat, note, hold, volume):
+    gate = hold * BEAT
+    t = seconds(gate + .26)
+    phase = 2 * np.pi * frequency(note) * t
+    tone = np.sin(phase) + (.16 + .26 * np.exp(-t * 15)) * np.sin(2 * phase)
+    tone += .10 * np.exp(-t * 12) * np.sin(3 * phase)
+    env = (1 - np.exp(-t * 78)) * np.exp(-t * 1.8 - np.maximum(t - gate, 0) * 21)
+    place(beat * BEAT, volume * env * tone)
+
+
 # Две двенадцатидольные фразы с общими верхними голосами.
 voicings = [
     [[50, 57, 61, 64, 66], [47, 54, 57, 61, 64], [43, 54, 57, 59, 61], [50, 54, 57, 59, 64]],
@@ -54,6 +64,11 @@ voicings = [
 beats = math.ceil(duration / BEAT)
 for beat in range(0, beats, 3):
     notes = voicings[(beat // 12) % 2][(beat // 3) % 4]
+    root = notes[0] - 12
+    bass(beat, root, .82, .155)
+    bass(beat + 1.5, root + 7, .45, .092)
+    if beat % 6 == 3:
+        bass(beat + 2.53, root + 12, .23, .066)
     t = seconds(3 * BEAT + 1.2)
     env = (1 - np.exp(-t / .32)) * np.exp(-np.maximum(t - 3 * BEAT + .18, 0) / .42)
     for j, note in enumerate(notes):
@@ -81,14 +96,26 @@ for phrase in range(math.ceil(beats / 12)):
             continue
         piano((phrase * 12 + beat) * BEAT + .015, note, volume, pan)
 
+# Короткая бочка, щелчок обода на вторую и четвёртую доли, шейкер чуть позади восьмой.
+t_kick = seconds(.38)
+phase = 2 * np.pi * (49 * t_kick + 3.8 * (1 - np.exp(-t_kick * 17)))
+kick = (1 - np.exp(-t_kick * 124)) * np.exp(-t_kick * 11) * np.sin(phase)
+t_rim = seconds(.16)
+rim_band = butter(2, [1100, 4700], btype="bandpass", fs=RATE, output="sos")
+t_hat = seconds(.12)
+hat_band = butter(2, [3900, 8900], btype="bandpass", fs=RATE, output="sos")
 for beat in range(beats):
-    t = seconds(.42)
-    # Негромкий пульс с мягкой атакой, без длинного басового хвоста.
-    phase = 2 * np.pi * (49 * t + 3.6 * (1 - np.exp(-t * 15)))
-    place(beat * BEAT, .16 * (1 - np.exp(-t * 60)) * np.exp(-t * 9) * np.sin(phase))
-    t = seconds(.105)
-    sand = sosfilt(butter(2, [2400, 6100], btype="bandpass", fs=RATE, output="sos"), random.normal(size=len(t)))
-    place((beat + .5) * BEAT, .032 * sand * np.exp(-t * 51), (-1) ** beat * .38)
+    place(beat * BEAT, (.20 if beat % 2 == 0 else .105) * kick)
+    if beat % 2:
+        wood = np.sin(2 * np.pi * 408 * t_rim) + .52 * np.sin(2 * np.pi * 626 * t_rim)
+        brush = sosfilt(rim_band, random.normal(size=len(t_rim)))
+        rim = wood * np.exp(-t_rim * 81) + .90 * brush * np.exp(-t_rim * 33)
+        place(beat * BEAT + .009, .080 * (1 - np.exp(-t_rim * 610)) * rim, .16)
+    sand = sosfilt(hat_band, random.normal(size=len(t_hat)))
+    shaker = (1 - np.exp(-t_hat * 520)) * np.exp(-t_hat * 44) * sand
+    place((beat + .515) * BEAT, .062 * shaker, (-1) ** beat * .40)
+    if beat % 4 == 3:
+        place((beat + .775) * BEAT, .027 * shaker, -.23)
 
 keys = [event for event in cues["events"] if event["keys"] == "⌫"]
 for event in cues["events"]:
