@@ -4,9 +4,10 @@ import { sceneTwo } from './scene-02/scene.mjs';
 import { sceneThree } from './scene-03/scene.mjs';
 
 function brushes(settings) {
-  const {version, sharedStyle, arrow, coordinates, pen, line, parabola, hyperbola, ui} = settings;
+  const {version, sharedStyle, arrow, coordinates, pen, selection, line, parabola, hyperbola, ui} = settings;
   return {version, sharedStyle:{color:sharedStyle.color}, arrow:{width:arrow.width,headType:arrow.headType},
-    coordinates:{headType:coordinates.headType}, pen:{width:pen.width}, line:{width:line.width},
+    coordinates:{headType:coordinates.headType}, pen:{width:pen.width,pressure:pen.pressure,smoothing:pen.smoothing},
+    selection:{keepWidth:selection.keepWidth}, line:{width:line.width},
     parabola:{width:parabola.width}, hyperbola:{width:hyperbola.width}, ui:{toolbar:ui.toolbar}};
 }
 
@@ -32,8 +33,8 @@ export async function record(options) {
     const result=await sceneTwo(take,{h:letters[2].id});
     graph={graph:result.graph,end:result.end,graphObjects:result.objects,repeats:result.repeats};
     const opened=take.marks['menu-open'], closed=take.marks['menu-closed'];
-    check(closed-opened>=240 && take.sequence.every(f=>Boolean(f.menu)===(f.start>=opened && f.start<closed)),
-      'Меню должно быть в кадре ровно один раз, не короче четырёх секунд');
+    check(closed-opened>=240 && take.sequence.every(f=>Boolean(f.menu)===(f.start>=opened && f.start<closed) &&
+      (!f.menu||f.tool==='coordinates')), 'В кадре один показ настроек координат не короче четырёх секунд');
   }
   return {scene:options.scene,title:options.title,...graph,brushes:brushes(take.app.settings),
     frames:take.total,sequence:take.sequence,marks:take.marks,events:take.events,preview:options.preview};

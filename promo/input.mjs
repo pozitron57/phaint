@@ -101,7 +101,7 @@ export class Take {
     const toolbarVisible=!app.toolbar.el.hidden;
     check(toolbarVisible===menu && !app.panels.background.open && !app.palette.open,
       'Панели должны появляться и скрываться вместе, кадр '+this.total);
-    this.sequence.push({frames:duration,start:this.total,...(menu?{menu:true}:{})});
+    this.sequence.push({frames:duration,start:this.total,...(menu?{menu:true,tool:app.tool.id}:{})});
     if (!this.preview && index >= this.firstShot && index < this.lastShot) {
       await nextPaint();
       await this.native.shot('f' + String(index).padStart(5, '0'));
@@ -137,23 +137,35 @@ export class Take {
     await this.travel(a,moveFrames); this.pointer('pointerdown',a); await this.frame(holdFrames);
     await this.travel(b,drawFrames,true); this.pointer('pointerup',b); await this.frame(3);
   }
-  // Подпись рисуется событиями обычной ручки. По длине исходного штриха воспроизводим и позицию, и нажим.
-  async writeStroke(points, origin, scale, duration) {
+  // Направление движения и нажим берём из оси и переменной ширины образца.
+  async writeStroke(points, origin, scale, duration, widthScale) {
     const length=[0];
     for(let i=1;i<points.length;i++)length.push(length[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
-    const begin=this.total, steps=duration*3;
-    let segment=1, p;
+    const begin=this.total, steps=duration*4;
+    const brush=this.app.settings.pen;
+    check(brush.pressure===1 && brush.curve===0 && brush.speed===0 && brush.smoothing===0,'Пресет ручки для воспроизведения нажима');
+    let segment=1, previousPressure, p, lastDistance=0;
+    const emit=(x,y,w,t)=>{
+      p=[origin[0]+scale*x,origin[1]+scale*y];
+      const desired=w*widthScale/(2*this.app.ink.width);
+      // StrokeBuilder усредняет текущий и предыдущий нажим планшета.
+      const input=Math.max(.005,Math.min(1,previousPressure===undefined?desired:2*desired-previousPressure));
+      this.pointer(previousPressure===undefined?'pointerdown':'pointermove',p,input,(begin+t*duration)*1000/60);
+      previousPressure=previousPressure===undefined?input:(previousPressure+input)*.5;
+    };
     for(let step=0;step<=steps;step++) {
       const t=step/steps, s=length.at(-1)*(t-.48*Math.sin(2*Math.PI*t)/(2*Math.PI));
-      while(segment<points.length-1 && length[segment]<s)segment++;
+      while(segment<points.length-1 && length[segment]<s) {
+        const fraction=(length[segment]-lastDistance)/(s-lastDistance||1);
+        emit(...points[segment],(step-1+fraction)/steps);
+        segment++;
+      }
       const a=points[segment-1], b=points[segment];
       const u=Math.max(0,Math.min(1,(s-length[segment-1])/(length[segment]-length[segment-1]||1)));
-      p=[origin[0]+scale*(a[0]+(b[0]-a[0])*u),origin[1]+scale*(a[1]+(b[1]-a[1])*u)];
-      const width=(a[2]+(b[2]-a[2])*u)*.80;
-      const pressure=Math.max(.02,Math.min(.98,width/this.app.ink.width-.5));
-      this.pointer(step?'pointermove':'pointerdown',p,pressure,(begin+t*duration)*1000/60);
+      emit(a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u,t);
+      lastDistance=s;
       if(step===steps)this.pointer('pointerup',p,0,(begin+duration)*1000/60);
-      if(step && step%3===0)await this.frame();
+      if(step && step%4===0)await this.frame();
     }
     return [...this.app.doc.values()].at(-1);
   }

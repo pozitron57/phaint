@@ -7,15 +7,17 @@ export async function sceneTwo(take, title) {
   const app=take.app, last=()=>[...app.doc.values()].at(-1);
   const titleIds=new Set([...app.doc.values()].map(o=>o.id));
   const tool=(code,id,keys,label)=>{take.key(code,keys,label);check(app.tool.id===id,'Инструмент '+keys);};
-  async function thickness(count, key='F2') {
-    take.cue(key,key==='F2'?'Увеличить толщину':'Тоньше · удерживать');
-    for(let i=0;i<count;i++){take.keyEvent('keydown',key,{},i>0);await take.frame(i?3:7);}
-    take.keyEvent('keyup',key); await take.frame(10);
+  async function thickness(count, caption='Увеличить толщину') {
+    take.cue('F2',caption);
+    for(let i=0;i<count;i++){take.keyEvent('keydown','F2',{},i>0);await take.frame(i?3:7);}
+    take.keyEvent('keyup','F2'); await take.frame(10);
   }
   async function label(name,position,scale,durations,approach) {
+    // По длине оси средняя толщина букв в образце pV составляет 7,16 px, нуля — 5,20 px.
+    const weight={v0:1.846,y:1.772,x:1.587,zero:1.467}[name];
     for(const [i,points] of glyphs[name].entries()) {
       await take.travel([position[0]+scale*points[0][0],position[1]+scale*points[0][1]],i?6:approach);
-      const stroke=await take.writeStroke(points,position,scale,durations[i]);
+      const stroke=await take.writeStroke(points,position,scale,durations[i],weight);
       check(stroke.kind==='stroke' && !stroke.shape && stroke.nibAngle===undefined,'Обычная ручка для подписи '+name);
     }
   }
@@ -29,18 +31,17 @@ export async function sceneTwo(take, title) {
   check(app.view.toWorld(640,360).y===360,'Надпись освобождает место для графика');
   await take.frame(10);
   tool('KeyC','coordinates','C','Координаты'); await take.frame(24);
-  await thickness(5);
-  // Оси и стрелки запоминают наконечники отдельно. A и C меняют инструмент внутри одной открытой панели.
-  take.key('KeyN','N → B','Меню и настройки');
-  take.keyEvent('keydown','KeyB'); take.keyEvent('keyup','KeyB'); await take.mark('menu-open'); await take.frame(30);
+  take.key('KeyN','N → B','Настройки координат');
+  take.keyEvent('keydown','KeyB'); take.keyEvent('keyup','KeyB'); await take.mark('menu-open'); await take.frame(36);
+  await thickness(5,'Толщина координатных осей');
   const triangle=app.panels.brush.el.querySelector('[data-choice="panel.shape"] [data-value="filled"]');
-  await take.panelControl(triangle,'Треугольник для осей');
-  tool('KeyA','arrow','A','Настроить стрелку'); await take.frame(16);
-  await take.panelControl(triangle,'Треугольник для стрелки');
-  await take.travel([375,252],15); take.hud.hidden=true;
-  await take.mark('menu-read'); await take.frame(150);
+  check(app.settings.coordinates.headType==='open','Исходный наконечник координат');
+  await take.panelControl(triangle,'Координаты · треугольные наконечники');
+  check(app.tool.id==='coordinates' && app.settings.coordinates.headType==='filled','Настроены именно координаты');
+  await take.travel([375,252],15);
+  await take.mark('menu-read'); await take.frame(196);
   take.key('KeyN','N','Скрыть меню'); await take.mark('menu-closed'); await take.frame(12);
-  tool('KeyC','coordinates','C','Координаты'); await take.frame(18);
+  take.gestureCue('Провести координатные оси'); await take.frame(18);
   await take.travel([328,247],22); take.pointer('pointerdown',take.position); await take.frame(10);
   await take.travel([995,635],49,true); await take.frame(7);
   await take.travel([1017,635],13,true); await take.frame(7);
@@ -68,7 +69,7 @@ export async function sceneTwo(take, title) {
   await take.mark('velocity-snap'); await take.frame(13); take.pointer('pointerup',take.position); await take.frame(9);
   const velocity=last();
   check(velocity.shape.headType==='filled' && velocity.ox===320 && velocity.oy===480 && velocity.shape.length===160 && velocity.shape.height===-200,'Стрелка четыре клетки вправо, пять вверх');
-  tool('KeyD','pen','D','Ручка · подпись v₀'); await take.frame(20); await thickness(2);
+  tool('KeyD','pen','D','Ручка · подпись v₀'); await take.frame(20); await thickness(8,'Толщина рукописных подписей');
   await label('v0',[372,300],1.40,[22,15],12);
 
   tool('KeyL','line','L','Прямая'); await take.frame(18);
@@ -106,7 +107,6 @@ export async function sceneTwo(take, title) {
   take.modifiers={shiftKey:true}; take.keyEvent('keydown','ShiftLeft');
   await take.gesture([b.minX,b.minY],[b.maxX-(b.maxX-b.minX)*k*.58,b.maxY-(b.maxY-b.minY)*k],19,37,8);
   take.modifiers={}; take.keyEvent('keyup','ShiftLeft');
-  await thickness(11,'F1');
   const small=app.doc.get(title.h);
   check(Math.abs(small.bbox.maxY-small.bbox.minY-82)<5 && small.bbox.maxX-small.bbox.minX<64,'Размер метки h');
   await take.mark('resize-h'); await take.frame(14);

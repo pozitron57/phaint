@@ -75,12 +75,31 @@ async function verifyDocuments(take) {
     const graph=await nativeSvgData(take.graph),end=await nativeSvgData(take.end);
     if(!title||!graph||!end)throw Error('Не восстановились холсты PV');
     const letter=title.objects.filter(o=>o.groups?.includes('letter-P'));
-    const kept=title.objects.filter(o=>!letter.includes(o));
-    const red=graph.objects.filter(o=>o.color==='#c9514e');
-    if(letter.length!==2 || red.length!==take.graphObjects || !red.some(o=>o.shape?.kind==='hyperbola') ||
-      !letter.every(p=>red.some(o=>o.id===p.id && o.groups?.includes('letter-P'))) || end.objects.length!==kept.length ||
-      !kept.every(o=>JSON.stringify(o)===JSON.stringify(end.objects.find(after=>after.id===o.id))) ||
-      JSON.stringify(end.view)!==JSON.stringify(title.view))throw Error('Состав или положение объектов после удаления PV-графика');
+    const rest=title.objects.filter(o=>!letter.includes(o));
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    if(!rest.every(o=>same(o,graph.objects.find(n=>n.id===o.id))))throw Error('Повреждены объекты предыдущей сцены');
+    const pv=graph.objects.filter(o=>!rest.some(n=>n.id===o.id));
+    const axes=pv.find(o=>o.shape?.kind==='coordinates');
+    const curves=pv.filter(o=>o.shape?.kind==='hyperbola');
+    if(letter.length!==2 || pv.length!==take.graphObjects || !axes || axes.shape.length!==-axes.shape.height ||
+      curves.length!==2 || curves[0].color!=='#79ad65' || curves[1].color!=='#c9514e' ||
+      !letter.every(p=>pv.some(o=>o.id===p.id&&o.groups?.includes('letter-P'))) ||
+      end.objects.length!==graph.objects.length || !same(end.view,title.view))
+      throw Error('Состав или положение объектов PV-графика');
+    const labels={volume:['#315ca8',1],zero:['#315ca8',1],greenLabel:['#79ad65',3],redLabel:['#c9514e',3],
+      greaterLeft:['#c9514e',3],sign:['#315ca8',1],greaterRight:['#79ad65',3]};
+    for(const [name,[color,count]] of Object.entries(labels)) {
+      const ids=take.movements[name];
+      if(ids.length!==count || !ids.every(id=>pv.some(o=>o.id===id && o.color===color && !o.shape && o.nibAngle===undefined)))
+        throw Error('Рукописные штрихи '+name);
+    }
+    for(const o of graph.objects) {
+      const after=end.objects.find(n=>n.id===o.id);
+      const dy=o.bbox.minY>=take.guideY?take.shiftY:0;
+      if(!after || after.oy!==o.oy+dy || Math.abs(after.bbox.minY-o.bbox.minY-dy)>.001 ||
+        !same({...after,oy:o.oy,bbox:o.bbox},o) || (pv.includes(o)&&after.bbox.minY<=720))
+        throw Error('Результат вертикального раздвижения');
+    }
     return;
   }
   if(!title || new Set(title.objects.map(o=>o.groups?.[0]??o.id)).size!==6) throw Error('Шесть букв не восстановились');
@@ -215,14 +234,16 @@ async function shoot() {
     const folder=scene?work:join(work,'scene-0'+n);
     mkdirSync(folder,{recursive:true});
     const source=n===2?(title??read(join(dir(1),'Phaint.svg'))):(end??read(join(dir(2),'Финал.svg')));
-    const preset=n===3?(presets??JSON.parse(read(join(dir(2),'brushes.json')))):undefined;
+    const preset=n===3?(presets??JSON.parse(read(join(dir(2),'brushes.json')))):
+      {version:15,arrow:{headType:'filled'},coordinates:{headType:'open'},selection:{keepWidth:false},pen:{pressure:1,smoothing:0}};
     const take=process.argv.includes('--encode-only')?JSON.parse(read(join(folder,'take.json'))):record(n,source,folder,preset);
     await verifyDocuments(take);
     end=take.end; presets=take.brushes;
     console.log('Сцена',n,'· кадров',take.frames,'· объектов графика',take.graphObjects);
     if(take.preview || process.argv.includes('--record-only'))continue;
-    const keys={'Tab → N':'Tab','E → N':'E','⌫':'Delete'};
+    const keys={'Tab → N':'Tab','E → N':'E'};
     const events=take.events.filter(e=>Object.hasOwn(keys,e.keys)).map(e=>({at:e.at,keys:keys[e.keys]}));
+    if(n===3)events.push({at:take.marks['space-release'],keys:'space-end'});
     let offset=0;
     for(let i=1;i<n;i++)offset+=Number(media(join(dir(i),'scene-0'+i+'.mp4')).picture.nb_frames);
     publishScene(n,graphVideo(n,take,folder),take.frames,events,offset);

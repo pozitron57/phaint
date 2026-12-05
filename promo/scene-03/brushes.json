@@ -1,7 +1,7 @@
 {
   "version": 15,
   "sharedStyle": {
-    "color": "#c9514e"
+    "color": "#79ad65"
   },
   "arrow": {
     "width": 4.2,
@@ -11,7 +11,12 @@
     "headType": "filled"
   },
   "pen": {
-    "width": 3.15
+    "width": 5.55,
+    "pressure": 1,
+    "smoothing": 0
+  },
+  "selection": {
+    "keepWidth": false
   },
   "line": {
     "width": 3.8
