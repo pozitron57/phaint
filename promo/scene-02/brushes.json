@@ -1,0 +1,28 @@
+{
+  "version": 15,
+  "sharedStyle": {
+    "color": "#79ad65"
+  },
+  "arrow": {
+    "width": 4.2,
+    "headType": "filled"
+  },
+  "coordinates": {
+    "headType": "filled"
+  },
+  "pen": {
+    "width": 3.15
+  },
+  "line": {
+    "width": 3.8
+  },
+  "parabola": {
+    "width": 4.2
+  },
+  "hyperbola": {
+    "width": 2.6
+  },
+  "ui": {
+    "toolbar": false
+  }
+}

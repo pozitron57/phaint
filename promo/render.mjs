@@ -1,5 +1,5 @@
 // Из корня проекта после npm run build выполнить node promo/render.mjs.
-// --scene=1 или --scene=2 снимает отдельную сцену. --join монтирует готовые сцены.
+// --scene=N снимает отдельную сцену. --join монтирует готовые сцены.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -14,28 +14,29 @@ const option=name=>process.argv.find(s=>s.startsWith('--'+name+'='))?.split('=')
 const work=resolve(option('work')??mkdtempSync(join(tmpdir(),'phaint-promo-')));
 mkdirSync(work,{recursive:true});
 const scene=Number(option('scene')??0);
-if (![0,1,2].includes(scene)) throw Error('Для --scene укажите 1 или 2');
+if (![0,1,2,3].includes(scene)) throw Error('Для --scene укажите 1, 2 или 3');
 const preview=process.argv.includes('--preview');
 const read=p=>readFileSync(p,'utf8');
-const reportFile=join(work,'take.json');
 const dir=n=>join(here,'scene-0'+n);
 console.log('Материалы записи',work);
 
-function record(title) {
-  const options={preview,title};
+function record(n,title,folder,presets) {
+  const options={preview,title,scene:n};
   const bundle=buildSync({entryPoints:[join(here,'shoot.mjs')],platform:'browser',bundle:true,format:'iife',globalName:'PhaintFilm',target:'es2022',write:false});
-  const script=join(work,'shoot.js'), batch=550;
+  const script=join(folder,'shoot.js'), batch=550;
   let first=Number(option('resume-at')??0), result;
   // У окна --run есть штатный предел в две минуты. Каждый новый процесс воспроизводит весь ввод,
   // а сохраняет свою последовательность снимков. Модель пера получает те же временные метки.
   do {
     Object.assign(options,{firstShot:first,lastShot:first+batch});
     writeFileSync(script,bundle.outputFiles[0].text+'\nreturn await PhaintFilm.record('+JSON.stringify(options)+');');
-    const log=join(work,'electron-'+first+'.log'), fd=openSync(log,'w');
+    const profile=mkdtempSync(join(folder,'profile-'));
+    if(presets)writeFileSync(join(profile,'settings.json'),JSON.stringify(presets));
+    const log=join(folder,'electron-'+first+'.log'), fd=openSync(log,'w');
     let run;
     try {
-      run=spawnSync(electron,['.','--run='+script,'--shot='+join(work,'screen.png'),'--size=1280x720',
-        '--test-data='+mkdtempSync(join(work,'profile-'))],{stdio:['ignore',fd,'inherit'],timeout:132000});
+      run=spawnSync(electron,['.','--run='+script,'--shot='+join(folder,'screen.png'),'--size=1280x720',
+        '--test-data='+profile],{stdio:['ignore',fd,'inherit'],timeout:132000});
     } finally {closeSync(fd);}
     const line=read(log).split('\n').find(s=>s.startsWith('RESULT '));
     const value=line&&JSON.parse(line.slice(7));
@@ -46,9 +47,9 @@ function record(title) {
     first+=batch;
   } while(!preview && first<result.sequence.length);
   if(!preview)for(let i=0;i<result.sequence.length;i++){
-    if(!existsSync(join(work,'screen.f'+String(i).padStart(5,'0')+'.png')))throw Error('Отсутствует снимок '+i);
+    if(!existsSync(join(folder,'screen.f'+String(i).padStart(5,'0')+'.png')))throw Error('Отсутствует снимок '+i);
   }
-  writeFileSync(reportFile,JSON.stringify(result));
+  writeFileSync(join(folder,'take.json'),JSON.stringify(result));
   return result;
 }
 
@@ -70,6 +71,18 @@ function verifyMovie(path,frames) {
 }
 async function verifyDocuments(take) {
   const title=await nativeSvgData(take.title);
+  if(take.scene===3) {
+    const graph=await nativeSvgData(take.graph),end=await nativeSvgData(take.end);
+    if(!title||!graph||!end)throw Error('Не восстановились холсты PV');
+    const letter=title.objects.filter(o=>o.groups?.includes('letter-P'));
+    const kept=title.objects.filter(o=>!letter.includes(o));
+    const red=graph.objects.filter(o=>o.color==='#c9514e');
+    if(letter.length!==2 || red.length!==take.graphObjects || !red.some(o=>o.shape?.kind==='hyperbola') ||
+      !letter.every(p=>red.some(o=>o.id===p.id && o.groups?.includes('letter-P'))) || end.objects.length!==kept.length ||
+      !kept.every(o=>JSON.stringify(o)===JSON.stringify(end.objects.find(after=>after.id===o.id))) ||
+      JSON.stringify(end.view)!==JSON.stringify(title.view))throw Error('Состав или положение объектов после удаления PV-графика');
+    return;
+  }
   if(!title || new Set(title.objects.map(o=>o.groups?.[0]??o.id)).size!==6) throw Error('Шесть букв не восстановились');
   if(!take.graph)return;
   const graph=await nativeSvgData(take.graph),end=await nativeSvgData(take.end);
@@ -84,7 +97,7 @@ async function verifyDocuments(take) {
   if(shifted.length!==take.graphObjects||graph.objects.length-shifted.length!==8)throw Error('Выделение захватило лишние штрихи');
 }
 
-function graphVideo(take) {
+function graphVideo(n,take,folder) {
   const entries=[];
   let expected=0;
   for (const [i,f] of take.sequence.entries()) {
@@ -95,16 +108,20 @@ function graphVideo(take) {
   }
   if(expected!==take.frames||!entries.length)throw Error('Неполная запись графика');
   entries.push(entries.at(-1).split('\nduration')[0]);
-  const list=join(work,'frames-2.ffconcat'),video=join(work,'picture-2.mp4');
+  const list=join(folder,'frames.ffconcat'),video=join(folder,'picture.mp4');
   writeFileSync(list,'ffconcat version 1.0\n'+entries.join('\n')+'\n');
-  const intro=join(dir(1),'scene-01.mp4'), last=Number(media(intro).picture.nb_frames)-1;
-  // Пока надпись неподвижна, за четверть секунды проявляется сетка холста.
-  const editor='[0:v]fps=60,scale=1920:1080:flags=lanczos:out_color_matrix=bt709:out_range=tv,'+
-    'setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,format=yuv420p[editor]';
-  const paper='[1:v]trim=start_frame='+last+',setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=0.25,'+
-    'format=yuva420p,fade=t=out:start_frame=0:nb_frames=15:alpha=1[paper]';
-  const transition=editor+';'+paper+';[editor][paper]overlay=eof_action=pass:repeatlast=0[v]';
-  ffmpeg(['-f','concat','-safe','0','-i',list,'-i',intro,'-an','-filter_complex',transition,'-map','[v]','-frames:v',String(take.frames),
+  const editor='fps=60,scale=1920:1080:flags=lanczos:out_color_matrix=bt709:out_range=tv,'+
+    'setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,format=yuv420p';
+  let filters=['-vf',editor];
+  if(n===2) {
+    // Пока надпись неподвижна, за четверть секунды проявляется сетка холста.
+    const intro=join(dir(1),'scene-01.mp4'), last=Number(media(intro).picture.nb_frames)-1;
+    const paper='[1:v]trim=start_frame='+last+',setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=0.25,'+
+      'format=yuva420p,fade=t=out:start_frame=0:nb_frames=15:alpha=1[paper]';
+    const transition='[0:v]'+editor+'[editor];'+paper+';[editor][paper]overlay=eof_action=pass:repeatlast=0[v]';
+    filters=['-i',intro,'-filter_complex',transition,'-map','[v]'];
+  }
+  ffmpeg(['-f','concat','-safe','0','-i',list,...filters,'-an','-frames:v',String(take.frames),
     '-c:v','libx264','-preset','fast','-crf','16','-pix_fmt','yuv420p','-video_track_timescale','60000','-movflags','+faststart+write_colr',video]);
   return video;
 }
@@ -182,8 +199,8 @@ function publishScene(n,picture,frames,events,offset=0) {
 }
 
 async function shoot() {
-  let title;
-  if(scene!==2) {
+  let title,end,presets;
+  if(!scene||scene===1) {
     const take=await opening(work,preview,option('take'));
     await verifyDocuments(take);
     title=take.title;
@@ -194,16 +211,25 @@ async function shoot() {
     console.log('Вступление',take.frames,'кадров');
     if(scene===1)return;
   }
-  title??=read(join(dir(1),'Phaint.svg'));
-  const take=process.argv.includes('--encode-only')?JSON.parse(read(reportFile)):record(title);
-  await verifyDocuments(take);
-  console.log('График',take.frames,'кадров, объектов',take.graphObjects);
-  if(take.preview || process.argv.includes('--record-only'))return;
-  const events=take.events.filter(e=>e.keys==='Tab → N').map(({at})=>({at,keys:'Tab'}));
-  const introFrames=Number(media(join(dir(1),'scene-01.mp4')).picture.nb_frames);
-  publishScene(2,graphVideo(take),take.frames,events,introFrames);
-  publishText(take.graph,join(dir(2),'График.svg')); publishText(take.end,join(dir(2),'Финал.svg'));
-  if(!scene)joinSavedScenes();
+  for(const n of scene?[scene]:[2,3]) {
+    const folder=scene?work:join(work,'scene-0'+n);
+    mkdirSync(folder,{recursive:true});
+    const source=n===2?(title??read(join(dir(1),'Phaint.svg'))):(end??read(join(dir(2),'Финал.svg')));
+    const preset=n===3?(presets??JSON.parse(read(join(dir(2),'brushes.json')))):undefined;
+    const take=process.argv.includes('--encode-only')?JSON.parse(read(join(folder,'take.json'))):record(n,source,folder,preset);
+    await verifyDocuments(take);
+    end=take.end; presets=take.brushes;
+    console.log('Сцена',n,'· кадров',take.frames,'· объектов графика',take.graphObjects);
+    if(take.preview || process.argv.includes('--record-only'))continue;
+    const keys={'Tab → N':'Tab','E → N':'E','⌫':'Delete'};
+    const events=take.events.filter(e=>Object.hasOwn(keys,e.keys)).map(e=>({at:e.at,keys:keys[e.keys]}));
+    let offset=0;
+    for(let i=1;i<n;i++)offset+=Number(media(join(dir(i),'scene-0'+i+'.mp4')).picture.nb_frames);
+    publishScene(n,graphVideo(n,take,folder),take.frames,events,offset);
+    publishText(take.graph,join(dir(n),'График.svg')); publishText(take.end,join(dir(n),'Финал.svg'));
+    if(presets)publishText(JSON.stringify(presets,null,2)+'\n',join(dir(n),'brushes.json'));
+  }
+  if(!scene&&!preview&&!process.argv.includes('--record-only'))joinSavedScenes();
 }
 
 if(process.argv.includes('--join'))joinSavedScenes();

@@ -1,4 +1,4 @@
-"""Общая музыкальная дорожка. Ритм непрерывен на склейке, акценты привязаны к записи ввода."""
+"""Босса-нова для гитары, контрабаса и флейты. Время нот общее для всех сцен."""
 
 import json
 import math
@@ -10,144 +10,191 @@ from scipy.signal import butter, fftconvolve, sosfilt
 
 
 RATE = 48000
-BEAT = 60 / 108
-with open(sys.argv[1], encoding="utf-8") as file:
+BEAT = 60 / 123.2
+with open(sys.argv[1], encoding='utf-8') as file:
     cues = json.load(file)
-offset = cues.get("musicOffset", 0) / 60
-duration = cues["frames"] / 60 + offset
-mix = np.zeros((round(RATE * duration), 2))
-random = np.random.default_rng(411)
+offset_frames = cues.get('musicOffset', 0)
+samples = (offset_frames + cues['frames']) * 800
+mix = np.zeros((samples, 2))
+rng = np.random.default_rng(20261205)
+duration = samples / RATE
+endings = [(e['at'] + offset_frames) / 60 for e in cues['events'] if e['keys'] == 'Delete']
+ending = next((t for t in reversed(endings) if 0 < duration - t < 3), None)
+bar_count = round(ending / (4 * BEAT)) if ending is not None else math.ceil(duration / (4 * BEAT))
 
 
-def seconds(length):
-    return np.arange(round(length * RATE)) / RATE
+def time_axis(duration):
+    return np.arange(round(duration * RATE)) / RATE
 
 
-def frequency(note):
+def hz(note):
     return 440 * 2 ** ((note - 69) / 12)
 
 
-def place(at, sound, pan=0):
+def add(at, signal, volume, pan=0):
     start = round(at * RATE)
-    count = min(len(sound), len(mix) - start)
+    count = min(len(signal), samples - start)
     if count <= 0:
         return
     angle = (pan + 1) * np.pi / 4
-    mix[start:start + count] += sound[:count, None] * [np.cos(angle), np.sin(angle)]
+    mix[start:start + count] += volume * signal[:count, None] * [np.cos(angle), np.sin(angle)]
 
 
-def piano(at, note, volume, pan, decay=.52):
-    t = seconds(decay * 6)
-    p = 2 * np.pi * frequency(note) * t
-    # Мягкий язычок электропиано и короткий стеклянный призвук атаки.
-    body = np.sin(p + .88 * np.exp(-t * 12) * np.sin(2.002 * p))
-    bell = .23 * np.exp(-t * 7) * np.sin(3.006 * p + .3)
-    env = (1 - np.exp(-t * 145)) * np.exp(-t / decay)
-    place(at, volume * env * (body + bell), pan)
+def band(lo, hi):
+    return butter(2, [lo, hi], btype='bandpass', fs=RATE, output='sos')
 
 
-def bass(beat, note, hold, volume):
-    gate = hold * BEAT
-    t = seconds(gate + .26)
-    phase = 2 * np.pi * frequency(note) * t
-    tone = np.sin(phase) + (.16 + .26 * np.exp(-t * 15)) * np.sin(2 * phase)
-    tone += .10 * np.exp(-t * 12) * np.sin(3 * phase)
-    env = (1 - np.exp(-t * 78)) * np.exp(-t * 1.8 - np.maximum(t - gate, 0) * 21)
-    place(beat * BEAT, volume * env * tone)
+body_noise = band(360, 1850)
+breath_noise = band(1350, 4950)
+shaker_noise = band(3300, 7500)
 
 
-# Две двенадцатидольные фразы с общими верхними голосами.
-voicings = [
-    [[50, 57, 61, 64, 66], [47, 54, 57, 61, 64], [43, 54, 57, 59, 61], [50, 54, 57, 59, 64]],
-    [[54, 57, 61, 64, 69], [47, 54, 57, 62, 66], [43, 50, 57, 59, 66], [45, 52, 59, 62, 64]],
+def guitar(at, note, hold, volume, pan, finger=.20):
+    # Моды щипка нейлоновой струны зависят от места касания пальца и затухают с разной скоростью.
+    t = time_axis(hold + .20)
+    f = hz(note)
+    signal = np.zeros(len(t))
+    for h in range(1, 15):
+        partial = f * h * (1 + .000011 * (h * h - 1))
+        amplitude = np.sin(np.pi * finger * h) / (np.sin(np.pi * finger) * h ** 1.48)
+        soundboard = 1 + .38 * np.exp(-((partial-220)/68)**2) + .21 * np.exp(-((partial-410)/84)**2)
+        signal += amplitude * soundboard * np.sin(2*np.pi*partial*t+.06*h) * np.exp(-t*(1.9+.38*h+.065*h*h))
+    nail = sosfilt(body_noise, rng.normal(size=len(t))) * np.exp(-t*82)
+    envelope = (1 - np.exp(-t*230)) * np.exp(-np.maximum(t-hold, 0)*24)
+    add(at, (signal+.16*nail)*envelope, volume, pan)
+
+
+def bass(at, note, hold, volume):
+    t = time_axis(hold+.23)
+    phase = 2*np.pi*hz(note)*(t+.00024*(1-np.exp(-50*t)))
+    signal = np.sin(phase)*np.exp(-1.85*t) + .63*np.sin(2.001*phase+.3)*np.exp(-3.4*t)
+    signal += .28*np.sin(3.008*phase)*np.exp(-5.3*t) + .13*np.sin(4.015*phase+.5)*np.exp(-7*t)
+    finger = sosfilt(body_noise, rng.normal(size=len(t))) * np.exp(-t*40)
+    envelope = (1-np.exp(-t*109))*np.exp(-np.maximum(t-hold, 0)*21)
+    add(at, (signal+.13*finger)*envelope, volume, -.06)
+
+
+def flute(at, note, hold, volume, breath=.2):
+    t = time_axis(hold+.13)
+    vibrato = .0028*(1-np.exp(-np.maximum(t-.07,0)*5))*np.sin(2*np.pi*5.15*t+.3)
+    pitch = hz(note)*(1-.009*np.exp(-t*37)+vibrato)
+    phase = 2*np.pi*np.cumsum(pitch)/RATE
+    air = sosfilt(breath_noise, rng.normal(size=len(t)))
+    tone = np.sin(phase)+(.21+.08*np.exp(-8*t))*np.sin(2*phase+.4)+.083*np.sin(3*phase+.8)
+    envelope = (1-np.exp(-t*34))*(1-.18*np.exp(-((t-.05)/.024)**2))*np.exp(-np.maximum(t-hold,0)*27)
+    add(at, (tone+breath*air)*envelope, volume, .27)
+
+
+def drum(at, volume):
+    t = time_axis(.19)
+    phase = 2*np.pi*(82*t+.6*(1-np.exp(-t*38)))
+    signal = np.sin(phase)*np.exp(-t*25)+.30*np.sin(1.59*phase)*np.exp(-t*44)
+    add(at, (1-np.exp(-t*340))*signal, volume, -.18)
+
+
+def wood(at, volume, pan=.37, pitch=1530):
+    t = time_axis(.064)
+    phase = 2*np.pi*pitch*t
+    signal = np.sin(phase)*np.exp(-t*102)+.45*np.sin(1.64*phase+.17)*np.exp(-t*151)
+    add(at, (1-np.exp(-t*1100))*signal, volume, pan)
+
+
+def shaker(at, volume, pan):
+    t = time_axis(.092)
+    grain = sosfilt(shaker_noise, rng.normal(size=len(t)))
+    envelope = (1-np.exp(-t*185))*np.exp(-t*50)
+    add(at, grain*envelope, volume, pan)
+
+
+# Бас и верхние четыре струны. Два последних такта перед финалом образуют оборот Em7♭5 – A7♭9.
+harmony = [
+    (38, (53, 57, 60, 64)), (43, (53, 59, 64, 69)),
+    (36, (52, 59, 62, 67)), (41, (52, 57, 60, 67)),
+    (35, (50, 53, 57, 64)), (40, (50, 56, 59, 65)),
+    (33, (48, 55, 59, 64)), (33, (49, 55, 58, 64)),
 ]
-beats = math.ceil(duration / BEAT)
-for beat in range(0, beats, 3):
-    notes = voicings[(beat // 12) % 2][(beat // 3) % 4]
-    root = notes[0] - 12
-    bass(beat, root, .82, .155)
-    bass(beat + 1.5, root + 7, .45, .092)
-    if beat % 6 == 3:
-        bass(beat + 2.53, root + 12, .23, .066)
-    t = seconds(3 * BEAT + 1.2)
-    env = (1 - np.exp(-t / .32)) * np.exp(-np.maximum(t - 3 * BEAT + .18, 0) / .42)
-    for j, note in enumerate(notes):
-        f = frequency(note)
-        for side in (-1, 1):
-            phase = 2 * np.pi * (f * (1 + side * .0009) * t) + j * 1.6
-            phase += .12 * np.sin(2 * np.pi * .37 * t + j)
-            voice = np.sin(phase) + .21 * np.sin(2 * phase) + .065 * np.sin(3 * phase)
-            place(beat * BEAT, (.042 if j == 0 else .023) * env * voice, side * (.5 + .08 * j))
+cadence = [(40, (50, 55, 58, 64)), harmony[7]]
 
-motif = [
-    (0, 62, .18, -.25), (.50, 69, .10, .34), (1.50, 73, .13, -.15),
-    (2.25, 76, .10, .30), (3, 59, .18, -.24), (3.75, 66, .12, .21),
-    (4.50, 69, .13, -.12), (5.25, 73, .09, .35), (6, 55, .19, -.22),
-    (6.50, 66, .11, .26), (7.50, 71, .12, -.16), (8.25, 73, .10, .36),
-    (9, 62, .17, -.20), (9.75, 69, .11, .21), (10.50, 66, .13, -.10),
-    (11, 74, .11, .15),
+def chord(bar):
+    if ending is not None and bar_count-2 <= bar < bar_count:
+        return cadence[bar-(bar_count-2)]
+    return harmony[bar % len(harmony)]
+
+
+# Две восьмитактовые фразы. Паузы оставляют место ритму гитары и коротким жестам в кадре.
+melodies = [
+    [((.5,69,.65),(1.5,72,.43),(2.25,74,1.25)), ((.75,71,.52),(1.50,69,.8),(2.75,67,.67)),
+     ((0,67,1.02),(1.5,71,.38),(2,72,1.16)), ((.50,69,.72),(1.75,67,.55),(2.5,64,.88)),
+     ((.75,65,.66),(1.75,69,.42),(2.5,71,.82)), ((.25,68,1.03),(1.75,65,.48),(2.50,64,.76)),
+     ((0,64,.75),(1.25,67,.53),(2,69,1.37)), ((1,70,.63),(2,67,.49),(2.75,64,.86))],
+    [((0,65,.68),(1,69,.58),(2.25,72,.96)), ((0,71,.96),(1.5,69,.45),(2.25,67,.96)),
+     ((.5,76,.72),(1.75,74,.45),(2.5,71,.80)), ((.25,72,1.0),(1.75,69,.48),(2.5,67,.75)),
+     ((.5,74,1.04),(2,71,.52),(3,69,.54)), ((.5,68,.65),(1.75,71,.42),(2.50,74,.82)),
+     ((0,72,.84),(1.5,71,.44),(2.25,69,1.20)), ((1,67,.66),(2,65,.48),(2.75,61,.86))],
 ]
-answer = [66, 73, 76, 69, 59, 69, 71, 74, 55, 62, 69, 71, 57, 64, 69, 73]
-for phrase in range(math.ceil(beats / 12)):
-    for i, (beat, note, volume, pan) in enumerate(motif):
-        if phrase % 2:
-            note, pan = answer[i], -pan
-        if phrase % 3 == 2 and i in (1, 3, 10):
-            continue
-        piano((phrase * 12 + beat) * BEAT + .015, note, volume, pan)
+comp = [((0,.94,1), (1.5,.57,.88), (2.55,.61,.77), (3.5,.38,.80)),
+        ((.03,1.06,.92), (1.50,.50,.84), (2.25,.78,.85))]
+for bar in range(bar_count):
+    root, voicing = chord(bar)
+    start = 4*bar*BEAT
+    palm = bar % 8 == 3
+    for beat, hold, accent in comp[bar % 2]:
+        for string, note in enumerate(voicing):
+            at = start + beat*BEAT + string*.011 + rng.uniform(.002,.006)
+            pan = -.39 + string*.10
+            guitar(at,note,hold*BEAT*(.81 if palm else 1),.101*accent*rng.uniform(.91,1.03),pan,.183+.017*string)
+    bass(start+.012,root,1.43*BEAT,.242)
+    bass(start+2*BEAT+.016,root+7-(12 if root>=42 else 0),1.02*BEAT,.192)
+    if bar % 4 in (1,3):
+        next_root = chord(bar+1)[0] if bar+1<bar_count else 38
+        bass(start+3.54*BEAT,next_root-1,.30*BEAT,.116)
+    if bar >= 1:
+        for beat, accent in ((0,.076),(2,.106)):
+            drum(start+beat*BEAT+.012,accent)
+        for beat in ((0,1.5,3) if bar%2==0 else (1,2.5)):
+            wood(start+beat*BEAT+.019,.062 if beat%1 else .048)
+        for i in range(8):
+            shaker(start+i*.5*BEAT+.007+(i%2)*.012,.042 if i%2 else .024,.43-i%2*.16)
+    if bar >= 2 and bar != 7:
+        line = melodies[(bar//8)%2][bar%8]
+        if ending is not None and bar >= bar_count-2:
+            line = ((.5,67,1),(2,65,.85)) if bar==bar_count-2 else ((.25,64,1.4),(2.25,61,1.30))
+        for j,(beat,note,hold) in enumerate(line):
+            flute(start+beat*BEAT+.026,note,hold*BEAT,.113 if j==0 else .103)
 
-# Короткая бочка, щелчок обода на вторую и четвёртую доли, шейкер чуть позади восьмой.
-t_kick = seconds(.38)
-phase = 2 * np.pi * (49 * t_kick + 3.8 * (1 - np.exp(-t_kick * 17)))
-kick = (1 - np.exp(-t_kick * 124)) * np.exp(-t_kick * 11) * np.sin(phase)
-t_rim = seconds(.16)
-rim_band = butter(2, [1100, 4700], btype="bandpass", fs=RATE, output="sos")
-t_hat = seconds(.12)
-hat_band = butter(2, [3900, 8900], btype="bandpass", fs=RATE, output="sos")
-for beat in range(beats):
-    place(beat * BEAT, (.20 if beat % 2 == 0 else .105) * kick)
-    if beat % 2:
-        wood = np.sin(2 * np.pi * 408 * t_rim) + .52 * np.sin(2 * np.pi * 626 * t_rim)
-        brush = sosfilt(rim_band, random.normal(size=len(t_rim)))
-        rim = wood * np.exp(-t_rim * 81) + .90 * brush * np.exp(-t_rim * 33)
-        place(beat * BEAT + .009, .080 * (1 - np.exp(-t_rim * 610)) * rim, .16)
-    sand = sosfilt(hat_band, random.normal(size=len(t_hat)))
-    shaker = (1 - np.exp(-t_hat * 520)) * np.exp(-t_hat * 44) * sand
-    place((beat + .515) * BEAT, .062 * shaker, (-1) ** beat * .40)
-    if beat % 4 == 3:
-        place((beat + .775) * BEAT, .027 * shaker, -.23)
+# Удары по клавишам и смены цвета укладываются поверх партии, без перезапуска на стыках.
+for index,event in enumerate(cues['events']):
+    at = (offset_frames+event['at'])/60
+    if event['keys'] in ('F','Tab','E'):
+        tone = chord(int(at/(4*BEAT)))[1][-1]
+        guitar(at,tone+12,.28,.10,.41,.26)
+    elif event['keys']=='⌫':
+        pan = float(np.clip((event.get('x',640)-640)/640,-1,1))*.64
+        wood(at,.050/(1+.027*index),pan,1090+60*(index%4))
 
-keys = [event for event in cues["events"] if event["keys"] == "⌫"]
-for event in cues["events"]:
-    if event["keys"] in ("F", "Tab") and not event.get("gesture", False):
-        first_pen = event["keys"] == "F"
-        piano(offset + event["at"] / 60, 81 if first_pen else 78, .15 if first_pen else .12, -.20, .33)
-for i, event in enumerate(keys):
-    at = offset + event["at"] / 60
-    pan = np.clip(event.get("x", 640) / 640 - 1, -1, 1)
-    t = seconds(.065)
-    grain = sosfilt(butter(2, [1450, 4300], btype="bandpass", fs=RATE, output="sos"), random.normal(size=len(t)))
-    env = (1 - np.exp(-t * 1100)) * np.exp(-t * 112)
-    place(at, (.075 / (1 + i * .027)) * env * grain, pan * .72)
-    if i < 5 or i % 12 == 0:
-        piano(at, [78, 76, 73, 71, 69][i % 5], .065 / (1 + .018 * i), pan * .56, .17)
+if ending is not None:
+    # Последнее ⌫ приходится на сильную долю. После неё звучат только струны и окончание фразы.
+    bass(ending,38,.78,.246)
+    for j,note in enumerate((50,53,59,64,69)):
+        guitar(ending+.014*j,note,.85,.115,-.34+j*.12,.205)
+    flute(ending+.018,62,.68,.119)
 
-# Ранние отражения и рассеянный стереохвост.
+# Короткие отражения комнаты и мягкий спад после каденции.
 dry = mix.copy()
-for delay, gain in [(.096, .095), (.234, .105), (.391, .07)]:
-    n = round(delay * RATE)
-    mix[n:] += gain * dry[:-n, ::-1]
+for delay,gain in ((.026,.092),(.043,.061),(.071,.044)):
+    n = round(delay*RATE)
+    if n < samples:
+        mix[n:] += gain*dry[:-n,::-1]
 for channel in range(2):
-    t = seconds(1.25)
-    impulse = random.normal(size=len(t)) * np.exp(-t / .23) * (1 - np.exp(-t / .028))
-    impulse = sosfilt(butter(2, [220, 3800], btype="bandpass", fs=RATE, output="sos"), impulse)
-    impulse *= .19 / np.linalg.norm(impulse)
-    mix[:, channel] += fftconvolve(dry[:, channel], impulse)[:len(mix)]
-mix = sosfilt(butter(2, 34, btype="highpass", fs=RATE, output="sos"), mix, axis=0)
-t = np.arange(len(mix)) / RATE
-mix *= (np.clip(t / .025, 0, 1) * np.sin(np.minimum(1, (duration - t) / .55) * np.pi / 2) ** 2)[:, None]
-mix *= min(.84 / np.max(np.abs(mix)), .105 / np.sqrt(np.mean(mix ** 2)))
-mix = mix[round(offset * RATE):]
-with wave.open(sys.argv[2], "wb") as file:
-    file.setparams((2, 2, RATE, 0, "NONE", ""))
-    file.writeframes(np.rint(mix * 32767).astype("<i2").tobytes())
+    t = time_axis(.68)
+    impulse = sosfilt(band(200,5100),rng.normal(size=len(t)))*np.exp(-t/.117)*(1-np.exp(-t/.025))
+    impulse *= .113 / np.linalg.norm(impulse)
+    mix[:,channel] += fftconvolve(dry[:,channel],impulse)[:samples]
+mix = sosfilt(butter(2,36,btype='highpass',fs=RATE,output='sos'),mix,axis=0)
+t = np.arange(samples)/RATE
+fade = .34 if ending is not None else .20
+mix *= (np.minimum(t/.014,1)*np.sin(.5*np.pi*np.minimum((duration-t)/fade,1))**2)[:,None]
+mix *= min(.85/np.max(np.abs(mix)), .132/np.sqrt(np.mean(mix**2)))
+with wave.open(sys.argv[2],'wb') as file:
+    file.setparams((2,2,RATE,0,'NONE',''))
+    file.writeframes(np.rint(mix[offset_frames*800:]*32767).astype('<i2').tobytes())
