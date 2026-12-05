@@ -1,6 +1,7 @@
-"""Миниатюра в ре мажоре для первой сцены. Частота, панорама и огибающие синтезируются здесь."""
+"""Общая музыкальная дорожка. Ритм непрерывен на склейке, акценты привязаны к записи ввода."""
 
 import json
+import math
 import sys
 import wave
 
@@ -12,7 +13,9 @@ RATE = 48000
 BEAT = 60 / 96
 with open(sys.argv[1], encoding="utf-8") as file:
     cues = json.load(file)
-mix = np.zeros((round(RATE * cues["duration"]), 2))
+offset = cues.get("musicOffset", 0) / 60
+duration = cues["frames"] / 60 + offset
+mix = np.zeros((round(RATE * duration), 2))
 random = np.random.default_rng(411)
 
 
@@ -27,6 +30,8 @@ def frequency(note):
 def place(at, sound, pan=0):
     start = round(at * RATE)
     count = min(len(sound), len(mix) - start)
+    if count <= 0:
+        return
     angle = (pan + 1) * np.pi / 4
     mix[start:start + count] += sound[:count, None] * [np.cos(angle), np.sin(angle)]
 
@@ -41,14 +46,14 @@ def piano(at, note, volume, pan, decay=.52):
     place(at, volume * env * (body + bell), pan)
 
 
-# Аккорды медленно перекрывают друг друга; верхние голоса двигаются на тон или полутон.
-chords = [
-    (0, [50, 57, 61, 64, 66]),
-    (3, [47, 54, 57, 61, 64]),
-    (6, [43, 54, 57, 59, 61]),
-    (9, [50, 54, 57, 59, 64]),
+# Две двенадцатидольные фразы с общими верхними голосами.
+voicings = [
+    [[50, 57, 61, 64, 66], [47, 54, 57, 61, 64], [43, 54, 57, 59, 61], [50, 54, 57, 59, 64]],
+    [[54, 57, 61, 64, 69], [47, 54, 57, 62, 66], [43, 50, 57, 59, 66], [45, 52, 59, 62, 64]],
 ]
-for beat, notes in chords:
+beats = math.ceil(duration / BEAT)
+for beat in range(0, beats, 3):
+    notes = voicings[(beat // 12) % 2][(beat // 3) % 4]
     t = seconds(3 * BEAT + 1.2)
     env = (1 - np.exp(-t / .32)) * np.exp(-np.maximum(t - 3 * BEAT + .18, 0) / .42)
     for j, note in enumerate(notes):
@@ -59,18 +64,24 @@ for beat, notes in chords:
             voice = np.sin(phase) + .21 * np.sin(2 * phase) + .065 * np.sin(3 * phase)
             place(beat * BEAT, (.042 if j == 0 else .023) * env * voice, side * (.5 + .08 * j))
 
-# Четыре ответа на один мотив, с короткой паузой перед последней каденцией.
-for beat, note, volume, pan in [
+motif = [
     (0, 62, .18, -.25), (.50, 69, .10, .34), (1.50, 73, .13, -.15),
     (2.25, 76, .10, .30), (3, 59, .18, -.24), (3.75, 66, .12, .21),
     (4.50, 69, .13, -.12), (5.25, 73, .09, .35), (6, 55, .19, -.22),
     (6.50, 66, .11, .26), (7.50, 71, .12, -.16), (8.25, 73, .10, .36),
     (9, 62, .17, -.20), (9.75, 69, .11, .21), (10.50, 66, .13, -.10),
     (11, 74, .11, .15),
-]:
-    piano(beat * BEAT + .015, note, volume, pan)
+]
+answer = [66, 73, 76, 69, 59, 69, 71, 74, 55, 62, 69, 71, 57, 64, 69, 73]
+for phrase in range(math.ceil(beats / 12)):
+    for i, (beat, note, volume, pan) in enumerate(motif):
+        if phrase % 2:
+            note, pan = answer[i], -pan
+        if phrase % 3 == 2 and i in (1, 3, 10):
+            continue
+        piano((phrase * 12 + beat) * BEAT + .015, note, volume, pan)
 
-for beat in range(12):
+for beat in range(beats):
     t = seconds(.42)
     # Негромкий пульс с мягкой атакой, без длинного басового хвоста.
     phase = 2 * np.pi * (49 * t + 3.6 * (1 - np.exp(-t * 15)))
@@ -79,8 +90,13 @@ for beat in range(12):
     sand = sosfilt(butter(2, [2400, 6100], btype="bandpass", fs=RATE, output="sos"), random.normal(size=len(t)))
     place((beat + .5) * BEAT, .032 * sand * np.exp(-t * 51), (-1) ** beat * .38)
 
-piano(cues["press"], 81, .15, -.20, .33)
-for i, (at, pan) in enumerate(cues["keys"]):
+keys = [event for event in cues["events"] if event["keys"] == "⌫"]
+for event in cues["events"]:
+    if event["keys"] in ("F", "Tab") and not event.get("gesture", False):
+        piano(offset + event["at"] / 60, 81 if event["keys"] == "F" else 78, .12, -.20, .33)
+for i, event in enumerate(keys):
+    at = offset + event["at"] / 60
+    pan = np.clip(event.get("x", 640) / 640 - 1, -1, 1)
     t = seconds(.065)
     grain = sosfilt(butter(2, [1450, 4300], btype="bandpass", fs=RATE, output="sos"), random.normal(size=len(t)))
     env = (1 - np.exp(-t * 1100)) * np.exp(-t * 112)
@@ -101,8 +117,9 @@ for channel in range(2):
     mix[:, channel] += fftconvolve(dry[:, channel], impulse)[:len(mix)]
 mix = sosfilt(butter(2, 34, btype="highpass", fs=RATE, output="sos"), mix, axis=0)
 t = np.arange(len(mix)) / RATE
-mix *= (np.clip(t / .025, 0, 1) * np.sin(np.minimum(1, (cues["duration"] - t) / .55) * np.pi / 2) ** 2)[:, None]
+mix *= (np.clip(t / .025, 0, 1) * np.sin(np.minimum(1, (duration - t) / .55) * np.pi / 2) ** 2)[:, None]
 mix *= min(.84 / np.max(np.abs(mix)), .105 / np.sqrt(np.mean(mix ** 2)))
+mix = mix[round(offset * RATE):]
 with wave.open(sys.argv[2], "wb") as file:
     file.setparams((2, 2, RATE, 0, "NONE", ""))
     file.writeframes(np.rint(mix * 32767).astype("<i2").tobytes())
