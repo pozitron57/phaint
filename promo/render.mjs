@@ -1,5 +1,5 @@
 // Из корня проекта после npm run build выполнить node promo/render.mjs.
-// --scene=N снимает отдельную сцену. --join монтирует готовые сцены.
+// --scene=N снимает отдельную сцену. --draft монтирует черновик с финалом, --join — основной ролик.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import electron from 'electron';
 import { buildSync } from 'esbuild';
 import { opening } from './scene-01/animation.mjs';
+import { ending } from './scene-05/animation.mjs';
 import { nativeSvgData } from '../src/files/codec.ts';
 
 const here=import.meta.dirname;
@@ -14,7 +15,7 @@ const option=name=>process.argv.find(s=>s.startsWith('--'+name+'='))?.split('=')
 const work=resolve(option('work')??mkdtempSync(join(tmpdir(),'phaint-promo-')));
 mkdirSync(work,{recursive:true});
 const scene=Number(option('scene')??0);
-if (![0,1,2,3].includes(scene)) throw Error('Для --scene укажите 1, 2 или 3');
+if (![0,1,2,3,4,5].includes(scene)) throw Error('Для --scene укажите номер от 1 до 5');
 const preview=process.argv.includes('--preview');
 const read=p=>readFileSync(p,'utf8');
 const dir=n=>join(here,'scene-0'+n);
@@ -71,6 +72,15 @@ function verifyMovie(path,frames) {
 }
 async function verifyDocuments(take) {
   const title=await nativeSvgData(take.title);
+  if(take.scene===4) {
+    const graph=await nativeSvgData(take.graph), curve=graph?.objects.find(o=>o.id===take.sineId);
+    if(!title||!graph||JSON.stringify(title.view)!==JSON.stringify(graph.view)||
+      !title.objects.every(o=>take.reused.includes(o.id)?graph.objects.some(n=>n.id===o.id&&n.nibAngle===o.nibAngle):
+        graph.objects.some(n=>n.id===o.id&&JSON.stringify(o)===JSON.stringify(n)))||
+      curve?.shape?.kind!=='sine'||curve.shape.amplitude!==80||curve.shape.period!==320||curve.shape.cycles!==2)
+      throw Error('Проверка букв, синусоиды и возврата холста');
+    return;
+  }
   if(take.scene===3) {
     const graph=await nativeSvgData(take.graph),end=await nativeSvgData(take.end);
     if(!title||!graph||!end)throw Error('Не восстановились холсты PV');
@@ -159,25 +169,32 @@ function soundtrack(frames,events,musicOffset=0) {
   return wav;
 }
 
-function montage(clips,wav) {
-  const list=join(work,'scenes.ffconcat'), out=join(work,'Phaint.mp4');
+function montage(clips,wav,start=0,name='Phaint.mp4') {
+  const list=join(work,name+'.ffconcat'), out=join(work,name);
   const entries=clips.map(({file,frames})=>{
     const quoted=file.replaceAll("'","'\\''");
     return "file '"+quoted+"'\nduration "+(frames/60).toFixed(9);
   });
   writeFileSync(list,'ffconcat version 1.0\n'+entries.join('\n')+'\n');
   const total=clips.reduce((sum,clip)=>sum+clip.frames,0);
-  mux(['-f','concat','-safe','0','-i',list],wav,0,total,out);
+  mux(['-f','concat','-safe','0','-i',list],wav,start,start+total,out);
   verifyMovie(out,total);
   return out;
 }
 
-function joinSavedScenes() {
+function framesBefore(n) {
+  let total=0;
+  for(let i=1;i<n;i++)total+=Number(media(join(dir(i),'scene-0'+i+'.mp4')).picture.nb_frames);
+  return total;
+}
+
+function joinSavedScenes(draft=false) {
   const scenes=readdirSync(here,{withFileTypes:true}).filter(d=>d.isDirectory() && /^scene-\d+$/.test(d.name));
   scenes.sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));
   const clips=[], events=[];
   let total=0;
   for(const {name} of scenes) {
+    if(draft && Number(name.slice(6))>5)continue;
     const file=join(here,name,name+'.mp4');
     if(!existsSync(file))continue;
     const frames=Number(media(file).picture?.nb_frames);
@@ -195,18 +212,26 @@ function joinSavedScenes() {
     total+=frames;
   }
   if(!clips.length)throw Error('Нет готовых сцен для монтажа');
+  if(draft && clips.map(c=>c.name).join(',')!=='scene-01,scene-02,scene-03,scene-04,scene-05')
+    throw Error('Для черновика нужны пять сцен по порядку');
   const wav=soundtrack(total,events), out=montage(clips,wav);
   let start=0;
   const deliveries=[];
   for(const clip of clips) {
-    const part=join(work,'music-'+clip.name+'.mp4');
-    mux(['-i',clip.file],wav,start,start+clip.frames,part);
-    verifyMovie(part,clip.frames);
-    deliveries.push([part,join(here,clip.name,clip.name+'.mp4')]);
+    if(!draft||Number(clip.name.slice(6))>=4) {
+      const part=join(work,'music-'+clip.name+'.mp4');
+      mux(['-i',clip.file],wav,start,start+clip.frames,part);
+      verifyMovie(part,clip.frames);
+      deliveries.push([part,join(here,clip.name,clip.name+'.mp4')]);
+    }
     start+=clip.frames;
   }
+  if(draft) {
+    const excerpt='Синусоида и финал.mp4', offset=clips.slice(0,3).reduce((sum,c)=>sum+c.frames,0);
+    deliveries.push([montage(clips.slice(3),wav,offset,excerpt),join(here,excerpt)]);
+  }
+  deliveries.push([out,join(here,draft?'Phaint — черновой монтаж.mp4':'Phaint.mp4')]);
   for(const [part,target] of deliveries)publish(part,target);
-  publish(out,join(here,'Phaint.mp4'));
 }
 
 function publishScene(n,picture,frames,events,offset=0) {
@@ -230,11 +255,11 @@ async function shoot() {
     console.log('Вступление',take.frames,'кадров');
     if(scene===1)return;
   }
-  for(const n of scene?[scene]:[2,3]) {
+  for(const n of (scene?[scene]:[2,3,4]).filter(n=>n<5)) {
     const folder=scene?work:join(work,'scene-0'+n);
     mkdirSync(folder,{recursive:true});
-    const source=n===2?(title??read(join(dir(1),'Phaint.svg'))):(end??read(join(dir(2),'Финал.svg')));
-    const preset=n===3?(presets??JSON.parse(read(join(dir(2),'brushes.json')))):
+    const source=n===2?(title??read(join(dir(1),'Phaint.svg'))):(end??read(join(dir(n-1),'Финал.svg')));
+    const preset=n>=3?(presets??JSON.parse(read(join(dir(n-1),'brushes.json')))):
       {version:15,arrow:{headType:'filled'},coordinates:{headType:'open'},selection:{keepWidth:false},pen:{pressure:1,smoothing:0}};
     const take=process.argv.includes('--encode-only')?JSON.parse(read(join(folder,'take.json'))):record(n,source,folder,preset);
     await verifyDocuments(take);
@@ -244,14 +269,21 @@ async function shoot() {
     const keys={'Tab → N':'Tab','E → N':'E'};
     const events=take.events.filter(e=>Object.hasOwn(keys,e.keys)).map(e=>({at:e.at,keys:keys[e.keys]}));
     if(n===3)events.push({at:take.marks['space-release'],keys:'space-end'});
-    let offset=0;
-    for(let i=1;i<n;i++)offset+=Number(media(join(dir(i),'scene-0'+i+'.mp4')).picture.nb_frames);
-    publishScene(n,graphVideo(n,take,folder),take.frames,events,offset);
-    publishText(take.graph,join(dir(n),'График.svg')); publishText(take.end,join(dir(n),'Финал.svg'));
-    if(presets)publishText(JSON.stringify(presets,null,2)+'\n',join(dir(n),'brushes.json'));
+    publishScene(n,graphVideo(n,take,folder),take.frames,events,framesBefore(n));
+    publishText(take.graph,join(dir(n),'График.svg'));
+    if(take.end)publishText(take.end,join(dir(n),'Финал.svg'));
+    if(presets&&n<4)publishText(JSON.stringify(presets,null,2)+'\n',join(dir(n),'brushes.json'));
+  }
+  if((!scene||scene===5)&&!process.argv.includes('--record-only')) {
+    const previousMovie=join(dir(4),'scene-04.mp4'), offset=framesBefore(5);
+    const take=await ending({work,graphSvg:read(join(dir(4),'График.svg')),logoSvg:read(join(dir(1),'Phaint.svg')),
+      previousMovie,previousFrames:Number(media(previousMovie).picture.nb_frames),musicOffset:offset,preview});
+    if(!preview)publishScene(5,take.picture,take.frames,take.events,offset);
+    console.log('Финал',take.frames,'кадров');
   }
   if(!scene&&!preview&&!process.argv.includes('--record-only'))joinSavedScenes();
 }
 
-if(process.argv.includes('--join'))joinSavedScenes();
+if(process.argv.includes('--draft'))joinSavedScenes(true);
+else if(process.argv.includes('--join'))joinSavedScenes();
 else await shoot();

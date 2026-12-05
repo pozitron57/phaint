@@ -97,7 +97,7 @@ function titleDocument(takes) {
     grid:{step:40,enabled:true,save:false},view:{x:640,y:360-pageScroll,scale:1,rotSteps:0}});
 }
 
-function paper() {
+export function paper() {
   const surface = createCanvas(W, H), ctx = surface.getContext('2d');
   const pixels = ctx.createImageData(W, H), data = pixels.data, random = randomSeed(714);
   for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
@@ -236,7 +236,7 @@ function drawFrame(ctx, images, moves, takes, screenFrame) {
   ctx.restore();
 }
 
-async function encode(canvas, paint, picture, count) {
+export async function encode(canvas, paint, picture, count) {
   const ffmpeg = spawn('ffmpeg', ['-y','-hide_banner','-loglevel','error','-f','rawvideo','-pix_fmt','rgba',
     '-s',W+'x'+H,'-r',String(fps),'-i','pipe:0','-an','-c:v','libx264','-preset','medium','-crf','16',
     '-pix_fmt','yuv420p','-vf','scale=out_color_matrix=bt709:out_range=tv,'+

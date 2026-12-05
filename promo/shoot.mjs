@@ -2,6 +2,7 @@
 import { Take, check } from './input.mjs';
 import { sceneTwo } from './scene-02/scene.mjs';
 import { sceneThree } from './scene-03/scene.mjs';
+import { sceneFour } from './scene-04/scene.mjs';
 
 function brushes(settings) {
   const {version, sharedStyle, arrow, coordinates, pen, selection, line, parabola, hyperbola, ui} = settings;
@@ -14,17 +15,24 @@ function brushes(settings) {
 export async function record(options) {
   const take=new Take(options);
   check(innerWidth===1280 && innerHeight===720,'Окно должно быть 1280 × 720, получено '+innerWidth+' × '+innerHeight);
-  const third=options.scene===3;
-  await take.open(third?'Финал.svg':'Phaint.svg',options.title,third?20:9);
+  const third=options.scene===3, fourth=options.scene===4;
+  await take.open(options.scene===2?'Phaint.svg':'Финал.svg',options.title,fourth?38:third?20:9);
   if(!take.app.toolbar.el.hidden) {
     take.keyEvent('keydown','KeyN'); take.keyEvent('keyup','KeyN');
   }
   if(third) {
     take.keyEvent('keydown','KeyX'); take.keyEvent('keyup','KeyX');
   }
-  take.position=third?[1112,684]:[1105,493]; take.hud.hidden=true; take.events=[]; take.lastKey=null;
+  if(fourth) {
+    const mods={metaKey:true,shiftKey:true};
+    take.keyEvent('keydown','KeyV',mods); take.keyEvent('keyup','KeyV',mods);
+  }
+  take.position=fourth?[1060,704]:third?[1112,684]:[1105,493]; take.hud.hidden=true; take.events=[]; take.lastKey=null;
   let graph;
-  if(third) {
+  if(fourth) {
+    graph=await sceneFour(take);
+    check(take.sequence.every(f=>!f.menu),'Все меню четвёртой сцены скрыты');
+  } else if(third) {
     graph=await sceneThree(take);
     check(take.sequence.every(f=>!f.menu),'Все меню третьей сцены скрыты');
   } else {

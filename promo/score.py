@@ -18,7 +18,7 @@ samples = (offset_frames + cues['frames']) * 800
 mix = np.zeros((samples, 2))
 rng = np.random.default_rng(20261205)
 duration = samples / RATE
-endings = [(e['at'] + offset_frames) / 60 for e in cues['events'] if e['keys'] in ('space-end', 'Delete')]
+endings = [(e['at'] + offset_frames) / 60 for e in cues['events'] if e['keys'] in ('space-end', 'Delete', 'logo-dot')]
 ending = next((t for t in reversed(endings) if 0 < duration - t < 3), None)
 bar_count = round(ending / (4 * BEAT)) if ending is not None else math.ceil(duration / (4 * BEAT))
 
@@ -173,7 +173,7 @@ for index,event in enumerate(cues['events']):
         wood(at,.050/(1+.027*index),pan,1090+60*(index%4))
 
 if ending is not None:
-    # Аккорд сопровождает отрыв пера после вертикального раздвижения.
+    # В трёх сценах аккорд звучит при отрыве пера, в полной версии — при возвращении точки над i.
     bass(ending,38,.78,.246)
     for j,note in enumerate((50,53,59,64,69)):
         guitar(ending+.014*j,note,.85,.115,-.34+j*.12,.205)
