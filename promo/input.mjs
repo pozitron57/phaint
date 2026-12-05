@@ -17,6 +17,7 @@ export class Take {
     this.firstShot = options.firstShot ?? 0;
     this.lastShot = options.lastShot ?? Infinity;
     this.total = 0;
+    this.hideAt = 0;
     this.sequence = [];
     this.marks = {};
     this.events = [];
@@ -31,8 +32,6 @@ export class Take {
       '.cast-hud{left:16px;bottom:15px;display:flex;gap:11px;align-items:center;padding:8px 13px 8px 8px;background:#1f304e;color:white;border:1px solid #53627a;border-radius:12px;box-shadow:0 3px 12px #1f304e26;font:550 15px/1.1 -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap}',
       '.cast-hud kbd{font:650 17px/1.15 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.03em;min-width:26px;text-align:center;padding:4px 8px;border:1px solid #8a9ab5;border-bottom-width:2px;border-radius:6px;color:#fff4d9;background:#344661}',
       '.cast-hud small{font-size:13px;font-variant-numeric:tabular-nums;color:#d1def4}',
-      '.cast-hud.gesture kbd{border:0;background:#41526d;font:550 13px/1.5 -apple-system,sans-serif;color:#f6d8b8}',
-      '.cast-prev{position:absolute;bottom:calc(100% + 4px);left:0;padding:5px 9px;border-radius:6px;white-space:nowrap;background:#31415b;color:white;font:500 12px/1.2 -apple-system,sans-serif}',
       '.cast-tip{left:0;top:0;transform-origin:0 0;filter:drop-shadow(0 1px 1px #172b4659)}',
       '.cast-touch{left:0;top:0;width:17px;height:17px;border-radius:50%;border:1.6px solid #be7445;background:#f8bc7924;transform:translate(-50%,-50%)}',
       '.cast-hud[hidden],.cast-touch[hidden]{display:none}',
@@ -40,24 +39,17 @@ export class Take {
     document.head.append(style);
     this.hud = document.createElement('div'); this.hud.className = 'cast-hud'; this.hud.hidden = true;
     this.keycap = document.createElement('kbd'); this.caption = document.createElement('span'); this.count = document.createElement('small');
-    this.previous=document.createElement('span');this.previous.className='cast-prev';this.previous.hidden=true;
-    this.hud.append(this.keycap, this.caption, this.count, this.previous);
+    this.hud.append(this.keycap, this.caption, this.count);
     this.tip = document.createElement('img'); this.tip.className = 'cast-tip';
     this.touch = document.createElement('div'); this.touch.className = 'cast-touch';
     document.body.append(this.hud, this.touch, this.tip);
   }
-  cue(keys, label, count = '', gesture = false) {
-    if (!gesture && this.lastKey && this.lastKey.keys!==keys && this.total-this.lastKey.at<72) {
-      this.previous.textContent=this.lastKey.keys+'  ·  '+this.lastKey.label;
-      this.previousUntil=this.total+55;
-    } else if (gesture || this.lastKey?.keys!==keys) this.previousUntil=0;
-    if (!gesture) this.lastKey={keys,label,at:this.total};
-    this.hud.classList.toggle('gesture',gesture);
+  cue(keys, label, count = '') {
+    this.hideAt=this.total+72;
     this.keycap.textContent = keys; this.caption.textContent = label; this.count.textContent = count;
     this.count.hidden = !count; this.hud.hidden = false;
-    this.events.push({ at: this.total, keys, label, count, gesture, x:this.position[0] });
+    this.events.push({ at: this.total, keys, label, count, x:this.position[0] });
   }
-  gestureCue(label) {this.cue('Жест',label,'',true);}
   keyEvent(type, code, mods = {}, repeat = false) {
     window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true, ...this.modifiers, ...mods, repeat }));
   }
@@ -76,7 +68,7 @@ export class Take {
     this.live.dispatchEvent(e);
   }
   cursor() {
-    this.previous.hidden=!(this.total<this.previousUntil);
+    if(this.total>=this.hideAt)this.hud.hidden=true;
     const panel=this.app.panels.brush;
     this.hud.style.left=panel.open ? (panel.el.getBoundingClientRect().right+14)+'px' : '';
     const [x,y] = this.position;
@@ -95,6 +87,10 @@ export class Take {
   }
   async frame(duration = 1) {
     if (!duration) return;
+    const remaining=this.hideAt-this.total;
+    if(!this.hud.hidden && remaining>0 && remaining<duration) {
+      await this.frame(remaining); await this.frame(duration-remaining); return;
+    }
     this.cursor();
     const index = this.sequence.length;
     const app=this.app, menu=app.panels.brush.open;
@@ -169,20 +165,19 @@ export class Take {
     }
     return [...this.app.doc.values()].at(-1);
   }
-  async panelControl(element, caption) {
+  async panelControl(element) {
     const panel=element.closest('.panel'), bounds=panel.getBoundingClientRect();
     const rect=element.getBoundingClientRect();
     const shift=rect.bottom>bounds.bottom-16 ? rect.bottom-bounds.bottom+42 :
       rect.top<bounds.top+12 ? rect.top-bounds.top-30 : 0;
     if(shift) {
       await this.travel([bounds.x+bounds.width*.75,bounds.y+bounds.height*.6],12);
-      this.gestureCue('Прокрутить панель');
       const start=panel.scrollTop;
       for(let f=1;f<=16;f++){panel.scrollTop=start+shift*smooth(f/16);await this.frame();}
     }
     const r=element.getBoundingClientRect(), point=[r.x+r.width/2,r.y+r.height/2];
     check(element.contains(document.elementFromPoint(...point)),'Элемент панели должен быть видим');
-    this.gestureCue(caption); await this.travel(point,16);
+    await this.travel(point,16);
     this.contact=true; await this.frame(5); element.click(); this.contact=false; element.blur(); await this.frame(16);
   }
   async open(name, svg, expected) {

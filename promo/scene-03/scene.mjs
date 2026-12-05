@@ -60,61 +60,59 @@ export async function sceneThree(take) {
   }
 
   await take.mark('start'); await take.frame(12);
-  tool('C','coordinates','Квадратные оси pV'); await take.frame(25);
-  color('Q','Синие оси'); await take.frame(17);
+  tool('C','coordinates','Координаты'); await take.frame(25);
+  color('Q','Синий цвет'); await take.frame(17);
   await take.gesture([403,283],[758,642],25,43,8);
   const axes=addFigure();
   check(axes.shape.kind==='coordinates' && axes.ox===origin[0] && axes.oy===origin[1] &&
     axes.shape.length===360 && axes.shape.height===-360 && axes.shape.headType==='filled','Оси по девять клеток');
   await take.mark('square'); await take.frame(18);
 
-  tool('X','select','Выбрать P из надписи'); await take.frame(19);
+  tool('X','select','Выделение'); await take.frame(19);
   const grip=[349,195];
   await take.tap(grip,32,6);
   check(app.selection.objects.length===2 && letter.every(o=>app.selection.objects.includes(o)),'Выбрана исходная P');
   await take.mark('pick-p'); await take.frame(10);
   const b=bounds(letter), cx=375, cy=274;
   const dx=cx-(b.left+b.right)/2, dy=cy-(b.top+b.bottom)/2;
-  take.gestureCue('Перетащить P к оси давления');
   await take.gesture(grip,[grip[0]+dx,grip[1]+dy],0,43);
   check(letter.every(o=>Math.abs(app.doc.get(o.id).ox-o.ox-dx)<.1 &&
     Math.abs(app.doc.get(o.id).oy-o.oy-dy)<.1),'Сдвиг тех же штрихов P');
   const moved=bounds(app.selection.objects), ratio=.35;
-  take.cue('Ctrl + угол','Уменьшить P от центра');
+  take.cue('Ctrl','Масштаб от центра');
   take.modifiers={ctrlKey:true}; take.keyEvent('keydown','ControlLeft');
   await take.gesture([moved.right,moved.bottom],[cx+(moved.right-cx)*ratio,cy+(moved.bottom-cy)*ratio],16,30,7);
   take.modifiers={}; take.keyEvent('keyup','ControlLeft');
-  color('Q','Синий для P','Escape'); await take.frame(18);
+  color('Q','Синий цвет','Escape'); await take.frame(18);
   const small=bounds(letter.map(o=>app.doc.get(o.id)));
   check(Math.abs((small.top+small.bottom)/2-cy)<3 && small.right-small.left<102 &&
     small.bottom-small.top>72 && small.bottom-small.top<84,'Размер и положение метки давления');
   await take.mark('p-on-axis');
-  tool('D','pen','Ручка · подписи осей'); await take.frame(19);
+  tool('D','pen','Ручка'); await take.frame(19);
   await write('volume',[27],24); await write('zero',[26],20);
 
-  tool('H','hyperbola','Первая изотерма'); await take.frame(18);
-  color('W','Зелёный · T₁'); await take.frame(17);
-  take.cue('F2','Толщина кривой');
+  tool('H','hyperbola','Гипербола'); await take.frame(18);
+  color('W','Зелёный цвет'); await take.frame(17);
+  take.cue('F2','Увеличить толщину');
   for(let i=0;i<5;i++){take.keyEvent('keydown','F2',{},i>0);await take.frame(i?3:7);}
   take.keyEvent('keyup','F2');
   const low=await isotherm(1,green);
-  tool('D','pen','Ручка · T₁'); await take.frame(17);
+  tool('D','pen','Ручка'); await take.frame(17);
   await write('greenLabel',[16,18,19],14);
   await take.mark('green-labeled'); await take.frame(27);
 
-  tool('H','hyperbola','Вторая изотерма'); await take.frame(19);
-  color('E','Красный · T₂'); await take.frame(19);
+  tool('H','hyperbola','Гипербола'); await take.frame(19);
+  color('E','Красный цвет'); await take.frame(19);
   const high=await isotherm(3,red);
   check(low.pts[2]===high.pts[2] && high.ox>low.ox && high.oy===low.oy,'Одинаковая толщина, красная ветвь выше зелёной');
-  tool('D','pen','Ручка · T₂'); await take.frame(17);
+  tool('D','pen','Ручка'); await take.frame(17);
   await write('redLabel',[16,17,25],14);
   await take.mark('red-labeled'); await take.frame(24);
 
-  take.gestureCue('Сравнить температуры');
   await write('greaterLeft',[17,19,23],23);
-  color('Q','Синий знак сравнения'); await take.frame(12);
+  color('Q','Синий цвет'); await take.frame(12);
   await write('sign',[20],9);
-  color('W','Зелёный · T₁'); await take.frame(14);
+  color('W','Зелёный цвет'); await take.frame(14);
   await write('greaterRight',[16,17,19],8);
   await take.travel([1070,525],20); take.hud.hidden=true;
   const graph=await take.snapshot();

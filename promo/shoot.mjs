@@ -27,7 +27,7 @@ export async function record(options) {
     const mods={metaKey:true,shiftKey:true};
     take.keyEvent('keydown','KeyV',mods); take.keyEvent('keyup','KeyV',mods);
   }
-  take.position=fourth?[1060,704]:third?[1112,684]:[1105,493]; take.hud.hidden=true; take.events=[]; take.lastKey=null;
+  take.position=fourth?[1060,704]:third?[1112,684]:[1105,493]; take.hud.hidden=true; take.events=[];
   let graph;
   if(fourth) {
     graph=await sceneFour(take);

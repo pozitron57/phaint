@@ -73,10 +73,14 @@ function verifyMovie(path,frames) {
 async function verifyDocuments(take) {
   const title=await nativeSvgData(take.title);
   if(take.scene===4) {
-    const graph=await nativeSvgData(take.graph), curve=graph?.objects.find(o=>o.id===take.sineId);
+    const graph=await nativeSvgData(take.graph), byId=new Map(graph?.objects.map(o=>[o.id,o]));
+    const curve=byId.get(take.sineId), letters=take.letterSources;
     if(!title||!graph||JSON.stringify(title.view)!==JSON.stringify(graph.view)||
-      !title.objects.every(o=>take.reused.includes(o.id)?graph.objects.some(n=>n.id===o.id&&n.nibAngle===o.nibAngle):
-        graph.objects.some(n=>n.id===o.id&&JSON.stringify(o)===JSON.stringify(n)))||
+      !title.objects.every(o=>o.id>=4&&o.id<=9?byId.get(letters[o.id])?.nibAngle!==undefined:
+        JSON.stringify(o)===JSON.stringify(byId.get(o.id)))||
+      ![5,6,7,8].every(id=>letters[id]!==id&&!byId.has(id))||
+      !take.formula.every(id=>{const o=byId.get(id);return o?.nibAngle!==undefined&&o.bbox.maxX<253&&Math.sin(o.nibAngle)<-.9;})||
+      take.formula.length!==19||new Set(take.formula).size!==19||
       curve?.shape?.kind!=='sine'||curve.shape.amplitude!==80||curve.shape.period!==320||curve.shape.cycles!==2)
       throw Error('Проверка букв, синусоиды и возврата холста');
     return;
@@ -188,13 +192,13 @@ function framesBefore(n) {
   return total;
 }
 
-function joinSavedScenes(draft=false) {
+function joinSavedScenes(draft=false,through=Infinity) {
   const scenes=readdirSync(here,{withFileTypes:true}).filter(d=>d.isDirectory() && /^scene-\d+$/.test(d.name));
   scenes.sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));
   const clips=[], events=[];
   let total=0;
   for(const {name} of scenes) {
-    if(draft && Number(name.slice(6))>5)continue;
+    if(Number(name.slice(6))>(draft?5:through))continue;
     const file=join(here,name,name+'.mp4');
     if(!existsSync(file))continue;
     const frames=Number(media(file).picture?.nb_frames);
@@ -271,12 +275,14 @@ async function shoot() {
     if(n===3)events.push({at:take.marks['space-release'],keys:'space-end'});
     publishScene(n,graphVideo(n,take,folder),take.frames,events,framesBefore(n));
     publishText(take.graph,join(dir(n),'График.svg'));
+    if(n===4)publishText(JSON.stringify(take.letterSources)+'\n',join(dir(4),'letters.json'));
     if(take.end)publishText(take.end,join(dir(n),'Финал.svg'));
     if(presets&&n<4)publishText(JSON.stringify(presets,null,2)+'\n',join(dir(n),'brushes.json'));
   }
   if((!scene||scene===5)&&!process.argv.includes('--record-only')) {
     const previousMovie=join(dir(4),'scene-04.mp4'), offset=framesBefore(5);
     const take=await ending({work,graphSvg:read(join(dir(4),'График.svg')),logoSvg:read(join(dir(1),'Phaint.svg')),
+      letterSources:JSON.parse(read(join(dir(4),'letters.json'))),
       previousMovie,previousFrames:Number(media(previousMovie).picture.nb_frames),musicOffset:offset,preview});
     if(!preview)publishScene(5,take.picture,take.frames,take.events,offset);
     console.log('Финал',take.frames,'кадров');
@@ -285,5 +291,9 @@ async function shoot() {
 }
 
 if(process.argv.includes('--draft'))joinSavedScenes(true);
-else if(process.argv.includes('--join'))joinSavedScenes();
+else if(process.argv.includes('--join')) {
+  const through=option('through');
+  if(through!==undefined&&!/^[1-9]\d*$/.test(through))throw Error('Для --through укажите номер последней сцены');
+  joinSavedScenes(false,through===undefined?Infinity:Number(through));
+}
 else await shoot();
