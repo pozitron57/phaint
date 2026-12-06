@@ -31,8 +31,8 @@ export async function sceneTwo(take, title) {
   check(app.view.toWorld(640,360).y===360,'Надпись освобождает место для графика');
   await take.frame(10);
   tool('KeyC','coordinates','C','Координаты'); await take.frame(24);
-  take.key('KeyN','N → B','Настройки координат');
-  take.keyEvent('keydown','KeyB'); take.keyEvent('keyup','KeyB'); await take.mark('menu-open'); await take.frame(36);
+  take.keyEvent('keydown','KeyN'); take.keyEvent('keyup','KeyN');
+  take.key('KeyB','B','Настройки координат'); await take.mark('menu-open'); await take.frame(36);
   await thickness(5);
   const triangle=app.panels.brush.el.querySelector('[data-choice="panel.shape"] [data-value="filled"]');
   check(app.settings.coordinates.headType==='open','Исходный наконечник координат');
@@ -108,8 +108,7 @@ export async function sceneTwo(take, title) {
   const small=app.doc.get(title.h);
   check(Math.abs(small.bbox.maxY-small.bbox.minY-82)<5 && small.bbox.maxX-small.bbox.minX<64,'Размер метки h');
   await take.mark('resize-h'); await take.frame(14);
-  take.key('KeyQ','Q → Esc','Синий цвет');
-  take.keyEvent('keydown','Escape'); take.keyEvent('keyup','Escape'); await take.frame(26);
+  take.color('Q','Синий цвет','Escape'); await take.frame(26);
   await take.travel([1125,671],13); take.hud.hidden=true;
   const graph=await take.snapshot();
   await take.mark('drawing'); await take.frame(62);
@@ -121,8 +120,7 @@ export async function sceneTwo(take, title) {
   check(app.selection.objects.length===expected.length && expected.every(o=>app.selection.objects.some(item=>item.id===o.id)),
     'Рамка графика: выбраны '+app.selection.objects.map(o=>o.id)+'; нужны '+expected.map(o=>o.id));
   const before=app.currentColor;
-  take.key('Tab','Tab → N','Следующий цвет');
-  take.keyEvent('keydown','KeyN'); take.keyEvent('keyup','KeyN'); await take.frame(31); await take.mark('color');
+  take.color('Tab','Следующий цвет'); await take.frame(31); await take.mark('color');
   check(app.currentColor!==before && app.selection.objects.every(o=>o.color===app.currentColor),'Один цвет для всего графика');
   const rest=[...app.doc.values()].filter(o=>!expected.some(e=>e.id===o.id));
   const view=app.view.version;

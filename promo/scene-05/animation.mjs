@@ -172,8 +172,8 @@ export async function ending({work,graphSvg,logoSvg,letterSources,previousMovie,
     const caption=ease(frame,landing-3,landing+25);
     if(caption>0) {
       ctx.globalAlpha=caption; ctx.textAlign='center'; ctx.fillStyle='#465775';
-      ctx.font='400 26px "Helvetica Neue", sans-serif';
-      ctx.fillText('Physical paint',640,462+4*(1-caption));
+      ctx.font='700 26px "Helvetica Neue", sans-serif';
+      ctx.fillText('Paint for Physics.',640,462+4*(1-caption));
     }
     ctx.restore();
     if(frame<30) {

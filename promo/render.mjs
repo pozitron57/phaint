@@ -286,8 +286,7 @@ async function shoot() {
     end=take.end; presets=take.brushes;
     console.log('Сцена',n,'· кадров',take.frames,'· объектов графика',take.graphObjects);
     if(take.preview || process.argv.includes('--record-only'))continue;
-    const keys={'Tab → N':'Tab','E → N':'E'};
-    const events=take.events.filter(e=>Object.hasOwn(keys,e.keys)).map(e=>({at:e.at,keys:keys[e.keys]}));
+    const events=take.events.filter(e=>e.keys==='Tab'||e.keys==='E').map(({at,keys})=>({at,keys}));
     if(n===3)events.push({at:take.marks['space-release'],keys:'space-end'});
     publishScene(n,graphVideo(n,take,folder),take.frames,events,framesBefore(n));
     publishText(take.graph,join(dir(n),'График.svg'));

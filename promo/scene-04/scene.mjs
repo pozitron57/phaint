@@ -18,10 +18,6 @@ export async function sceneFour(take) {
     take.key('Key'+letter,letter,label);
     check(app.tool.id===id,'Инструмент '+letter);
   };
-  const color=(key,label)=>{
-    take.key('Key'+key,key+' → N',label);
-    take.keyEvent('keydown','KeyN'); take.keyEvent('keyup','KeyN');
-  };
   const clear=async()=>{
     take.key('Escape','Esc','Снять выделение');
     check(!app.selection?.objects.length,'Выделение снято');
@@ -69,16 +65,20 @@ export async function sceneFour(take) {
 
   await take.mark('start'); await take.frame(12);
   tool('C','coordinates','Координаты'); await take.frame(17);
-  color('Q','Синий цвет'); await take.frame(12);
+  take.color('Q','Синий цвет'); await take.frame(12);
   await take.gesture([321,239],[1039,441],19,34);
   const axes=last();
   check(axes.shape.kind==='coordinates' && axes.ox===320 && axes.oy===440 && axes.shape.length===720 &&
     axes.shape.height===-200,'Наконечники осей на сетке');
   tool('L','line','Прямая'); await take.frame(13);
+  take.key('F2','F2','Увеличить толщину'); await take.frame(12);
   await take.gesture([320,440],[320,599],14,18);
+  const extension=last();
+  check(extension.ox===axes.ox&&extension.oy===axes.oy&&extension.shape.length===0&&extension.shape.height===160&&
+    extension.pts[2]===axes.pts[2]&&extension.color===axes.color,'Продолжение оси той же толщины и цвета');
   take.key('Digit2','2','Штриховая линия'); await take.frame(13);
-  for(let i=0;i<6;i++) {
-    take.key('F1','F1','Уменьшить толщину',{},(i+1)+' / 6'); await take.frame(3);
+  for(let i=0;i<7;i++) {
+    take.key('F1','F1','Уменьшить толщину',{},(i+1)+' / 7'); await take.frame(3);
   }
   await take.gesture([320,360],[960,360],15,25); await take.gesture([320,520],[960,520],14,25);
   await pick([619,148],[4]); await move([619,148],279,240); await resize(.37);
@@ -110,7 +110,7 @@ export async function sceneFour(take) {
 
   tool('S','sine','Синусоида'); await take.frame(14);
   take.key('Digit1','1','Сплошная линия'); await take.frame(10);
-  color('E','Красный цвет'); await take.frame(12);
+  take.color('E','Красный цвет'); await take.frame(12);
   for(let i=0;i<5;i++){take.key('F2','F2','Увеличить толщину',{},(i+1)+' / 5');await take.frame(3);}
   const period=app.settings.sine.period;
   await take.gesture([320,440],[320+2*period,440],21,41);
@@ -123,8 +123,21 @@ export async function sceneFour(take) {
   await take.travel([ampX,400],14,true); await take.frame(10);
   await take.travel([ampX,360],20,true); take.pointer('pointerup',take.position);
   check(curve().amplitude===80,'Амплитуда в две клетки'); await take.frame(15);
-  await take.gesture([320+period,440],[640,440],18,40,9);
-  check(curve().period===320 && curve().cycles===2,'Период в восемь клеток');
+  // Четыре короткие волны помещаются точно между концами штриховых уровней.
+  await take.gesture([320+period,440],[480,440],17,14,6);
+  check(curve().period===160 && curve().cycles===2,'Период в четыре клетки'); await take.frame(10);
+  const gripLength=app.selection.handles().find(h=>h.name==='length').point;
+  const startLength=[gripLength.x,gripLength.y];
+  await take.travel(startLength,18); await take.mark('length-handle'); await take.frame(9);
+  take.pointer('pointerdown',startLength); await take.frame(7);
+  await take.travel([960,gripLength.y],54,true);
+  check(curve().cycles===4 && curve().period===160 && curve().amplitude===80,'Ручка длины добавила две волны');
+  await take.mark('four-waves'); await take.frame(27);
+  await take.travel(startLength,39,true); take.pointer('pointerup',startLength);
+  check(curve().cycles===2 && curve().period===160,'Возврат к двум волнам');
+  await take.mark('two-waves'); await take.frame(15);
+  await take.gesture([320+curve().period,440],[640,440],18,40,9);
+  check(curve().period===320 && curve().cycles===2 && curve().amplitude===80,'Два периода по восемь клеток');
   await take.mark('period'); await take.frame(18); await clear();
 
   await take.gesture([640,39],[852,198],17,27); selected([5,6,7]);
@@ -133,7 +146,7 @@ export async function sceneFour(take) {
   while(app.view.scale<2){take.key('Equal','+','Увеличить масштаб');await take.frame(8);}
   await turn(true); await take.mark('rotated');
   tool('F','fountain','Перо'); await take.frame(19);
-  color('Q','Синий цвет'); await take.frame(16);
+  take.color('Q','Синий цвет'); await take.frame(16);
   for(let i=0;i<4;i++){take.key('F1','F1','Уменьшить толщину',{},(i+1)+' / 4');await take.frame(5);}
   const formula=await writeFormula(take,letters);
   await take.travel([1025,227],17); await take.mark('ink-horizontal'); await take.frame(140);

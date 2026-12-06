@@ -57,6 +57,11 @@ export class Take {
     this.cue(keys, label, count);
     this.keyEvent('keydown', code, mods); this.keyEvent('keyup', code, mods);
   }
+  color(key, label, close = 'KeyN') {
+    // В подсказке оставляем только команду выбора цвета.
+    this.key(key === 'Tab' ? key : 'Key'+key, key, label);
+    this.keyEvent('keydown', close); this.keyEvent('keyup', close);
+  }
   pointer(type, p, pressure = .55, time = this.total * 1000 / 60) {
     this.position = p;
     if (type === 'pointerdown') this.contact = true;

@@ -73,8 +73,7 @@ async function insertLetters(take,originals,x,y) {
   }
   const grip=[stageX+.75*w,targetY+.7*h];
   await take.gesture(grip,[targetX+.75*w,grip[1]],10,32,5);
-  take.key('KeyQ','Q → Esc','Синий цвет');
-  take.keyEvent('keydown','Escape'); take.keyEvent('keyup','Escape'); await take.frame(16);
+  take.color('Q','Синий цвет','Escape'); await take.frame(16);
   take.key('KeyF','F','Перо'); await take.frame(14);
   check(app.tool.id==='fountain'&&selected().every(o=>o.color===penColor),'Цвет пера и вставки');
   const anchor=view.toScreen(selected()[0].ox,selected()[0].oy);

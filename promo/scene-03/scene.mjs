@@ -23,10 +23,6 @@ export async function sceneThree(take) {
     take.key('Key'+code,code,label);
     check(app.tool.id === id,'Выбор инструмента '+code);
   };
-  const color = (code, name, close = 'KeyN') => {
-    take.key('Key'+code,code+(close==='KeyN'?' → N':' → Esc'),name);
-    take.keyEvent('keydown',close); take.keyEvent('keyup',close);
-  };
   const addFigure = () => {
     const o = [...app.doc.values()].at(-1);
     graphIds.add(o.id);
@@ -61,7 +57,7 @@ export async function sceneThree(take) {
 
   await take.mark('start'); await take.frame(12);
   tool('C','coordinates','Координаты'); await take.frame(25);
-  color('Q','Синий цвет'); await take.frame(17);
+  take.color('Q','Синий цвет'); await take.frame(17);
   await take.gesture([403,283],[758,642],25,43,8);
   const axes=addFigure();
   check(axes.shape.kind==='coordinates' && axes.ox===origin[0] && axes.oy===origin[1] &&
@@ -83,7 +79,7 @@ export async function sceneThree(take) {
   take.modifiers={ctrlKey:true}; take.keyEvent('keydown','ControlLeft');
   await take.gesture([moved.right,moved.bottom],[cx+(moved.right-cx)*ratio,cy+(moved.bottom-cy)*ratio],16,30,7);
   take.modifiers={}; take.keyEvent('keyup','ControlLeft');
-  color('Q','Синий цвет','Escape'); await take.frame(18);
+  take.color('Q','Синий цвет','Escape'); await take.frame(18);
   const small=bounds(letter.map(o=>app.doc.get(o.id)));
   check(Math.abs((small.top+small.bottom)/2-cy)<3 && small.right-small.left<102 &&
     small.bottom-small.top>72 && small.bottom-small.top<84,'Размер и положение метки давления');
@@ -92,7 +88,7 @@ export async function sceneThree(take) {
   await write('volume',[27],24); await write('zero',[26],20);
 
   tool('H','hyperbola','Гипербола'); await take.frame(18);
-  color('W','Зелёный цвет'); await take.frame(17);
+  take.color('W','Зелёный цвет'); await take.frame(17);
   take.cue('F2','Увеличить толщину');
   for(let i=0;i<5;i++){take.keyEvent('keydown','F2',{},i>0);await take.frame(i?3:7);}
   take.keyEvent('keyup','F2');
@@ -102,7 +98,7 @@ export async function sceneThree(take) {
   await take.mark('green-labeled'); await take.frame(27);
 
   tool('H','hyperbola','Гипербола'); await take.frame(19);
-  color('E','Красный цвет'); await take.frame(19);
+  take.color('E','Красный цвет'); await take.frame(19);
   const high=await isotherm(3,red);
   check(low.pts[2]===high.pts[2] && high.ox>low.ox && high.oy===low.oy,'Одинаковая толщина, красная ветвь выше зелёной');
   tool('D','pen','Ручка'); await take.frame(17);
@@ -110,9 +106,9 @@ export async function sceneThree(take) {
   await take.mark('red-labeled'); await take.frame(24);
 
   await write('greaterLeft',[17,19,23],23);
-  color('Q','Синий цвет'); await take.frame(12);
+  take.color('Q','Синий цвет'); await take.frame(12);
   await write('sign',[20],9);
-  color('W','Зелёный цвет'); await take.frame(14);
+  take.color('W','Зелёный цвет'); await take.frame(14);
   await write('greaterRight',[16,17,19],8);
   await take.travel([1070,525],20); take.hud.hidden=true;
   const graph=await take.snapshot();
