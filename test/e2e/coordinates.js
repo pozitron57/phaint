@@ -1,4 +1,4 @@
-// Жест между наконечниками, Alt, кнопки инструментов, ручки M, ластик, SVG и палитра.
+// Жест между наконечниками, Alt, кнопки инструментов, ручки X, ластик, SVG и палитра.
 const {app,test}=window.__phaint;
 // Геометрия прежних сценариев — без автоматической привязки; оба режима проверяет grid-crop.
 app.settings.snapToGrid=false;
@@ -50,7 +50,7 @@ pointer('pointerdown',1021,201);pointer('pointermove',1191,493);test.key('AltLef
 assert(preview.ox===1021&&preview.pts[7]+preview.oy===201&&preview.oy===504,'поздний Alt не двигает первый наконечник');
 pointer('pointerup',1191,493);up('AltLeft');await test.idle();test.key('KeyZ');
 
-// Один объект в M: вращается вокруг нуля, длины меняются независимо после поворота.
+// Один объект в X вращается вокруг нуля, длины меняются независимо после поворота.
 tool('select');app.selection.show([...app.doc.values()][0]);let o=app.selection.selected,zero=world(o,0,0);
 let center=app.selection.center();assert(close(center.x,zero.x)&&close(center.y,zero.y),'центр вращения в начале координат');
 test.key('Period');o=app.selection.selected;assert(close(world(o,0,0).x,zero.x)&&close(world(o,0,0).y,zero.y),'поворот не сдвигает ноль');
@@ -79,6 +79,37 @@ await drag([240,180],[760,600]);const axes=last();tool('eraser');app.settings.er
 await drag([500,390],[500,390]);assert(app.doc.size===1&&last()===axes,'пустота между осями не стирается');
 await drag([500,600],[500,600]);assert(app.doc.size>1&&white(500,600)&&!white(240,390),'ластик разрезает только затронутую ось');
 test.key('KeyZ');assert(app.doc.size===1&&last()===axes,'одна отмена возвращает всю систему координат');
+// Оба продолжения остаются частью осей при редактировании и стирании.
+tool('select');app.selection.show(axes);
+const grip=name=>{const p=app.selection.handles().find(h=>h.name===name).point;return [p.x,p.y];};
+await drag(grip('axisNegX'),[84,630]);await drag(grip('axisNegY'),[267,734]);
+const extended=last();
+assert(extended.shape.negativeAxes.x===156&&extended.shape.negativeAxes.y===134,'без сетки длины свободные');
+assert(!white(144,600)&&!white(240,668)&&white(162,667),'продолжения без диагонали');
+tool('eraser');await drag([144,600],[144,600]);
+assert(white(144,600)&&!white(240,668)&&!white(312,600),'ластик режет только затронутое продолжение');
+test.key('KeyZ');assert(last()===extended&&app.doc.size===1,'Undo возвращает цельные оси');
+tool('select');app.selection.show(extended);
+await drag(grip('axisNegY'),[243,580]);
+assert(!last().shape.negativeAxes.y&&last().shape.negativeAxes.x===156,'переход через ноль убирает только одну полуось');
+await drag(grip('axisNegX'),[260,600]);
+assert(!last().shape.negativeAxes&&last().pts.length===9,'после возврата обеих ручек остаётся прежняя фигура');
+pointer('pointerdown',...grip('axisNegX'));pointer('pointermove',184,600);pointer('pointerup',233,600);
+assert(last().shape.negativeAxes.x===7,'за один жест можно оставить продолжение короче отступа ручки');
+await drag(grip('axisNegX'),[240,600]);
+assert(!last().shape.negativeAxes,'короткая полуось убирается за вынесенную ручку');
+test.key('Period');const rotated=app.selection.selected;
+target=screen(rotated,-157,26);
+pointer('pointerdown',...grip('axisNegX'));pointer('pointermove',target.x,target.y);
+assert(close(last().shape.negativeAxes.x,157),'свободная длина после поворота');
+test.key('AltLeft');assert(close(last().shape.negativeAxes.x,168),'Alt включает привязку длины к клеткам от нуля');
+up('AltLeft');assert(close(last().shape.negativeAxes.x,157),'отпускание Alt возвращает свободный конец');
+test.key('Escape');pointer('pointerup',target.x,target.y);
+assert(last()===rotated,'Esc отменяет весь жест продолжения');
+app.selection.show(rotated);
+await drag(grip('axisNegX'),[target.x,target.y]);
+assert(close(last().shape.negativeAxes.x,157)&&close(last().ox,rotated.ox)&&close(last().oy,rotated.oy),'ручка движется по повёрнутой оси, ноль неподвижен');
+test.key('KeyZ');assert(last()===rotated,'один шаг Undo на вытягивание');
 app.doc.replace(restored.objects);app.history.clear();tool('coordinates');await test.idle();
 app.palette.toggle();await test.shot('palette');app.palette.hide();
 return {ok:true,systems:app.doc.size};

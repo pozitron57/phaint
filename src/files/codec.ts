@@ -61,6 +61,7 @@ function decodePoints(s: string): Float32Array {
 /** Минимальная версия, которая восстановит все объекты с тем же внешним видом. */
 function dataVersion(data: DocumentData): number {
   const {objects} = data;
+  if (objects.some(o => o.kind === 'stroke' && o.shape?.negativeAxes)) return 15;
   if (objects.some(o => o.kind === 'stroke' && (o.shape?.pv || o.shape?.xLimit!==undefined))) return 14;
   if (objects.some(o => o.kind === 'stroke' && o.nibAspect !== undefined)) return 13;
   if (objects.some(o => o.kind === 'stroke' && o.nibAngle !== undefined)) return 12;
@@ -105,7 +106,7 @@ export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
   const raw = object(JSON.parse(text));
   const version = raw.version;
-  if (typeof version!=='number'||![1,2,3,4,5,6,7,8,9,10,11,12,13,14].includes(version)) throw new Error(t('error.documentVersion'));
+  if (typeof version!=='number'||![1,2,3,4,5,6,7,8,9,10,11,12,13,14,15].includes(version)) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   let pointBytes = 0;
@@ -151,6 +152,11 @@ export function decodeData(text: string): DocumentData {
         if(s.kind==='arrow'&&s.headAtStart===true)extra.shape.headAtStart=true;
         if(s.kind==='line'&&s.savedHeadStyle===true)extra.shape.savedHeadStyle=true;
         if(s.kind==='adiabat')extra.shape.gamma=finite(s.gamma,MIN_GAMMA,MAX_GAMMA);
+        if(version>=15&&s.negativeAxes!==undefined){
+          if(s.kind!=='coordinates')throw new Error(t('error.shape'));
+          const axes=object(s.negativeAxes);
+          extra.shape.negativeAxes={x:finite(axes.x,0),y:finite(axes.y,0)};
+        }
         if(version>=14&&s.pv!==undefined){
           if(s.kind!=='hyperbola'&&s.kind!=='adiabat')throw new Error(t('error.shape'));
           const pv=object(s.pv);

@@ -94,14 +94,17 @@ function trace(ctx: CanvasRenderingContext2D, arc: PvArc, gamma: number, frame: 
 
 export function drawPvGuide(ctx: CanvasRenderingContext2D, app: App, axes: PvAxes, branch: {frame: Mat; pv?: PvArc} | undefined,
     gamma: number, snapped: boolean): void {
-  const {frame,width,height} = axes, px = 1/app.view.scale;
+  const {frame,width,height,negativeWidth,negativeHeight} = axes, px = 1/app.view.scale;
   ctx.save();
   app.renderer.place(ctx,frame.e,frame.f);
   ctx.save();
   ctx.transform(frame.a,frame.b,frame.c,frame.d,0,0);
   ctx.lineWidth = 6*px;
   ctx.strokeStyle = 'rgba(49,110,210,.22)';
-  ctx.beginPath(); ctx.moveTo(width,0); ctx.lineTo(0,0); ctx.lineTo(0,height); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-negativeWidth,0); ctx.lineTo(width,0);
+  ctx.moveTo(0,-negativeHeight); ctx.lineTo(0,height);
+  ctx.stroke();
   ctx.restore();
   ctx.strokeStyle = '#315ca8'; ctx.lineWidth = 1.5*px;
   ctx.beginPath(); ctx.arc(0,0,5*px,0,2*Math.PI); ctx.stroke();
@@ -109,8 +112,11 @@ export function drawPvGuide(ctx: CanvasRenderingContext2D, app: App, axes: PvAxe
     const {frame:m,pv:arc} = branch;
     ctx.transform(m.a,m.b,m.c,m.d,0,0);
     const {diagonal} = arc;
-    const start = Math.min(arc.start,arc.end,(diagonal/height)**(1/gamma));
-    const end = Math.max(arc.start,arc.end,width/diagonal);
+    // У осей без продолжения сохраняем прежний размах подсказки в любой четверти.
+    const reachX = negativeWidth && m.a*frame.a+m.b*frame.b<0 ? negativeWidth : width;
+    const reachY = negativeHeight && m.c*frame.c+m.d*frame.d<0 ? negativeHeight : height;
+    const start = Math.min(arc.start,arc.end,(diagonal/reachY)**(1/gamma));
+    const end = Math.max(arc.start,arc.end,reachX/diagonal);
     ctx.save();
     ctx.strokeStyle = app.ink.color; ctx.globalAlpha = .28;
     ctx.lineWidth = Math.max(1.5*px,Math.min(app.ink.width,4*px));

@@ -21,6 +21,8 @@ export interface ShapeData extends ArrowHeadStyle {
   frame: Mat;
   length: number;
   height: number;
+  /** Длины полуосей без стрелок в локальных единицах, обе неотрицательны. */
+  negativeAxes?: Pt;
   bend: number;
   amplitude: number;
   period: number;
@@ -71,14 +73,24 @@ export function withArrowHeadCount(shape: ShapeData, both: boolean, preset: Arro
   delete next.savedHeadStyle;
   return next;
 }
+/** Направление продолжения противоположно наконечнику даже у зеркальных осей C. */
+export function negativeAxisSign(s: ShapeData, axis: 'x'|'y'): number {
+  return axis==='x' ? (s.length<0 ? 1 : -1) : (s.height>0 ? -1 : 1);
+}
+function coordinateEnds(s: ShapeData): Pt[] {
+  const ends=[{x:s.length,y:0},{x:0,y:s.height}];
+  if(s.negativeAxes?.x)ends.push({x:negativeAxisSign(s,'x')*s.negativeAxes.x,y:0});
+  if(s.negativeAxes?.y)ends.push({x:0,y:negativeAxisSign(s,'y')*s.negativeAxes.y});
+  return ends;
+}
 export function shapePoints(s: ShapeData, width: number): Float32Array {
   if(s.pv)return pvPoints(s.pv,s.gamma??1,s.frame,width);
   if((s.kind==='line'||s.kind==='arrow')&&s.controls?.length)return bezierPoints({x:s.length,y:s.height},s.controls,s.frame,width);
   const points:number[]=[];
   const add=(x:number,y:number)=>{const p=matApply(s.frame,x,y);points.push(p.x,p.y,width);};
   if(s.kind==='coordinates') {
-    // Ноль, горизонтальный и вертикальный наконечники. Между наконечниками линии нет.
-    add(0,0);add(s.length,0);add(0,s.height);
+    // Первые три точки по-прежнему задают ноль и оба наконечника.
+    add(0,0);for(const p of coordinateEnds(s))add(p.x,p.y);
   } else if(s.kind==='ellipse') {
     const n=Math.min(1024,Math.max(64,Math.ceil(Math.max(Math.abs(s.length),Math.abs(s.height))/3)));
     for(let i=0;i<=n;i++){const a=i/n*2*Math.PI;add(Math.cos(a)*s.length,Math.sin(a)*s.height);}
@@ -216,12 +228,14 @@ export function strokeLoops(o: StrokeObj): Loops {
   }
   return loops;
 }
-/** Два независимых пути от общего нуля: общая отрисовка, головки, штрихи и ластик. */
+/** Отдельные лучи от нуля. Продолжение не меняет размер головки даже у короткой оси. */
 export function coordinateAxes(o:StrokeObj):StrokeObj[] {
   const s=o.shape!;
-  return [0,1].map(axis=>{
-    const shape:ShapeData={...s,kind:'arrow',length:axis===0?s.length:0,height:axis===1?s.height:0,both:false,controls:undefined};
-    return {...o,shape,pts:shapePoints(shape,o.pts[2])};
+  return coordinateEnds(s).map(({x,y},i)=>{
+    const shape:ShapeData={...s,kind:i<2?'arrow':'line',length:x,height:y,both:false,controls:undefined,negativeAxes:undefined};
+    // На отрицательной полуоси отсчитываем штрихи от того же нуля в обратную сторону.
+    const dash=i<2||!o.dash?o.dash:{...o.dash,offset:(o.dash.dots?0:o.dash.length)-(o.dash.offset??0)};
+    return {...o,shape,dash,pts:shapePoints(shape,o.pts[2])};
   });
 }
 /** Оси остаются перпендикулярными и при растяжении уже повёрнутого объекта. */

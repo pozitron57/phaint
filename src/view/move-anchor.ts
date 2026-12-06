@@ -27,8 +27,9 @@ function anchors(o: Obj): Pt[] {
     } else if (o.pts.length >= 3) {
       const point = (i: number) => matApply(m,o.pts[i],o.pts[i+1]);
       points.push(point(0));
-      if (o.shape?.kind === 'coordinates') points.push(point(3));
-      if (o.pts.length > 3) points.push(point(o.pts.length-3));
+      if (o.shape?.kind === 'coordinates') {
+        for (let i=3;i<o.pts.length;i+=3) points.push(point(i));
+      } else if (o.pts.length > 3) points.push(point(o.pts.length-3));
     }
   }
   if (o.clip && points.length) {

@@ -29,7 +29,9 @@ For handwritten labels, choose **Fountain pen** beside the regular pen or press 
 
 ## Hyperbolas and the Carnot cycle
 
-Draw axes with **C** or select existing axes with **X**. Press **H** and hover in any of the four quadrants. Touch down to set the start of the faint hyperbola and trace the curve to the desired endpoint. Hold **Option** as you touch down to start between grid points.
+Draw axes with **C** or select existing axes with **X**. In **X**, drag the orange squares near the origin to extend either axis in the negative direction. Drag a square back to the origin to remove that extension.
+
+Press **H** and hover in any of the four quadrants. Touch down to set the start of the faint hyperbola and trace the curve to the desired endpoint. Hold **Option** as you touch down to start between grid points.
 
 In **X**, the yellow square on the angle bisector scales the entire arc about the origin. Drag the square across either axis to reflect the branch or through the origin to move it to the opposite quadrant.
 

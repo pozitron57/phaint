@@ -13,12 +13,14 @@ export interface PvAxes {
   frame: Mat;
   width: number;
   height: number;
+  negativeWidth: number;
+  negativeHeight: number;
 }
 
-/** Длины стрелок ограничивают подсказку. Единица длины по каждой оси — единица холста. */
+/** Длины полуосей ограничивают подсказку. Единица длины по каждой оси — единица холста. */
 export function pvAxes(o: Obj | null | undefined): PvAxes | undefined {
   if (o?.kind !== 'stroke' || o.shape?.kind !== 'coordinates') return;
-  const {frame, length, height} = o.shape;
+  const {frame, length, height, negativeAxes} = o.shape;
   const x = {x: frame.a * length, y: frame.b * length};
   const y = {x: frame.c * height, y: frame.d * height};
   const w = Math.hypot(x.x, x.y), h = Math.hypot(y.x, y.y);
@@ -26,6 +28,8 @@ export function pvAxes(o: Obj | null | undefined): PvAxes | undefined {
   return {
     frame: {a: x.x/w, b: x.y/w, c: y.x/h, d: y.y/h, e: o.ox + frame.e, f: o.oy + frame.f},
     width: w, height: h,
+    negativeWidth: (negativeAxes?.x ?? 0) * Math.hypot(frame.a,frame.b),
+    negativeHeight: (negativeAxes?.y ?? 0) * Math.hypot(frame.c,frame.d),
   };
 }
 

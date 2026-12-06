@@ -4,7 +4,7 @@ import type { Obj, StrokeObj } from '../core/types.ts';
 import { makeStroke, isLocked, strokeBBox } from '../core/types.ts';
 import { bboxUnion, matApply, matBBox, matInvert, matMul, type BBox, type Mat, type Pt } from '../core/geom.ts';
 import { around, rotation, transformObject } from '../core/transform.ts';
-import { arrowHeads, coordinateAxes, identity, rebuildShape, withArrowHeadCount, withShapeBounds } from '../core/shapes.ts';
+import { arrowHeads, coordinateAxes, identity, negativeAxisSign, rebuildShape, withArrowHeadCount, withShapeBounds, type ShapeData } from '../core/shapes.ts';
 import { inheritImage } from '../view/draw.ts';
 import { ObjectPicker, PICK_RADIUS } from '../view/pick.ts';
 import { BULK_TRANSFORM_COUNT, TransformPreview } from '../view/transform-preview.ts';
@@ -23,8 +23,14 @@ import { dragPvScale, fitPvArc, pvPoint } from '../core/pv.ts';
 import { drawPvControls, pvEnd } from './pv.ts';
 
 const DRAG_THRESHOLD = 5; // экранные пиксели
-type Mode = 'none'|'selectionClick'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY'|'pvScale';
+type Mode = 'none'|'selectionClick'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY'|'axisNegX'|'axisNegY'|'pvScale';
 type Handle = {name:Mode;point:Pt;corner?:number;anchor?:Pt;tip?:Pt};
+/** Пока полуось короткая, квадрат вынесен за ноль на постоянное экранное расстояние. */
+function negativeAxisGrip(s:ShapeData,axis:'x'|'y',zoom:number) {
+  const m=s.frame,scale=axis==='x'?Math.hypot(m.a,m.b):Math.hypot(m.c,m.d);
+  const length=s.negativeAxes?.[axis]??0;
+  return {length,scale,sign:negativeAxisSign(s,axis),grip:Math.max(length,18/(zoom*scale))};
+}
 function sameTransform(a:Mat,b:Mat,zoom:number):boolean {
   return Math.abs(a.a-b.a)+Math.abs(a.b-b.b)+Math.abs(a.c-b.c)+Math.abs(a.d-b.d)<1e-10
     &&(Math.abs(a.e-b.e)+Math.abs(a.f-b.f))*zoom<1e-6;
@@ -164,7 +170,21 @@ export class SelectTool implements Tool {
         addEnd('startpoint',startOnly?first:second,o.pts,true);
         addEnd('endpoint',startOnly?undefined:first,o.pts);
       }
-      if(s.kind==='coordinates')coordinateAxes(o).forEach((axis,i)=>addEnd(i===0?'axisX':'axisY',arrowHeads(axis)[0],axis.pts));
+      if(s.kind==='coordinates'){
+        const [x,y]=coordinateAxes(o);
+        addEnd('axisX',arrowHeads(x)[0],x.pts);
+        addEnd('axisY',arrowHeads(y)[0],y.pts);
+        for(const axis of ['x','y'] as const){
+          const {length,sign,grip}=negativeAxisGrip(s,axis,this.app.view.scale);
+          const point=(d:number)=>matApply(s.frame,axis==='x'?sign*d:0,axis==='y'?sign*d:0);
+          const h=addPoint(axis==='x'?'axisNegX':'axisNegY',point(grip));
+          if(grip>length){
+            const p=point(length);
+            h.anchor=this.app.view.toScreen(o.ox+p.x,o.oy+p.y);
+          }
+          ends.push(h.point);
+        }
+      }
       if(s.pv){
         addEnd('startpoint',undefined,o.pts,true);
         addEnd('endpoint',undefined,o.pts);
@@ -218,7 +238,8 @@ export class SelectTool implements Tool {
       if(d<nearest&&d<(h.name==='pivot'?5:9)){handle=h;nearest=d;}
     }
     if(handle){
-      this.mode=handle.name;this.corner=handle.corner??0;this.moveStarted=true;
+      this.mode=handle.name;this.corner=handle.corner??0;
+      this.moveStarted=!(handle.anchor&&(this.mode==='axisNegX'||this.mode==='axisNegY'));
       if(handle.name==='resize')this.imageSnap=ImageSnap.forSelection(this.originals);
       if(handle.name!=='pivot'&&this.editingShape())this.app.renderer.busy=true;
       if(handle.name==='pivot'){
@@ -344,10 +365,31 @@ export class SelectTool implements Tool {
       }
       if(this.mode==='length')shape.cycles=Math.min(1000,Math.max(0,local.x/shape.period));
       if(this.mode==='bend')shape.bend=local.y-shape.height/2;
-      if(this.mode==='axisX'||this.mode==='axisY'){
+      if(this.mode==='axisX'||this.mode==='axisY'||this.mode==='axisNegX'||this.mode==='axisNegY'){
         // Сохраняем точку захвата, меняем только одну длину вдоль собственной оси.
-        const before=matApply(matInvert(shape.frame),a.x-o.ox,a.y-o.oy);
-        if(this.mode==='axisX')shape.length+=local.x-before.x;else shape.height+=local.y-before.y;
+        const before=matApply(inverse,a.x-o.ox,a.y-o.oy);
+        if(this.mode==='axisX')shape.length+=local.x-before.x;
+        else if(this.mode==='axisY')shape.height+=local.y-before.y;
+        else{
+          const axis=this.mode==='axisNegX'?'x':'y';
+          const {length,sign,grip,scale}=negativeAxisGrip(shape,axis,view.scale);
+          const delta=sign*(local[axis]-before[axis]);
+          // Не создаём полуось от дрожания пера. После захвата можно вернуться
+          // ближе к нулю, чем исходное положение вынесенной ручки.
+          if(!this.moveStarted){
+            if((length?Math.abs(delta):delta)*scale*view.scale<DRAG_THRESHOLD)return;
+            this.moveStarted=true;
+          }
+          let next=Math.max(0,(!length||delta>0?grip:length)+delta);
+          if(gridSnap(snapToGrid,gridModifier))next=Math.round(next*scale/grid.step)*grid.step/scale;
+          if(next<1e-9)next=0;
+          if((length&&(unchanged||Math.abs(delta)<1e-9))||Math.abs(next-length)<1e-9){
+            this.app.history.cancelGroup(this.group);return;
+          }
+          const negative={x:0,y:0,...shape.negativeAxes,[axis]:next};
+          if(negative.x||negative.y)shape.negativeAxes=negative;
+          else delete shape.negativeAxes;
+        }
       }
       if(this.mode==='curve'){
         const controls=[...(shape.controls??[])];controls[this.curveIndex]=local;shape.controls=controls;
@@ -400,7 +442,9 @@ export class SelectTool implements Tool {
         }else{shape.length=tip.x;shape.height=tip.y;}
       }
       const current=this.selected?.kind==='stroke'?this.selected.shape:undefined;
-      if(current&&(['amplitude','period','cycles','bend','length','height'] as const).every(key=>shape[key]===current[key])&&JSON.stringify(shape.frame)===JSON.stringify(current.frame)&&JSON.stringify(shape.controls)===JSON.stringify(current.controls)&&JSON.stringify(shape.pv)===JSON.stringify(current.pv))return;
+      if(current&&(['amplitude','period','cycles','bend','length','height'] as const).every(key=>shape[key]===current[key])&&
+         shape.negativeAxes?.x===current.negativeAxes?.x&&shape.negativeAxes?.y===current.negativeAxes?.y&&
+         JSON.stringify(shape.frame)===JSON.stringify(current.frame)&&JSON.stringify(shape.controls)===JSON.stringify(current.controls)&&JSON.stringify(shape.pv)===JSON.stringify(current.pv))return;
       this.replace([rebuildShape(o,shape)],this.group);return;
     }
     if(this.originals.length>1||this.originals[0].kind!=='stroke'){
@@ -676,10 +720,12 @@ export class SelectTool implements Tool {
     }
     ctx.beginPath();ctx.moveTo((b.minX+b.maxX)/2,b.minY);ctx.lineTo((b.minX+b.maxX)/2,b.minY-25);ctx.stroke();
     for(const h of this.handles()){
-      ctx.fillStyle=['amplitude','period','length','bend','endpoint','startpoint','control1','control2','axisX','axisY'].includes(h.name)?'#cf914d':'white';
+      ctx.fillStyle=['amplitude','period','length','bend','endpoint','startpoint','control1','control2','axisX','axisY','axisNegX','axisNegY'].includes(h.name)?'#cf914d':'white';
       if(h.name==='pvScale')ctx.fillStyle='#ffd15c';
-      if((h.name==='resize'||h.name==='pvScale')&&h.anchor){
+      if(h.anchor&&h.name!=='pivot'){
+        if(h.name==='axisNegX'||h.name==='axisNegY')ctx.setLineDash([3,3]);
         ctx.beginPath();ctx.moveTo(h.anchor.x,h.anchor.y);ctx.lineTo(h.point.x,h.point.y);ctx.stroke();
+        ctx.setLineDash([]);
       }
       if(h.name==='pivot'){
         ctx.save();if(this.pivotSnapped)ctx.strokeStyle='#cf914d';

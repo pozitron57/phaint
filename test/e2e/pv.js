@@ -139,21 +139,33 @@ assert(app.tool.axes?.frame.e===first.ox,'после Esc Shift+H находит 
 pointer('pointermove',xy(120,288),{buttons:0});await test.idle();
 await test.shot('reselect',{x:124,y:160,width:530,height:590});
 
-// Четыре ветви с общим нулём. Отрицательные полуоси на рисунке обозначены прямыми.
+// Четыре ветви с общим нулём на одном объекте C.
 app.doc.replace([]);app.history.clear();
 const q=(x,y)=>({x:648+x,y:408-y});
-test.key('KeyL');app.chooseColor('#435269');
-await drag(q(-384,0),q(0,0));await drag(q(0,-336),q(0,0));
-test.key('KeyC');await drag(q(0,336),q(384,0));test.key('KeyH');
+test.key('KeyC');app.chooseColor('#435269');await drag(q(0,336),q(384,0));
+test.key('KeyX');await tap(q(144,0));app.hud.clearToast();await test.sleep(180);
+const originalAxes=last(),negX=handle('axisNegX'),negY=handle('axisNegY');
+assert(same(negX,q(-18,0))&&same(negY,q(0,-18)),'обе свободные ручки видны у нуля');
+await test.shot('axes-start',{x:540,y:280,width:266,height:224});
+await drag(negX,offset(negX,-2,1));assert(last()===originalAxes,'дрожание пера не вытягивает полуось');
+await drag(negX,q(-24,0));assert(same(handle('axisNegX'),q(-24,0)),'первым движением можно вытянуть одну клетку');
+await drag(handle('axisNegX'),q(-380,24));
+assert(same(handle('axisNegX'),q(-384,0))&&same(handle('axisNegY'),negY),'вытягивается только отрицательная X');
+await drag(negY,q(36,-332));
+assert(app.doc.size===1&&same(handle('axisNegY'),q(0,-336))&&same(handle('axisNegX'),q(-384,0)),'сетка и независимые отрицательные полуоси');
+assert(last().ox===648&&last().oy===408&&last().pts.slice(0,9).every((v,i)=>v===originalAxes.pts[i]),'ноль, толщина и стрелки остались на месте');
+await test.shot('axes-extended',{x:225,y:25,width:846,height:766});
+test.key('Escape');await tap(q(-168,0));assert(app.selection.selected===last(),'касание отрицательной полуоси выбирает оси C');
+test.key('KeyH');
 await drag(q(0,-192),q(-96,-72));
-assert(app.doc.size===3&&app.tool.axes,'на продолжении оси нет вырожденной или свободной ветви');
+assert(app.doc.size===1&&app.tool.axes,'на продолжении оси нет вырожденной или свободной ветви');
 const branches=[];
 for(const [sx,sy] of [[1,1],[-1,1],[-1,-1],[1,-1]]){
   app.chooseColor(sx===sy?'#315ca8':'#be5344');
   const a=q(sx*72,sy*288),b=q(sx*288,sy*72),start=offset(a,3,-4);
   pointer('pointermove',start,{buttons:0});await test.frames(3);
   assert(liveAlpha(q(sx*144,sy*144))&&!liveAlpha(q(-sx*144,sy*144)),'бледная ветвь в четверти пера');
-  assert(liveAlpha(q(96,0))&&!liveAlpha(q(-96,0)),'подсвечиваются сами оси C');
+  assert(liveAlpha(q(96,0))&&liveAlpha(q(-96,0))&&liveAlpha(q(0,96))&&liveAlpha(q(0,-96))&&!liveAlpha(q(-400,0)),'подсвечиваются все четыре полуоси до их концов');
   await drag(start,b);
   const o=last();branches.push(o);
   assert(o.shape.pv&&o.ox===648&&o.oy===408&&o.shape.frame.a===sx&&o.shape.frame.d===-sy,'общий ноль и знаки осей четверти');
