@@ -64,21 +64,22 @@ export async function sceneFour(take) {
   }
 
   await take.mark('start'); await take.frame(12);
-  tool('C','coordinates','Координаты'); await take.frame(17);
+  // Одна непрерывная стрелка проходит через ноль. Обе оси рисуются одним пресетом.
+  tool('A','arrow','Стрелочка'); await take.frame(17);
   take.color('Q','Синий цвет'); await take.frame(12);
-  await take.gesture([321,239],[1039,441],19,34);
-  const axes=last();
-  check(axes.shape.kind==='coordinates' && axes.ox===320 && axes.oy===440 && axes.shape.length===720 &&
-    axes.shape.height===-200,'Наконечники осей на сетке');
-  tool('L','line','Прямая'); await take.frame(13);
-  take.key('F2','F2','Увеличить толщину'); await take.frame(12);
-  await take.gesture([320,440],[320,599],14,18);
-  const extension=last();
-  check(extension.ox===axes.ox&&extension.oy===axes.oy&&extension.shape.length===0&&extension.shape.height===160&&
-    extension.pts[2]===axes.pts[2]&&extension.color===axes.color,'Продолжение оси той же толщины и цвета');
+  await take.gesture([321,599],[321,239],21,28);
+  const vertical=last();
+  await take.gesture([321,441],[1039,441],16,36);
+  const horizontal=last();
+  check(vertical.shape.kind==='arrow'&&vertical.ox===320&&vertical.oy===600&&vertical.shape.length===0&&
+    vertical.shape.height===-360&&horizontal.shape.kind==='arrow'&&horizontal.ox===vertical.ox&&horizontal.oy===440&&
+    horizontal.shape.length===720&&horizontal.shape.height===0&&horizontal.pts[2]===vertical.pts[2]&&
+    horizontal.color===vertical.color,'Две оси одной толщины, вертикаль без стыка');
+  await take.mark('continuous-axis');
+  tool('L','line','Прямая'); await take.frame(12);
   take.key('Digit2','2','Штриховая линия'); await take.frame(13);
-  for(let i=0;i<7;i++) {
-    take.key('F1','F1','Уменьшить толщину',{},(i+1)+' / 7'); await take.frame(3);
+  for(let i=0;i<6;i++) {
+    take.key('F1','F1','Уменьшить толщину',{},(i+1)+' / 6'); await take.frame(3);
   }
   await take.gesture([320,360],[960,360],15,25); await take.gesture([320,520],[960,520],14,25);
   await pick([619,148],[4]); await move([619,148],279,240); await resize(.37);
@@ -142,17 +143,20 @@ export async function sceneFour(take) {
 
   await take.gesture([640,39],[852,198],17,27); selected([5,6,7]);
   const letters=await cutLetters(take);
-  await pan([670,430],322,22);
+  await pan([670,430],346,22);
   while(app.view.scale<2){take.key('Equal','+','Увеличить масштаб');await take.frame(8);}
   await turn(true); await take.mark('rotated');
   tool('F','fountain','Перо'); await take.frame(19);
   take.color('Q','Синий цвет'); await take.frame(16);
   for(let i=0;i<4;i++){take.key('F1','F1','Уменьшить толщину',{},(i+1)+' / 4');await take.frame(5);}
   const formula=await writeFormula(take,letters);
-  await take.travel([1025,227],17); await take.mark('ink-horizontal'); await take.frame(140);
+  const bounds=box(formula.ids.map(read));
+  await take.travel([937,60],17); await take.mark('ink-horizontal');
+  await highlightFormula(take,bounds);
+  check(take.total-take.marks['ink-horizontal']===140,'Маркер уложился в паузу перед поворотом');
   await turn(false); await take.frame(12);
   take.key('Digit0','0','Масштаб 100 %'); await take.frame(16);
-  await pan([888,508],-322,-22);
+  await pan([888,508],-346,-22);
   const center=app.view.toWorld(640,360);
   check(app.view.scale===1&&app.view.angle===0&&center.x===640&&center.y===360,'Возврат к исходному виду');
   await take.travel([1085,624],22);
@@ -160,9 +164,32 @@ export async function sceneFour(take) {
   await take.mark('drawing'); await take.frame(88);
   const changed=[4,5,6,7,8,9];
   check(previous.every(o=>changed.includes(o.id)||read(o.id)===o),'Предыдущие графики сохранились');
-  const bounds=box(formula.ids.map(read));
-  check(bounds.right<253&&bounds.left>155&&bounds.bottom-bounds.top>375&&bounds.top>165&&bounds.bottom<630,
+  check(read(4).bbox.minX-bounds.right>40&&bounds.left>150&&bounds.bottom-bounds.top>375&&bounds.top>165&&bounds.bottom<630,
     'Вертикальная формула слева от графика: '+JSON.stringify(bounds));
   const letterSources={1:1,2:2,3:3,4:4,...formula.letters,8:stem.id,9:9};
   return {graph:await take.snapshot(),sineId,formula:formula.ids,letterSources,graphObjects:app.doc.size-previous.length+changed.length};
+}
+
+// При повороте на 90° нижняя граница надписи становится её левым краем на экране.
+async function highlightFormula(take,bounds) {
+  const {app}=take;
+  const left=app.view.toScreen(bounds.x,bounds.bottom+1);
+  const right=app.view.toScreen(bounds.x,bounds.top-1);
+  await take.travel([left.x,60],22);
+  take.key('Digit4','4','Маркер'); await take.frame(19);
+  take.key('F2','F2','Увеличить толщину'); await take.frame(13);
+  take.color('W','Зелёный цвет'); await take.travel([left.x,left.y],11);
+  check(app.tool.id==='marker'&&app.ink.color==='#79ad65','Зелёный маркер');
+  take.pointer('pointerdown',take.position); await take.frame(3);
+  for(let i=1;i<=48;i++) {
+    const t=i/48, u=t-.8*Math.sin(2*Math.PI*t)/(2*Math.PI);
+    take.pointer('pointermove',[left.x+(right.x-left.x)*u,left.y+1.4*Math.sin(2*Math.PI*u)]);
+    await take.frame();
+    if(i===24)await take.mark('marker-half');
+  }
+  take.pointer('pointerup',take.position);
+  const marker=[...app.doc.values()].at(-1);
+  check(marker.marker&&marker.color==='#79ad65'&&marker.opacity===.5&&marker.bbox.minY<bounds.top&&
+    marker.bbox.maxY>bounds.bottom,'Один полупрозрачный проход вдоль всей формулы');
+  await take.travel([1048,230],10); await take.mark('highlighted'); await take.frame(14);
 }

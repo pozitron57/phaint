@@ -86,7 +86,7 @@ async function insertLetters(take,originals,x,y) {
 export async function writeFormula(take,originals) {
   const {app}=take, view=app.view;
   check(app.tool.id==='fountain' && view.rotSteps===4 && view.scale===2,'Перо на листе под углом 90°');
-  const start=view.toScreen(234,607), ids=[], letters={};
+  const start=view.toScreen(200,607), ids=[], letters={};
   for(const [name,x,y,size,frames] of run) {
     if(name==='in') {
       const pasted=await insertLetters(take,originals,start.x+view.scale*x,start.y);

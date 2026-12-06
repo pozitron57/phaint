@@ -16,7 +16,7 @@ export async function record(options) {
   const take=new Take(options);
   check(innerWidth===1280 && innerHeight===720,'Окно должно быть 1280 × 720, получено '+innerWidth+' × '+innerHeight);
   const third=options.scene===3, fourth=options.scene===4;
-  await take.open(options.scene===2?'Phaint.svg':'Финал.svg',options.title,fourth?38:third?20:9);
+  await take.open(options.scene===2?'Phaint.svg':'Финал.svg',options.title,options.initialCount);
   if(!take.app.toolbar.el.hidden) {
     take.keyEvent('keydown','KeyN'); take.keyEvent('keyup','KeyN');
   }

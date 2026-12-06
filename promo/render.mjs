@@ -22,8 +22,8 @@ const read=p=>readFileSync(p,'utf8');
 const dir=n=>join(here,'scene-0'+n);
 console.log('Материалы записи',work);
 
-function record(n,title,folder,presets) {
-  const options={preview,title,scene:n};
+async function record(n,title,folder,presets) {
+  const options={preview,title,scene:n,initialCount:(await nativeSvgData(title)).objects.length};
   const bundle=buildSync({entryPoints:[join(here,'shoot.mjs')],platform:'browser',bundle:true,format:'iife',globalName:'PhaintFilm',target:'es2022',write:false});
   const script=join(folder,'shoot.js'), batch=550;
   let first=Number(option('resume-at')??0), result;
@@ -77,11 +77,16 @@ async function verifyDocuments(take) {
     const graph=await nativeSvgData(take.graph), byId=new Map(graph?.objects.map(o=>[o.id,o]));
     const curve=byId.get(take.sineId), letters=take.letterSources;
     const ink=take.formula.map(id=>byId.get(id)), pen=ink[0];
+    const highlight=graph?.objects.at(-1);
+    if(!highlight?.marker||highlight.color!=='#79ad65'||highlight.opacity!==.5||
+      !ink.every(o=>o&&o.bbox.minY>highlight.bbox.minY&&o.bbox.maxY<highlight.bbox.maxY&&
+        o.bbox.minX>highlight.bbox.minX&&o.bbox.maxX<highlight.bbox.maxX))
+      throw Error('Зелёный маркер должен охватывать всю формулу в SVG');
     if(!title||!graph||JSON.stringify(title.view)!==JSON.stringify(graph.view)||
       !title.objects.every(o=>o.id>=4&&o.id<=9?byId.get(letters[o.id])?.nibAngle!==undefined:
         JSON.stringify(o)===JSON.stringify(byId.get(o.id)))||
       ![5,6,7,8].every(id=>letters[id]!==id&&!byId.has(id))||
-      !ink.every(o=>o?.nibAngle!==undefined&&o.bbox.maxX<253&&Math.sin(o.nibAngle)<-.9&&
+      !ink.every(o=>o?.nibAngle!==undefined&&Math.sin(o.nibAngle)<-.9&&
         o.color===pen.color&&o.nibAspect===pen.nibAspect&&Math.abs(o.nibAngle-pen.nibAngle)<.0001)||
       take.formula.length!==19||new Set(take.formula).size!==19||
       curve?.shape?.kind!=='sine'||curve.shape.amplitude!==80||curve.shape.period!==320||curve.shape.cycles!==2)
@@ -281,7 +286,7 @@ async function shoot() {
     const preset=n>=3?(presets??JSON.parse(read(join(dir(n-1),'brushes.json')))):
       {version:15,arrow:{headType:'filled'},coordinates:{headType:'open'},selection:{keepWidth:false},pen:{pressure:1,smoothing:0}};
     if(n===4)preset.fountain={...brush,width:2.6};
-    const take=process.argv.includes('--encode-only')?JSON.parse(read(join(folder,'take.json'))):record(n,source,folder,preset);
+    const take=process.argv.includes('--encode-only')?JSON.parse(read(join(folder,'take.json'))):await record(n,source,folder,preset);
     await verifyDocuments(take);
     end=take.end; presets=take.brushes;
     console.log('Сцена',n,'· кадров',take.frames,'· объектов графика',take.graphObjects);

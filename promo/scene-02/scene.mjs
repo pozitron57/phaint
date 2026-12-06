@@ -13,8 +13,8 @@ export async function sceneTwo(take, title) {
     take.keyEvent('keyup','F2'); await take.frame(10);
   }
   async function label(name,position,scale,durations,approach) {
-    // По длине оси средняя толщина букв в образце pV составляет 7,16 px, нуля — 5,20 px.
-    const weight={v0:1.846,y:1.772,x:1.587,zero:1.467}[name];
+    // Сохраняем нажим образца, чуть облегчая подписи у стрелок.
+    const weight={v0:1.588,y:1.524,x:1.365,zero:1.467}[name];
     for(const [i,points] of glyphs[name].entries()) {
       await take.travel([position[0]+scale*points[0][0],position[1]+scale*points[0][1]],i?6:approach);
       const stroke=await take.writeStroke(points,position,scale,durations[i],weight);
@@ -83,7 +83,7 @@ export async function sceneTwo(take, title) {
 
   tool('KeyD','pen','D','Ручка'); await take.frame(19);
   take.key('Digit1','1','Сплошной штрих'); await take.frame(15);
-  await label('y',[253,202],1.08,[25],17);
+  await label('y',[269,232],1.08,[25],17);
   await label('x',[1063,632],1.30,[16,14],24);
   await label('zero',[281,636],1.02,[22],18);
   await take.mark('labels');
@@ -108,11 +108,25 @@ export async function sceneTwo(take, title) {
   const small=app.doc.get(title.h);
   check(Math.abs(small.bbox.maxY-small.bbox.minY-82)<5 && small.bbox.maxX-small.bbox.minX<64,'Размер метки h');
   await take.mark('resize-h'); await take.frame(14);
-  take.color('Q','Синий цвет','Escape'); await take.frame(26);
-  await take.travel([1125,671],13); take.hud.hidden=true;
+  take.color('Q','Синий цвет','Escape'); await take.frame(18);
+  tool('KeyL','line','L','Прямая');
+  await take.travel([arc.ox,arc.oy],16);
+  take.pointer('pointerdown',take.position); await take.frame(4);
+  // Начало засечки уже на узле. Alt освобождает только её наружный конец.
+  take.cue('⌥','Без привязки к сетке');
+  take.modifiers={altKey:true}; take.keyEvent('keydown','AltLeft');
+  await take.travel([arc.ox-16,arc.oy],13,true);
+  take.pointer('pointerup',take.position);
+  take.modifiers={}; take.keyEvent('keyup','AltLeft'); await take.frame(5);
+  const tick=last();
+  check(tick.shape.kind==='line'&&!tick.dash&&tick.color===axes.color&&tick.ox===axes.ox&&tick.oy===arc.oy&&
+    tick.shape.height===0&&tick.shape.length===-16&&tick.ox+tick.shape.length>small.bbox.maxX,'Засечка между h и осью');
+  await take.mark('height-tick');
+  await take.travel([207,420],12); take.hud.hidden=true;
   const graph=await take.snapshot();
-  await take.mark('drawing'); await take.frame(62);
+  await take.mark('drawing'); await take.frame(33);
 
+  tool('KeyX','select','X','Выделение');
   await take.travel([185,191],14); take.pointer('pointerdown',take.position); await take.frame(7);
   await take.travel([1112,684],49,true); await take.mark('marquee'); await take.frame(22);
   take.pointer('pointerup',take.position); await take.frame(20);
