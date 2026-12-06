@@ -21,6 +21,8 @@ export interface Tool {
   /** Прокрутка разрешена при контакте; начало жеста хранится в координатах документа. */
   readonly scrollDuringDrag?:boolean;
   viewChanged?():void;
+  /** Наведение над холстом без контакта или уход указателя. */
+  hover?(s: PenSample | null): void;
   /** Перо коснулось холста. */
   begin(s: PenSample): void;
   /** Правый щелчок или вторичный тап трекпада по холсту. */

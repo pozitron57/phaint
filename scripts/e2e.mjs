@@ -27,6 +27,7 @@ try {
   run('color-cycle',['--size=520x650']);
   run('stationary-cursor', [], false, 'test/offscreen-cursor.cjs');
   run('marker-first');
+  run('pv');
   run('eraser-redraw');
   run('width');
   run('fountain-pen'); run('fountain-digits');

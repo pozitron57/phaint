@@ -76,8 +76,8 @@ export class Hud {
     this.toastEl.append(lineSample(mode));
   }
 
-  drawingTool(text:string):void {
-    this.toast('');this.toolText=text;this.refreshInk();
+  drawingTool(text:string,duration=TOAST_MS):void {
+    this.toast('',duration);this.toolText=text;this.refreshInk();
   }
 
   /** Цвет можно сменить, пока подсказка ещё видна; таймер от этого не продлевается. */

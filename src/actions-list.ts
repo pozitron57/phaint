@@ -107,7 +107,7 @@ export function registerActions(app: App): void {
   add('ui.background', t('action.ui.background'), ['Shift+KeyG'], () => app.togglePanel('background'));
   add('ui.shortcuts',t('action.ui.shortcuts'),['Cmd+Comma'],()=>app.shortcuts.show());
   for(const [key,degrees] of [['BracketLeft',-90],['BracketRight',90],['Comma',-15],['Period',15],['Shift+Comma',-1],['Shift+Period',1]] as const) add(`selection.rotate.${key}`,t(degrees > 0 ? 'action.rotateClockwise' : 'action.rotateCounterclockwise', {degrees:Math.abs(degrees)}),[key],()=>app.selection?.rotate(degrees),true);
-  add('ui.escape', t('action.ui.escape'), ['Escape'], () => { if(app.files?.processingFile){app.files.cancelProcessing();return;} if(app.imageText.cancel())return; app.input.cancelCurrent(); app.closePanels(); });
+  add('ui.escape', t('action.ui.escape'), ['Escape'], () => app.escape());
   add('ui.debug', t('action.ui.debug'), ['F12'], () => app.toggleDebug());
 
   add('debug.generate', t('action.debug.generate'), [], () => generateStrokes(app, 10000));

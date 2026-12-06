@@ -19,9 +19,11 @@ import { selectionMoveAnchor } from '../view/move-anchor.ts';
 import { enclosedObjects, includeGroupMembers, selectionUnit, withoutOuterGroup } from '../core/groups.ts';
 import { recoloredPaint, recolorSvg } from '../files/svg-edit.ts';
 import { splitSvgText } from '../files/svg-letters.ts';
+import { pvPoint } from '../core/pv.ts';
+import { drawPvControls, pvEnd } from './pv.ts';
 
 const DRAG_THRESHOLD = 5; // экранные пиксели
-type Mode = 'none'|'selectionClick'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY';
+type Mode = 'none'|'selectionClick'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY'|'pvScale';
 type Handle = {name:Mode;point:Pt;corner?:number;anchor?:Pt;tip?:Pt};
 function sameTransform(a:Mat,b:Mat,zoom:number):boolean {
   return Math.abs(a.a-b.a)+Math.abs(a.b-b.b)+Math.abs(a.c-b.c)+Math.abs(a.d-b.d)<1e-10
@@ -163,6 +165,19 @@ export class SelectTool implements Tool {
         addEnd('endpoint',startOnly?undefined:first,o.pts);
       }
       if(s.kind==='coordinates')coordinateAxes(o).forEach((axis,i)=>addEnd(i===0?'axisX':'axisY',arrowHeads(axis)[0],axis.pts));
+      if(s.pv){
+        addEnd('startpoint',undefined,o.pts,true);
+        addEnd('endpoint',undefined,o.pts);
+        const d=s.pv.diagonal, scale=add('pvScale',d,d);
+        // Даже при старте на биссектрисе можно взяться за обе ручки.
+        if(ends.some(p=>Math.hypot(p.x-scale.point.x,p.y-scale.point.y)<14)){
+          const zero=this.app.view.toScreen(o.ox+s.frame.e,o.oy+s.frame.f);
+          const dx=scale.point.x-zero.x,dy=scale.point.y-zero.y,k=20/Math.hypot(dx,dy);
+          scale.anchor=scale.point;
+          scale.point={x:scale.point.x+dx*k,y:scale.point.y+dy*k};
+        }
+        ends.push(scale.point);
+      }
       s.controls?.forEach((p,i)=>add(i===0?'control1':'control2',p.x,p.y));
       if(s.kind==='sine'){
         add('amplitude',s.period/4,-s.amplitude);add('period',s.period,0);add('length',s.period*s.cycles,0);
@@ -341,7 +356,26 @@ export class SelectTool implements Tool {
         const index=this.mode==='control1'?0:1,controls=[...shape.controls!],old=matApply(shape.frame,controls[index].x,controls[index].y);
         controls[index]=matApply(matInvert(shape.frame),old.x+p.x-a.x,old.y+p.y-a.y);shape.controls=controls;
       }
-      if(this.mode==='endpoint'||this.mode==='startpoint'){
+      if(shape.pv){
+        const arc=shape.pv;
+        const frame={...shape.frame,e:o.ox+shape.frame.e,f:o.oy+shape.frame.f};
+        if(this.mode==='pvScale'){
+          const dx=frame.a+frame.c,dy=frame.b+frame.d;
+          const delta=((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy);
+          shape.pv={...arc,diagonal:Math.max(1e-6,arc.diagonal+delta)};
+        }else{
+          const key=this.mode==='startpoint'?'start':'end', gamma=shape.gamma??1;
+          const old=pvPoint(arc.diagonal,gamma,arc[key]);
+          const delta=matApply(inverse,p.x-a.x+shape.frame.e,p.y-a.y+shape.frame.f);
+          const target={x:old.x+delta.x,y:old.y+delta.y};
+          const {ratio}=pvEnd(this.app,frame,arc,gamma,target,gridModifier);
+          shape.pv={...arc,[key]:ratio};
+        }
+        if(unchanged||Math.abs(shape.pv.diagonal-arc.diagonal)<1e-9&&
+           Math.abs(shape.pv.start/arc.start-1)+Math.abs(shape.pv.end/arc.end-1)<1e-9){
+          this.app.history.cancelGroup(this.group);return;
+        }
+      }else if(this.mode==='endpoint'||this.mode==='startpoint'){
         const fromStart=this.mode==='startpoint';
         const frame={...shape.frame,e:o.ox+shape.frame.e,f:o.oy+shape.frame.f};
         const start={x:frame.e,y:frame.f},end=matApply(frame,shape.length,shape.height);
@@ -362,7 +396,7 @@ export class SelectTool implements Tool {
         }else{shape.length=tip.x;shape.height=tip.y;}
       }
       const current=this.selected?.kind==='stroke'?this.selected.shape:undefined;
-      if(current&&(['amplitude','period','cycles','bend','length','height'] as const).every(key=>shape[key]===current[key])&&JSON.stringify(shape.frame)===JSON.stringify(current.frame)&&JSON.stringify(shape.controls)===JSON.stringify(current.controls))return;
+      if(current&&(['amplitude','period','cycles','bend','length','height'] as const).every(key=>shape[key]===current[key])&&JSON.stringify(shape.frame)===JSON.stringify(current.frame)&&JSON.stringify(shape.controls)===JSON.stringify(current.controls)&&JSON.stringify(shape.pv)===JSON.stringify(current.pv))return;
       this.replace([rebuildShape(o,shape)],this.group);return;
     }
     if(this.originals.length>1||this.originals[0].kind!=='stroke'){
@@ -614,6 +648,7 @@ export class SelectTool implements Tool {
   }
   private draw=(ctx:CanvasRenderingContext2D):void=>{
     if(this.objects.length===1&&bendable(this.selected))drawBezierControls(ctx,this.app,this.selected,false);
+    if(this.objects.length===1&&this.selected?.kind==='stroke'&&this.selected.shape?.pv)drawPvControls(ctx,this.app,this.selected);
     const d=this.app.view.dpr;ctx.setTransform(d,0,0,d,0,0);ctx.lineWidth=1;ctx.strokeStyle='#315ca8';ctx.setLineDash([5,3]);
     const b=this.mode==='box'?{minX:Math.min(this.start.x,this.last.x),minY:Math.min(this.start.y,this.last.y),maxX:Math.max(this.start.x,this.last.x),maxY:Math.max(this.start.y,this.last.y)}:this.screenBox();
     if(!b)return;ctx.strokeRect(b.minX,b.minY,b.maxX-b.minX,b.maxY-b.minY);ctx.setLineDash([]);
@@ -638,7 +673,8 @@ export class SelectTool implements Tool {
     ctx.beginPath();ctx.moveTo((b.minX+b.maxX)/2,b.minY);ctx.lineTo((b.minX+b.maxX)/2,b.minY-25);ctx.stroke();
     for(const h of this.handles()){
       ctx.fillStyle=['amplitude','period','length','bend','endpoint','startpoint','control1','control2','axisX','axisY'].includes(h.name)?'#cf914d':'white';
-      if(h.name==='resize'&&h.anchor){
+      if(h.name==='pvScale')ctx.fillStyle='#ffd15c';
+      if((h.name==='resize'||h.name==='pvScale')&&h.anchor){
         ctx.beginPath();ctx.moveTo(h.anchor.x,h.anchor.y);ctx.lineTo(h.point.x,h.point.y);ctx.stroke();
       }
       if(h.name==='pivot'){

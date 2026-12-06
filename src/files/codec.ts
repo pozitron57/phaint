@@ -61,6 +61,7 @@ function decodePoints(s: string): Float32Array {
 /** Минимальная версия, которая восстановит все объекты с тем же внешним видом. */
 function dataVersion(data: DocumentData): number {
   const {objects} = data;
+  if (objects.some(o => o.kind === 'stroke' && (o.shape?.pv || o.shape?.xLimit!==undefined))) return 14;
   if (objects.some(o => o.kind === 'stroke' && o.nibAspect !== undefined)) return 13;
   if (objects.some(o => o.kind === 'stroke' && o.nibAngle !== undefined)) return 12;
   if (objects.some(o => o.kind === 'stroke' && o.brush === 'round')) return 11;
@@ -104,7 +105,7 @@ export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
   const raw = object(JSON.parse(text));
   const version = raw.version;
-  if (typeof version!=='number'||![1,2,3,4,5,6,7,8,9,10,11,12,13].includes(version)) throw new Error(t('error.documentVersion'));
+  if (typeof version!=='number'||![1,2,3,4,5,6,7,8,9,10,11,12,13,14].includes(version)) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   let pointBytes = 0;
@@ -150,6 +151,15 @@ export function decodeData(text: string): DocumentData {
         if(s.kind==='arrow'&&s.headAtStart===true)extra.shape.headAtStart=true;
         if(s.kind==='line'&&s.savedHeadStyle===true)extra.shape.savedHeadStyle=true;
         if(s.kind==='adiabat')extra.shape.gamma=finite(s.gamma,MIN_GAMMA,MAX_GAMMA);
+        if(version>=14&&s.pv!==undefined){
+          if(s.kind!=='hyperbola'&&s.kind!=='adiabat')throw new Error(t('error.shape'));
+          const pv=object(s.pv);
+          extra.shape.pv={diagonal:finite(pv.diagonal,1e-6),start:finite(pv.start,1e-12),end:finite(pv.end,1e-12)};
+        }
+        if(version>=14&&s.xLimit!==undefined){
+          if(s.pv!==undefined||s.kind!=='hyperbola'&&s.kind!=='adiabat')throw new Error(t('error.shape'));
+          extra.shape.xLimit=finite(s.xLimit,0,extra.shape.length);
+        }
         if(s.controls!==undefined){
           if(!['line','arrow'].includes(String(s.kind))||!Array.isArray(s.controls)||s.controls.length<1||s.controls.length>2)throw new Error(t('error.bezier'));
           extra.shape.controls=s.controls.map(value=>{const p=object(value);return {x:finite(p.x),y:finite(p.y)};});

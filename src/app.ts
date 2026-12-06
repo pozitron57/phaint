@@ -78,6 +78,8 @@ export class App {
   private lastDrawing:DrawingTool='pen';
   editGroup:object|undefined;
   recentArrow?:StrokeObj;
+  /** Только для следующих жестов H/Shift+H. Готовые кривые хранят собственную систему координат. */
+  curveAxesId?:number;
 
   constructor(platform: Platform, settings: Settings) {
     this.platform = platform;
@@ -114,6 +116,7 @@ export class App {
 
     this.doc.onChange(change => {
       this.recentArrow=undefined;
+      if(change.reset)this.curveAxesId=undefined;
       this.imageText.documentChanged();
       this.toolbar.update();
       if(this.tool instanceof SelectTool)this.tool.changed(change);
@@ -239,7 +242,13 @@ export class App {
     this.previousTool=this.tool.id as typeof id;
     if(id!=='eraser'&&id!=='select'&&id!=='space')this.lastDrawing=id;
     if(id==='line'||id==='arrow')this.lineMode=id;
-    if(id==='hyperbola'||id==='adiabat')this.hyperbolaMode=id;
+    if(id==='hyperbola'||id==='adiabat'){
+      this.hyperbolaMode=id;
+      const selected=this.selection?.selected;
+      if(this.selection?.objects.length===1&&selected?.kind==='stroke'&&selected.shape?.kind==='coordinates'){
+        this.curveAxesId=selected.id;
+      }
+    }
     this.tool=id==='pen'||id==='fountain'||id==='marker'?new PenTool(this,id):id==='eraser'?new EraserTool(this):id==='select'?new SelectTool(this):id==='space'?new SpaceTool(this):new ShapeTool(this,id);
     if((id==='pen'||id==='fountain')&&this.settings.writingTool!==id){
       this.settings.writingTool=id;
@@ -251,7 +260,25 @@ export class App {
     const snap=hint('gesture.grid',this.settings.snapToGrid?t('tool.noSnapping'):t('tool.grid'));
     const names:Record<string,string>={pen:t('action.tool.pen'),fountain:t('action.tool.fountain'),line:`${t('action.tool.line')}${snap}`,arrow:`${this.settings.arrow.both?t('action.tool.arrowBoth'):t('action.tool.arrow')}${snap}`,coordinates:`${t('tool.axesHint')}${snap}`,ellipse:`${t('tool.circle')}${hint('gesture.ellipse',t('tool.ellipse'))}${snap}`,sine:`${t('action.tool.sine')}${snap}`,parabola:`${t('tool.parabolaSetTheEndpoints')}${snap}`,hyperbola:`${t('tool.hyperbolaHint')}${snap}`,adiabat:`${t('tool.adiabatHint')}${hint('ui.brush','γ')}${snap}`,marker:`${t('action.tool.marker')}${hint('gesture.marker',t('tool.straightLine'))}`,eraser:t('action.tool.eraser'),select:t('tool.selectionHint')};
     names.space=t('tool.spaceHint');
+    if(this.tool instanceof ShapeTool&&this.tool.axes){
+      this.tool.hover(this.input.hoverPoint);
+      const name=id==='adiabat'?t('tool.adiabatOnAxes'):t('tool.isothermOnAxes');
+      const gridHint=hint('gesture.grid',this.settings.snapToGrid?t('tool.betweenNodes'):t('tool.grid'));
+      this.hud.drawingTool(name+hint('ui.escape',t('tool.releaseAxes'))+gridHint,2600);
+      return;
+    }
     if(id==='eraser'||id==='select'||id==='space')this.hud.toast(names[id]);else this.hud.drawingTool(names[id]);
+  }
+  escape():void {
+    if(this.files?.processingFile){this.files.cancelProcessing();return;}
+    if(this.imageText.cancel())return;
+    if(!this.input.drawing&&!this.panels.background.open&&!this.panels.brush.open&&!this.palette.open&&
+       this.tool instanceof ShapeTool&&this.tool.axes){
+      this.curveAxesId=undefined;
+      this.hud.drawingTool(this.tool.id==='adiabat'?t('tool.adiabatHint'):t('tool.hyperbolaHint'));
+    }
+    this.input.cancelCurrent();
+    this.closePanels();
   }
   /** Число наконечников задаётся явно; смена режима сохраняет последнюю стрелку для Безье. */
   selectArrow(both:boolean):void {
