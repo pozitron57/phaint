@@ -1,6 +1,6 @@
 // Настоящие инструменты Phaint. Ластик укорачивает t, поворот даёт горизонтальную строку для пера.
 import { check } from '../input.mjs';
-import { writeFormula } from './formula.mjs';
+import { cutLetters, writeFormula } from './formula.mjs';
 
 function box(objects) {
   const left=Math.min(...objects.map(o=>o.bbox.minX)), right=Math.max(...objects.map(o=>o.bbox.maxX));
@@ -127,21 +127,19 @@ export async function sceneFour(take) {
   check(curve().period===320 && curve().cycles===2,'Период в восемь клеток');
   await take.mark('period'); await take.frame(18); await clear();
 
-  // Освобождаем верхний край. Буквы i и n будут написаны теми же движениями в строке формулы.
   await take.gesture([640,39],[852,198],17,27); selected([5,6,7]);
-  take.key('Backspace','⌫','Удалить выделение'); await take.frame(18);
-  check([5,6,7].every(id=>!read(id)),'Исходные i и n сняты со строки');
-  await pan([670,430],296,-14);
+  const letters=await cutLetters(take);
+  await pan([670,430],322,22);
   while(app.view.scale<2){take.key('Equal','+','Увеличить масштаб');await take.frame(8);}
   await turn(true); await take.mark('rotated');
   tool('F','fountain','Перо'); await take.frame(19);
   color('Q','Синий цвет'); await take.frame(16);
-  for(let i=0;i<3;i++){take.key('F1','F1','Уменьшить толщину',{},(i+1)+' / 3');await take.frame(5);}
-  const formula=await writeFormula(take);
+  for(let i=0;i<4;i++){take.key('F1','F1','Уменьшить толщину',{},(i+1)+' / 4');await take.frame(5);}
+  const formula=await writeFormula(take,letters);
   await take.travel([1025,227],17); await take.mark('ink-horizontal'); await take.frame(140);
   await turn(false); await take.frame(12);
   take.key('Digit0','0','Масштаб 100 %'); await take.frame(16);
-  await pan([888,508],-296,14);
+  await pan([888,508],-322,-22);
   const center=app.view.toWorld(640,360);
   check(app.view.scale===1&&app.view.angle===0&&center.x===640&&center.y===360,'Возврат к исходному виду');
   await take.travel([1085,624],22);

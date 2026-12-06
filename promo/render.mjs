@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import electron from 'electron';
 import { buildSync } from 'esbuild';
 import { opening } from './scene-01/animation.mjs';
+import { brush } from './scene-01/lettering.mjs';
 import { ending } from './scene-05/animation.mjs';
 import { nativeSvgData } from '../src/files/codec.ts';
 
@@ -75,14 +76,28 @@ async function verifyDocuments(take) {
   if(take.scene===4) {
     const graph=await nativeSvgData(take.graph), byId=new Map(graph?.objects.map(o=>[o.id,o]));
     const curve=byId.get(take.sineId), letters=take.letterSources;
+    const ink=take.formula.map(id=>byId.get(id)), pen=ink[0];
     if(!title||!graph||JSON.stringify(title.view)!==JSON.stringify(graph.view)||
       !title.objects.every(o=>o.id>=4&&o.id<=9?byId.get(letters[o.id])?.nibAngle!==undefined:
         JSON.stringify(o)===JSON.stringify(byId.get(o.id)))||
       ![5,6,7,8].every(id=>letters[id]!==id&&!byId.has(id))||
-      !take.formula.every(id=>{const o=byId.get(id);return o?.nibAngle!==undefined&&o.bbox.maxX<253&&Math.sin(o.nibAngle)<-.9;})||
+      !ink.every(o=>o?.nibAngle!==undefined&&o.bbox.maxX<253&&Math.sin(o.nibAngle)<-.9&&
+        o.color===pen.color&&o.nibAspect===pen.nibAspect&&Math.abs(o.nibAngle-pen.nibAngle)<.0001)||
       take.formula.length!==19||new Set(take.formula).size!==19||
       curve?.shape?.kind!=='sine'||curve.shape.amplitude!==80||curve.shape.period!==320||curve.shape.cycles!==2)
       throw Error('Проверка букв, синусоиды и возврата холста');
+    // Сравниваем все три оси из заставки с вырезанными, повёрнутыми и уменьшенными штрихами.
+    const original=id=>title.objects.find(o=>o.id===id), placed=id=>byId.get(letters[id]);
+    const scale=(placed(5).oy-placed(7).oy)/(original(7).ox-original(5).ox);
+    if(scale<=0||scale>=1)throw Error('Масштаб вставленных букв');
+    for(const id of [5,6,7]) {
+      const a=original(id).pts,b=placed(id).pts;
+      if(!ink.includes(placed(id))||a.length!==b.length)throw Error('Состав вставки in');
+      for(let j=0;j<a.length;j+=3) {
+        if(Math.abs(b[j]-scale*a[j+1])>.001||Math.abs(b[j+1]+scale*a[j])>.001)
+          throw Error('Изменилась траектория вставленных букв');
+      }
+    }
     return;
   }
   if(take.scene===3) {
@@ -265,6 +280,7 @@ async function shoot() {
     const source=n===2?(title??read(join(dir(1),'Phaint.svg'))):(end??read(join(dir(n-1),'Финал.svg')));
     const preset=n>=3?(presets??JSON.parse(read(join(dir(n-1),'brushes.json')))):
       {version:15,arrow:{headType:'filled'},coordinates:{headType:'open'},selection:{keepWidth:false},pen:{pressure:1,smoothing:0}};
+    if(n===4)preset.fountain={...brush,width:2.6};
     const take=process.argv.includes('--encode-only')?JSON.parse(read(join(folder,'take.json'))):record(n,source,folder,preset);
     await verifyDocuments(take);
     end=take.end; presets=take.brushes;

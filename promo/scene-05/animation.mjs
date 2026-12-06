@@ -25,28 +25,10 @@ const motions={
   4:[.04,.65,-18,-49],5:[.12,.76,-27,-38],6:[.29,1,16,-110],7:[.10,.77,32,-38],
   8:[.05,.78,15,-51],9:[.05,.78,15,-51],
 };
-// Разная частота отсчётов у повторно написанных букв. Общие дуговые координаты
-// сохраняют все исходные вершины обеих осей, включая точку над i.
-function arcLengths(pts) {
-  const values=[0];
-  for(let i=3;i<pts.length;i+=3)values.push(values.at(-1)+Math.hypot(pts[i]-pts[i-3],pts[i+1]-pts[i-2]));
-  const total=values.at(-1);
-  return values.map(x=>total>0?x/total:0);
-}
-function matchedPoints(pts,lengths,stops) {
-  const result=new Float32Array(stops.length*3);
-  let i=1;
-  for(const [j,t] of stops.entries()) {
-    while(i<lengths.length-1 && lengths[i]<t)i++;
-    const u=(t-lengths[i-1])/(lengths[i]-lengths[i-1]||1);
-    for(let k=0;k<3;k++)result[j*3+k]=blend(pts[(i-1)*3+k],pts[i*3+k],u);
-  }
-  return result;
-}
+// После вставки оси i, точки и n сохранили все отсчёты заголовка в исходном порядке.
 function formulaLetter(original,current) {
-  const ca=arcLengths(current.pts), oa=arcLengths(original.pts);
-  const stops=[...new Set([...ca,...oa])].sort((a,b)=>a-b);
-  const source=matchedPoints(current.pts,ca,stops), target=matchedPoints(original.pts,oa,stops);
+  const source=current.pts.slice(), target=original.pts;
+  if(source.length!==target.length)throw Error('Нарушена ось вставленного штриха '+original.id);
   for(let i=0;i<source.length;i+=3) {
     const x=source[i]; source[i]=-source[i+1]; source[i+1]=x;
   }
