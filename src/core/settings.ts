@@ -6,11 +6,12 @@ import { validCombo, normalizeCombo } from './actions.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
 import { defaultExportSettings, normalizeExportSettings, type ExportSettings } from '../files/export-options.ts';
 import { DEFAULT_SVG_VERSION, isSvgVersion, type SvgVersion } from '../files/svg-version.ts';
-export interface SharedSettings { language?:Language; svgVersion?:SvgVersion; startFullscreen?:boolean }
+export interface SharedSettings { language?:Language; saveSvgVersion?:SvgVersion; svgVersion?:SvgVersion; startFullscreen?:boolean }
 export function sharedSettings(raw:unknown):SharedSettings {
   const value=raw as SharedSettings|null;
   return {...(isLanguage(value?.language)?{language:value.language}:{}),
     ...(typeof value?.startFullscreen==='boolean'?{startFullscreen:value.startFullscreen}:{}),
+    ...(isSvgVersion(value?.saveSvgVersion)?{saveSvgVersion:value.saveSvgVersion}:{}),
     ...(isSvgVersion(value?.svgVersion)?{svgVersion:value.svgVersion}:{})};
 }
 export interface GridSettings { enabled:boolean; step:number; save?:boolean }
@@ -20,6 +21,8 @@ export type DrawingTool = 'pen' | 'fountain' | 'marker' | ShapeKind;
 export interface Settings {
   version:number;
   language:Language|null;
+  saveSvgVersion:SvgVersion;
+  /** Последняя версия в экспорте. Прежние профили хранят здесь общий выбор. */
   svgVersion:SvgVersion;
   startFullscreen:boolean;
   stylePerTool:boolean;
@@ -56,7 +59,9 @@ export const DEFAULT_COLOR_CYCLE=PALETTE.slice(0,3);
 const style=():InkStyle=>({color:PALETTE[0],dashed:false,dotted:false,dotSpacing:3,dashLength:4,dashGap:3,round:true});
 const ink=():InkSettings=>({width:2.6,...style()});
 export function defaultSettings():Settings {
-  return {version:15,writingTool:'pen',language:null,startFullscreen:false,svgVersion:DEFAULT_SVG_VERSION,stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),fountain:{...ink(),pressure:.5,contrast:.8,slant:DEFAULT_NIB_SLANT},
+  return {version:15,writingTool:'pen',language:null,startFullscreen:false,
+    saveSvgVersion:DEFAULT_SVG_VERSION,svgVersion:DEFAULT_SVG_VERSION,
+    stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),fountain:{...ink(),pressure:.5,contrast:.8,slant:DEFAULT_NIB_SLANT},
     pen:{...ink(),pressure:.5,curve:0,smoothing:.25,taper:0,speed:0},
     line:ink(),arrow:{...ink(),...DEFAULT_ARROW_HEAD,both:false,doubleHead:{...DEFAULT_ARROW_HEAD}},ellipse:ink(),
     sine:{...ink(),amplitude:72,period:192},parabola:ink(),hyperbola:{...ink(),gamma:DEFAULT_GAMMA},marker:{...ink(),width:48,color:PALETTE[1],opacity:.5},
@@ -84,6 +89,7 @@ export function mergeSettings(raw:unknown):Settings {
     ?profile.colorCycle.filter(color=>typeof color==='string'&&/^#[\da-f]{6}$/i.test(color)).map(color=>color.toLowerCase()):[];
   base.colorCycle=cycle.length?cycle:[...DEFAULT_COLOR_CYCLE];
   base.language=isLanguage(profile?.language)?profile.language:null;
+  base.saveSvgVersion=isSvgVersion(profile?.saveSvgVersion)?profile.saveSvgVersion:DEFAULT_SVG_VERSION;
   base.svgVersion=isSvgVersion(profile?.svgVersion)?profile.svgVersion:DEFAULT_SVG_VERSION;
   // Новые исходные размеры один раз применяются и к прежнему профилю, в его клетках.
   if(!raw||typeof raw!=='object'||Number((raw as {version?:number}).version??0)<10){

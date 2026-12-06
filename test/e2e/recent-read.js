@@ -4,7 +4,7 @@ const assert=(v,m)=>{if(!v)throw new Error(m);};
 const choices=value=>native.testFiles('choices',{choices:value});
 const wait=async check=>{for(let i=0;i<500&&!check();i++)await test.sleep(10);assert(check(),'дождались открытия');};
 assert(app.doc.size===0&&!app.files.file&&!app.files.dirty,'после запуска холст пуст');
-assert(app.settings.svgVersion==='2.0','последняя версия SVG переживает перезапуск');
+assert(app.settings.svgVersion==='2.0'&&app.settings.saveSvgVersion==='1.1','после перезапуска сохранение и экспорт помнят разные версии SVG');
 assert((await app.platform.files.recent()).name==='рабочий.svg','история сохранилась между процессами');
 await choices({opens:[null]});assert(!await app.files.open(),'диалог открытия отменён');
 const recentPath=await native.testFiles('recent');

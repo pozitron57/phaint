@@ -183,6 +183,7 @@ export class App {
     const colorCycle=[...colors];
     await this.platform.saveSettings({...this.settings,keys:copy,colorCycle},choices);
     this.settings.colorCycle=colorCycle;
+    if(choices.saveSvgVersion)this.settings.saveSvgVersion=choices.saveSvgVersion;
     if(choices.language)this.changeLanguage(choices.language);
     this.settings.keys=copy;this.actions.setOverrides(copy);this.input.clearModifiers();
     this.toolbar.update();this.syncShortcuts();this.palette.sync();

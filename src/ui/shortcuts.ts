@@ -1,6 +1,7 @@
-// Настройки клавиш: черновик до сохранения, запись нажатием, явное разрешение конфликтов.
+// Общие настройки и клавиши: черновик до сохранения, запись нажатием, разрешение конфликтов.
 import type { SharedSettings } from '../core/settings.ts';
 import { languages, currentLanguage, t, type Language } from '../core/language.ts';
+import { SVG_VERSIONS, type SvgVersion } from '../files/svg-version.ts';
 import type { App } from '../app.ts';
 import { comboLabel, comboOf, modifierCombo, modifierName, normalizeCombo, shortcutSearchBindings, validCombo, type ActionDef } from '../core/actions.ts';
 import { SHORTCUT_GROUPS } from '../core/shortcut-info.ts';
@@ -24,9 +25,12 @@ export class ShortcutSettings {
   private save!:HTMLButtonElement;
   private busy=false;
   private choices:SharedSettings={};
-  private startFullscreen?:HTMLInputElement;
-  syncStartFullscreen():void {
-    if(this.startFullscreen)this.startFullscreen.checked=this.choices.startFullscreen??this.app.settings.startFullscreen;
+  private saveKeys!:HTMLElement;
+  syncSharedSettings():void {
+    const fullscreen=this.dialog?.querySelector<HTMLInputElement>('[name=startFullscreen]');
+    const version=this.dialog?.querySelector<HTMLSelectElement>('[name=saveSvgVersion]');
+    if(fullscreen)fullscreen.checked=this.choices.startFullscreen??this.app.settings.startFullscreen;
+    if(version)version.value=this.choices.saveSvgVersion??this.app.settings.saveSvgVersion;
   }
   private recording:{def:ActionDef;index:number;combo:string}|null=null;
   constructor(app:App){this.app=app;}
@@ -60,12 +64,17 @@ export class ShortcutSettings {
     select.value=this.choices.language??currentLanguage();
     const languageLabel=h('label',{class:'settings-language'},t('settings.language'),select);
     dialog.append(h('header',{class:'shortcut-header'},title,languageLabel,close));
+    const general=h('div',{class:'settings-general'});
     if(this.app.platform.native){
       const checkbox=h('input',{type:'checkbox',name:'startFullscreen',onchange:()=>{this.choices.startFullscreen=checkbox.checked;}});
-      this.startFullscreen=checkbox;
-      this.syncStartFullscreen();
-      dialog.append(h('label',{class:'settings-startup'},checkbox,t('settings.startFullscreen')));
+      general.append(h('label',{},checkbox,t('settings.startFullscreen')));
     }
+    const version=h('select',{name:'saveSvgVersion',onchange:()=>{this.choices.saveSvgVersion=version.value as SvgVersion;}},
+      ...SVG_VERSIONS.map(value=>h('option',{value},value)));
+    this.saveKeys=h('span',{class:'settings-save-keys'});
+    general.append(h('label',{},t('settings.saveSvgVersion'),this.saveKeys,version));
+    dialog.append(general);
+    this.syncSharedSettings();
     this.search=h('input',{type:'search',value:this.filter,placeholder:t('settings.findAnActionOrShortcut'),'aria-label':t('settings.searchShortcuts'),oninput:()=>{this.filter=this.search.value;this.rows.scrollTop=0;this.renderRows();}});
     const changed=h('input',{type:'checkbox',checked:this.changedOnly,onchange:()=>{this.changedOnly=changed.checked;this.rows.scrollTop=0;this.renderRows();}});
     const filters=h('div',{class:'shortcut-filters'},this.search,h('label',{},changed,t('settings.modifiedOnly')));
@@ -128,7 +137,11 @@ export class ShortcutSettings {
   private renderRows():void {
     const scroll=this.rows.scrollTop;
     this.rows.replaceChildren();
+    const saveKeys:string[]=[];
     for(const def of this.app.actions.list()){
+      if(def.id==='file.save'||def.id==='file.saveAs'){
+        const key=this.keys(def)[0];if(key)saveKeys.push(comboLabel(key));
+      }
       if((this.group!=='all'&&def.group!==this.group)||(this.changedOnly&&!this.changed(def)))continue;
       const groupKey=SHORTCUT_GROUPS[def.group as keyof typeof SHORTCUT_GROUPS],groupLabel=groupKey?t(groupKey):'';
       const keys=this.keys(def),description=[def.title,def.description,groupLabel].join(' ');
@@ -147,6 +160,7 @@ export class ShortcutSettings {
       const title=h('div',{class:'shortcut-title'},def.title,this.changed(def)?h('span',{class:'shortcut-changed',title:t('settings.modified')},'•'):null);
       this.rows.append(h('div',{class:'shortcut-row','data-shortcut-id':def.id},h('div',{},title,h('p',{},def.description||groupLabel)),bindings));
     }
+    this.saveKeys.textContent=saveKeys.join(' / ');
     if(!this.rows.childElementCount)this.rows.append(h('p',{class:'shortcut-empty'},t('settings.noMatches')));
     this.rows.scrollTop=scroll;
     const count=this.app.actions.list().filter(d=>this.changed(d)).length;
@@ -204,6 +218,6 @@ export class ShortcutSettings {
   }
   private close():void {
     if(this.busy)return;this.recording=null;window.removeEventListener('keydown',this.capture,true);
-    this.dialog?.close();this.dialog?.remove();this.dialog=null;this.startFullscreen=undefined;this.app.input.clearModifiers();
+    this.dialog?.close();this.dialog?.remove();this.dialog=null;this.app.input.clearModifiers();
   }
 }

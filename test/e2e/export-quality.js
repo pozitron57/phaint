@@ -1,6 +1,7 @@
 // Настройки каждого формата, действительное сжатие, прозрачность и неизменность оригинала.
 const {app,test}=window.__phaint,native=window.phaintNative;
 const assert=(value,message)=>{if(!value)throw new Error(message);};
+const wait=async check=>{for(let i=0;i<500&&!check();i++)await test.sleep(10);assert(check(),'операция завершилась');};
 const choose=choices=>native.testFiles('choices',{choices}),read=name=>native.testFiles('read',{name}),bytes=name=>native.testFiles('readBytes',{name});
 const tool=id=>app.selectTool(id,false),last=()=>[...app.doc.values()].at(-1);
 const drag=async(a,b)=>{test.pointer('pointerdown',...a,.5);test.pointer('pointermove',...b,.5);test.pointer('pointerup',...b,0);await test.idle();};
@@ -20,10 +21,9 @@ const transparent=canvas.toDataURL();app.platform.clipboardImage=async()=>({data
 app.platform.clipboardImage=clipboardImage;
 tool('arrow');await drag([160,380],[500,380]);const arrow=last();
 tool('pen');const points=Array.from({length:500},(_,i)=>[160+i*.7,430+25*Math.sin(i*.035),.4+.2*Math.sin(i*.017)]);await test.pen(points,0);await test.idle();const ink=last();
-await choose({saves:['рабочий.svg'],svgVersions:['2.0']});assert(await app.files.save(),'сохранён исходный рабочий SVG');
+await choose({saves:['рабочий.svg']});test.key('KeyS',{metaKey:true});await wait(()=>!app.files.busy);
 const original=await read('рабочий.svg'),file=app.files.file,state=app.history.state,dirty=app.files.dirty,originalObjects=[...app.doc.values()];
-assert((await native.testFiles('lastDialog')).svgVersion==='1.1'&&app.settings.svgVersion==='2.0','первое сохранение предлагает 1.1 и запоминает выбранную 2.0');
-assert(!original.includes('version="1.1"')&&original.includes(' href="data:image/png')&&!original.includes('xlink:'),'рабочий SVG 2 с картинками');
+assert(original.includes('version="1.1"')&&original.includes(' xlink:href="data:image/png'),'первый Cmd+S сохраняет SVG 1.1 по умолчанию');
 const change=(dialog,label,value)=>{
   const input=dialog.querySelector(`[aria-label="${label}"]`);
   if(input.getAttribute('role')==='radiogroup'){
@@ -35,9 +35,9 @@ const begin=async(format,name,save=false)=>{
   await choose({saves:[name]});const pending=save?app.files.save():app.files.export(),dialog=document.querySelector('.export-dialog');
   assert(dialog?.open,'настройки появились до выбора файла');change(dialog,'Формат',format);
   const version=dialog.querySelector('[aria-label="Версия SVG"]');
-  assert(version.closest('.export-version').hidden===(format!=='svg'),'кнопки версии видны только для SVG');
+  assert(version.closest('.export-version').hidden===(save||format!=='svg'),'кнопки версии видны только при экспорте SVG');
   assert([...version.querySelectorAll('button')].map(b=>b.textContent).join('|')==='SVG 1.1|SVG 2.0','две отдельные кнопки версий');
-  assert(version.querySelector('button[aria-checked=true]').value===app.settings.svgVersion,'нажата кнопка последней версии');
+  if(!save)assert(version.querySelector('button[aria-checked=true]').value===app.settings.svgVersion,'нажата кнопка последней версии экспорта');
   assert(dialog.querySelector('.export-compression').hidden===(format==='png'||format==='jpg'),'настройки качества зависят от формата');
   assert(dialog.querySelector('[aria-label="Качество JPG"]').closest('label').hidden===(format!=='jpg'),'ползунок только у JPG');
   return {pending,dialog};
@@ -49,8 +49,10 @@ const decodeImage=async(source)=>{const image=new Image();image.src=source;await
 const sizes={},paths={};
 for(const quality of ['maximum','high','compact']){
   const name=`качество-${quality}.svg`,job=await begin('svg',name);change(job.dialog,'Сжатие',({maximum:0,high:2,compact:4})[quality]);
+  if(quality==='maximum')change(job.dialog,'Версия SVG','2.0');
   if(quality==='compact')await test.shot('svg-settings');await finish(job);
   const svg=await read(name);sizes[quality]=new TextEncoder().encode(svg).length;
+  assert(svg.includes(' href="data:image/png')&&app.settings.svgVersion==='2.0'&&app.settings.saveSvgVersion==='1.1','экспорт запоминает SVG 2.0 отдельно от сохранения');
   const data=await app.files.worker.run('native',svg);assert(data?.objects.length===4&&!data.exportOptions,'нативный SVG без временных настроек');
   const [a,b]=data.objects.filter(o=>o.kind==='image'),photoImage=await decodeImage(a.source),alpha=await decodeImage(b.source);
   assert(photoImage.width===({maximum:1600,high:720,compact:360})[quality],`пиксели картинки соответствуют качеству ${quality}: ${photoImage.width}`);
@@ -111,14 +113,25 @@ const buttons=job.dialog.querySelectorAll('.export-version button');
 buttons[1].focus();buttons[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
 assert(document.activeElement===buttons[0]&&buttons[0].tabIndex===0&&buttons[0].getAttribute('aria-checked')==='true'&&buttons[1].tabIndex===-1,'стрелка переносит фокус и выбирает SVG 1.1');
 job.dialog.querySelector('.export-cancel').click();assert(!await job.pending&&app.settings.svgVersion==='2.0','отмена диалога сохраняет прежнюю версию');
-await choose({svgVersions:[null]});assert(!await app.files.save(true),'отмена выбора версии');
-await choose({svgVersions:['1.1'],saves:[null]});assert(!await app.files.save(true)&&app.settings.svgVersion==='2.0','отмена имени файла сохраняет прежнюю версию');
+await choose({saves:[null]});assert(!await app.files.save(true)&&app.settings.saveSvgVersion==='1.1','отмена имени файла сохраняет прежнюю версию');
 tool('select');app.selection.show(originalAlpha);job=await begin('svg','картинка.svg',true);
-change(job.dialog,'Версия SVG','1.1');await finish(job);
-assert((await read('картинка.svg')).includes(' xlink:href="data:image/png')&&app.settings.svgVersion==='1.1','выделение записано в SVG 1.1');
-tool('pen');await choose({svgVersions:[null]});assert(await app.files.save(),'повторный Cmd+S пропускает выбор версии');
-const legacy=await read('рабочий.svg');
-assert(legacy.includes('version="1.1"')&&legacy.includes(' xlink:href="data:image/png'),'обычный Cmd+S следует выбору при экспорте выделения');
+await finish(job);
+assert((await read('картинка.svg')).includes(' xlink:href="data:image/png')&&app.settings.svgVersion==='2.0','выделение записано в SVG 1.1 без смены версии экспорта');
+tool('pen');
+const versionDraft=()=>{
+  test.key('Comma',{metaKey:true});
+  const select=document.querySelector('.shortcut-dialog [name=saveSvgVersion]');
+  assert(select.value==='1.1'&&[...select.options].map(o=>o.value).join('|')==='1.1|2.0','настройка версии и значение по умолчанию');
+  select.value='2.0';select.dispatchEvent(new Event('change'));
+};
+versionDraft();document.querySelector('.shortcut-close').click();
+assert(app.settings.saveSvgVersion==='1.1','отмена настроек сохранила версию');
+versionDraft();await test.frames(2);await test.shot('save-version');
+document.querySelector('.shortcut-dialog footer .primary').click();await wait(()=>!app.shortcuts.open);
+assert((await native.testKeys('settings')).saveSvgVersion==='2.0','настройка сохранена на диск');
+await choose({saves:['новый.svg']});test.key('KeyS',{metaKey:true,shiftKey:true});await wait(()=>!app.files.busy);
+const modern=await read('новый.svg');
+assert(!modern.includes('version="1.1"')&&modern.includes(' href="data:image/png')&&!modern.includes('xlink:'),'Cmd+Shift+S использует SVG 2.0 из настроек');
 const rendered=async svg=>{
   const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
   try{
@@ -126,5 +139,5 @@ const rendered=async svg=>{
     ctx.drawImage(image,0,0);return canvas.toDataURL();
   }finally{URL.revokeObjectURL(url);}
 };
-assert(await rendered(legacy)===await rendered(original),'оба рабочих SVG дают одинаковые пиксели');
+assert(await rendered(modern)===await rendered(original),'оба рабочих SVG дают одинаковые пиксели');
 return {ok:true,sizes,paths};

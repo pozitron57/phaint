@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WindowSettings } from '../electron/settings.ts';
 import { recoverySlots } from '../electron/recovery.ts';
+import { mergeSettings, sharedSettings } from '../src/core/settings.ts';
 
 test('окна: старый снимок настроек сохраняет независимые изменения соседнего окна', async () => {
   const root=await mkdtemp(join(tmpdir(),'phaint-windows-'));
@@ -55,7 +56,15 @@ test('язык: прежний профиль, соседнее окно и по
   } finally { await rm(root,{recursive:true,force:true}); }
 });
 
-test('версия SVG: один выбор между окнами и перезапусками', async () => {
+test('версии SVG: прежний выбор остаётся в экспорте, сохранение начинается с 1.1', () => {
+  const old=mergeSettings({svgVersion:'2.0'});
+  assert.equal(old.saveSvgVersion,'1.1');
+  assert.equal(old.svgVersion,'2.0');
+  assert.equal(mergeSettings({saveSvgVersion:'3.0'}).saveSvgVersion,'1.1');
+  assert.deepEqual(sharedSettings({saveSvgVersion:'3.0',svgVersion:'2.0'}),{svgVersion:'2.0'});
+});
+
+test('версии SVG: независимый выбор для сохранения и экспорта между окнами и перезапусками', async () => {
   const root=await mkdtemp(join(tmpdir(),'phaint-svg-version-'));
   try {
     const path=join(root,'settings.json');
@@ -65,7 +74,11 @@ test('версия SVG: один выбор между окнами и пере�
     await store.save(1,a,{svgVersion:'2.0'});
     await store.save(2,b);
     assert.equal((await new WindowSettings(path).load(3)).svgVersion,'2.0');
+    await store.save(1,a,{saveSvgVersion:'2.0'});
     await store.save(2,b,{svgVersion:'1.1'});
-    assert.equal((await store.load(4)).svgVersion,'1.1');
+    await store.save(2,b);
+    const saved=await new WindowSettings(path).load(4);
+    assert.equal(saved.svgVersion,'1.1');
+    assert.equal(saved.saveSvgVersion,'2.0');
   } finally { await rm(root,{recursive:true,force:true}); }
 });

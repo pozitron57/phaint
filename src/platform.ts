@@ -133,7 +133,8 @@ export function getPlatform(): Platform {
     saveSettings: async (data, choice) => {
       try {
         const shared={...sharedSettings(browserSettings()),...choice};
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({...data as object, language:shared.language ?? null, svgVersion:shared.svgVersion ?? DEFAULT_SVG_VERSION}));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({...data as object, language:shared.language ?? null,
+          saveSvgVersion:shared.saveSvgVersion ?? DEFAULT_SVG_VERSION, svgVersion:shared.svgVersion ?? DEFAULT_SVG_VERSION}));
       } catch {
         // Хранилище недоступно — настройки просто не сохранятся.
       }

@@ -16,7 +16,6 @@ import { isPdfPage, usesMultiply, type Obj } from '../core/types.ts';
 import { exportSize } from './codec.ts';
 import { browserPdf, chooseExport, rasterExport, type ExportChoice } from './export.ts';
 import { VECTOR_QUALITY, vectorOptions, exportHasGrid } from './export-options.ts';
-import type { SvgVersion } from './svg-version.ts';
 import type { FileWriteStats, LastFileWrite, SvgFileResult } from './file-stats.ts';
 import { preferredExport } from './names.ts';
 import { openImage } from './image-import.ts';
@@ -160,19 +159,20 @@ export class DocumentSession {
       return this.exportData(data,selected.length);
     });
   }
-  private async rememberSvgVersion(svgVersion:SvgVersion):Promise<void> {
-    this.app.settings.svgVersion=svgVersion;
-    try { await this.app.flushSettings({svgVersion}); }
-    catch (error) { console.error(error); }
-  }
   private async rememberExport({svgVersion,...choice}:ExportChoice,svgOnly:boolean):Promise<void> {
     const format=svgOnly?this.app.settings.export.format:choice.format;
     this.app.settings.export={...choice,format};this.app.settingsChanged();
-    if(choice.format==='svg')await this.rememberSvgVersion(svgVersion);
+    if(!svgOnly && choice.format==='svg'){
+      this.app.settings.svgVersion=svgVersion;
+      try { await this.app.flushSettings({svgVersion}); }
+      catch (error) { console.error(error); }
+    }
   }
   private async exportData(data:DocumentData,selected:number,svgOnly=false):Promise<boolean> {
     const scope = selected ? 'selection' : 'drawing';
-    const initial={...this.app.settings.export,svgVersion:this.app.settings.svgVersion,format:this.exportFormats[scope] ?? preferredExport(this.file?.name,this.app.settings.export.format)};
+    const {settings}=this.app;
+    const initial={...settings.export,svgVersion:svgOnly?settings.saveSvgVersion:settings.svgVersion,
+      format:this.exportFormats[scope] ?? preferredExport(this.file?.name,settings.export.format)};
     const pdfPages=data.pdf&&this.app.platform.files.annotatedPdf?data.objects.filter(isPdfPage).length:0;
     const withoutGrid=exportSize({...data,grid:{...data.grid,save:false}}),withGrid=exportSize({...data,grid:{...data.grid,save:true}});
     const choice=await chooseExport(withoutGrid.width,withoutGrid.height,selected,initial,svgOnly,{visible:data.grid.enabled,...withGrid},pdfPages);
@@ -259,13 +259,11 @@ export class DocumentSession {
   }
   private async saveCore(saveAs: boolean): Promise<boolean> {
     this.app.input.finishCurrent();
-    const target = await this.app.platform.files.chooseSave(this.file, saveAs, false, this.app.settings.svgVersion);
-    if (!target) return false;
-    const {svgVersion,...file}=target;
+    const file = await this.app.platform.files.chooseSave(this.file, saveAs);
+    if (!file) return false;
     const state = this.app.history.state, grid = this.gridKey();
-    const data = {...this.snapshot(),svgVersion:svgVersion ?? this.app.settings.svgVersion};
+    const data = {...this.snapshot(),svgVersion:this.app.settings.saveSvgVersion};
     const stats=await this.process(t('file.saving'), op=>this.write(file,data,op));
-    if(svgVersion)await this.rememberSvgVersion(svgVersion);
     this.lastWrite={...stats,name:file.name,action:'save'};
     if (!this.file) {
       for (const scope of ['drawing', 'selection'] as const) {

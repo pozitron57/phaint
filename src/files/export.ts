@@ -119,7 +119,7 @@ export function chooseExport(width:number,height:number,selected:number,settings
       includeGrid.disabled=!grid?.visible||originalPages;includeGrid.checked=gridIncluded;gridLabel.style.opacity=includeGrid.disabled?'.5':'';
       includeGrid.title=originalPages?t('export.gridUnavailableForPages'):!grid?.visible?t('export.theGridIsHiddenPressGOnThe'):'';
       widthSlider.max=widthNumber.max=String(rasterWidthLimit(width,height));
-      versionRow.hidden=f!=='svg';pdfLayout.label.hidden=f!=='pdf'||!pdfPages;
+      versionRow.hidden=svgOnly||f!=='svg';pdfLayout.label.hidden=f!=='pdf'||!pdfPages;
       compressionGroup.hidden=geometryNote.hidden=!vector;widthLabel.hidden=vector;jpegLabel.hidden=f!=='jpg';pngLabel.hidden=f!=='png';editLabel.hidden=svgoLabel.hidden=editingNote.hidden=f!=='svg';
       if(vector){
         const options=draft[f],level=vectorCompression(options),values=vectorOptions(options);
