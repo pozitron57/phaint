@@ -1,5 +1,5 @@
 // Ветвь pV^γ = const в системе координат рисунка. После касания фигура хранит свой ноль и базис.
-import { matApply, type Mat, type Pt } from './geom.ts';
+import { matApply, matInvert, type Mat, type Pt } from './geom.ts';
 import type { Obj } from './types.ts';
 
 export interface PvArc {
@@ -38,6 +38,73 @@ export function pvThrough(p: Pt, gamma: number): PvArc | undefined {
 
 export function pvPoint(diagonal: number, gamma: number, ratio: number): Pt {
   return {x: diagonal * ratio, y: diagonal * ratio ** -gamma};
+}
+
+/** Смещение от места захвата сохраняет положение ручки даже при касании за край.
+ * Переход через собственную ось X меняет сторону ветви и её биссектрисы. */
+export function dragPvScale(frame: Mat, diagonal: number, delta: Pt) {
+  const handle = matApply(frame,diagonal,diagonal);
+  const target = matApply(matInvert(frame),handle.x+delta.x,handle.y+delta.y);
+  if (target.y < 0) frame = {...frame,c:-frame.c,d:-frame.d};
+  // Проекция на биссектрису с учётом поворота и растяжения самой фигуры.
+  const x = Math.max(0,target.x), y = Math.abs(target.y);
+  const u = frame.a+frame.c, v = frame.b+frame.d;
+  const d = ((frame.a*x+frame.c*y)*u+(frame.b*x+frame.d*y)*v)/(u*u+v*v);
+  return {frame,diagonal:Math.max(1e-6,d)};
+}
+
+/** Точка дуги у биссектрисы. У одностороннего участка это один из концов. */
+export function pvNearDiagonal({start,end}: PvArc): number {
+  return Math.max(Math.min(start,end),Math.min(1,Math.max(start,end)));
+}
+
+/** Ограничиваем только жест жёлтой ручки. Матрица, окно и клетка даны в пикселях
+ * устройства, поэтому граница продолжает совпадать с экраном при повороте холста. */
+export function fitPvArc(arc: PvArc, gamma: number, frame: Mat, width: number, height: number, cell: number): PvArc | undefined {
+  const margin = Math.min(1.5*cell, Math.min(width,height)/6);
+  // Если между нулём и краем меньше нескольких клеток, оставляем место для переворота.
+  const inset = (room: number) => room > 0 ? Math.min(margin,room/2) : margin;
+  const left = inset(frame.e), top = inset(frame.f);
+  const right = width-inset(width-frame.e), bottom = height-inset(height-frame.f);
+  const near = pvNearDiagonal(arc);
+  let min = 1e-6, max = Infinity;
+  // Оставляем немного места между ручками в углу. При сдвиге вида ноль может
+  // быть за окном, тогда у допустимого масштаба появляется и нижняя граница.
+  const limit = (origin: number, speed: number, lo: number, hi: number) => {
+    if (Math.abs(speed)<1e-12) {
+      if (origin<lo || origin>hi) max = 0;
+      return;
+    }
+    const gap = Math.min(margin/3,Math.abs(hi-origin)/4,Math.abs(lo-origin)/4);
+    const a = (lo+gap-origin)/speed, b = (hi-gap-origin)/speed;
+    min = Math.max(min,Math.min(a,b));
+    max = Math.min(max,Math.max(a,b));
+  };
+  // Внутри должны остаться жёлтый квадрат и хотя бы ближайшая к нему точка дуги.
+  for (const ratio of near===1 ? [1] : [1,near]) {
+    const p = pvPoint(1,gamma,ratio);
+    limit(frame.e,frame.a*p.x+frame.c*p.y,left,right);
+    limit(frame.f,frame.b*p.x+frame.d*p.y,top,bottom);
+  }
+  if (min>max) return;
+  const diagonal = Math.max(min,Math.min(max,arc.diagonal));
+  const inside = (ratio: number) => {
+    const p = pvPoint(diagonal,gamma,ratio), q = matApply(frame,p.x,p.y);
+    return q.x>=left && q.x<=right && q.y>=top && q.y<=bottom;
+  };
+  // Дошедший до края конец скользит вдоль него. Ищем пересечение на самой
+  // кривой, сохраняя оба направления рисования и точный показатель адиабаты.
+  const trim = (ratio: number) => {
+    if (inside(ratio)) return ratio;
+    let good = near, bad = ratio;
+    for (let i=0;i<36;i++) {
+      const mid = Math.sqrt(good*bad);
+      if (inside(mid)) good = mid;
+      else bad = mid;
+    }
+    return good;
+  };
+  return {diagonal,start:trim(arc.start),end:trim(arc.end)};
 }
 
 export function pvPoints(arc: PvArc, gamma: number, frame: Mat, width: number): Float32Array {

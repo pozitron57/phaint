@@ -1,7 +1,7 @@
 // Изотермы и адиабаты на общих осях. Подсказки и привязки не добавляют объектов в документ.
 import type { App } from '../app.ts';
 import { matApply, matInvert, matMul, type Mat, type Pt } from '../core/geom.ts';
-import { nearestPvRatio, pvIntersection, pvPoint, pvPoints, pvThrough, type PvArc, type PvAxes } from '../core/pv.ts';
+import { nearestPvRatio, pvIntersection, pvNearDiagonal, pvPoint, pvPoints, pvThrough, type PvArc, type PvAxes } from '../core/pv.ts';
 import { identity } from '../core/shapes.ts';
 import { gridSnap, snapPoint } from '../core/snap.ts';
 import type { StrokeObj } from '../core/types.ts';
@@ -109,18 +109,17 @@ export function drawPvGuide(ctx: CanvasRenderingContext2D, app: App, axes: PvAxe
   ctx.restore();
 }
 
-/** За пределами выбранного участка показываем продолжение до ручки на биссектрисе. */
+/** Биссектриса от нуля и, если нужно, продолжение дуги до жёлтой ручки. */
 export function drawPvControls(ctx: CanvasRenderingContext2D, app: App, o: StrokeObj): void {
   const {frame,pv,gamma} = o.shape!;
   if (!pv) return;
-  const {diagonal,start,end} = pv, px = 1/app.view.scale;
-  const nearest = Math.max(Math.min(start,end), Math.min(1,Math.max(start,end)));
+  const {diagonal} = pv, px = 1/app.view.scale;
+  const nearest = pvNearDiagonal(pv);
   ctx.save();
   app.renderer.place(ctx,o.ox,o.oy);
   ctx.strokeStyle = '#315ca8'; ctx.lineWidth = px; ctx.setLineDash([4*px,4*px]);
   if (nearest !== 1) trace(ctx,{diagonal,start:nearest,end:1},gamma??1,frame);
-  const delta = 22*px / Math.hypot(frame.a+frame.c,frame.b+frame.d);
-  const a = matApply(frame,diagonal-delta,diagonal-delta), b = matApply(frame,diagonal+delta,diagonal+delta);
-  ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+  const handle = matApply(frame,diagonal,diagonal);
+  ctx.beginPath(); ctx.moveTo(frame.e,frame.f); ctx.lineTo(handle.x,handle.y); ctx.stroke();
   ctx.restore();
 }

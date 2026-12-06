@@ -244,10 +244,9 @@ export class App {
     if(id==='line'||id==='arrow')this.lineMode=id;
     if(id==='hyperbola'||id==='adiabat'){
       this.hyperbolaMode=id;
-      const selected=this.selection?.selected;
-      if(this.selection?.objects.length===1&&selected?.kind==='stroke'&&selected.shape?.kind==='coordinates'){
-        this.curveAxesId=selected.id;
-      }
+      // Касание стрелки может выделить целую группу с подписями и графиками.
+      const axes=this.selection?.objects.filter(o=>o.kind==='stroke'&&o.shape?.kind==='coordinates');
+      if(axes?.length===1)this.curveAxesId=axes[0].id;
     }
     this.tool=id==='pen'||id==='fountain'||id==='marker'?new PenTool(this,id):id==='eraser'?new EraserTool(this):id==='select'?new SelectTool(this):id==='space'?new SpaceTool(this):new ShapeTool(this,id);
     if((id==='pen'||id==='fountain')&&this.settings.writingTool!==id){

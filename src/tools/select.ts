@@ -19,7 +19,7 @@ import { selectionMoveAnchor } from '../view/move-anchor.ts';
 import { enclosedObjects, includeGroupMembers, selectionUnit, withoutOuterGroup } from '../core/groups.ts';
 import { recoloredPaint, recolorSvg } from '../files/svg-edit.ts';
 import { splitSvgText } from '../files/svg-letters.ts';
-import { pvPoint } from '../core/pv.ts';
+import { dragPvScale, fitPvArc, pvPoint } from '../core/pv.ts';
 import { drawPvControls, pvEnd } from './pv.ts';
 
 const DRAG_THRESHOLD = 5; // экранные пиксели
@@ -357,12 +357,16 @@ export class SelectTool implements Tool {
         controls[index]=matApply(matInvert(shape.frame),old.x+p.x-a.x,old.y+p.y-a.y);shape.controls=controls;
       }
       if(shape.pv){
+        if(unchanged){this.app.history.cancelGroup(this.group);return;}
         const arc=shape.pv;
         const frame={...shape.frame,e:o.ox+shape.frame.e,f:o.oy+shape.frame.f};
         if(this.mode==='pvScale'){
-          const dx=frame.a+frame.c,dy=frame.b+frame.d;
-          const delta=((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy);
-          shape.pv={...arc,diagonal:Math.max(1e-6,arc.diagonal+delta)};
+          const next=dragPvScale(shape.frame,arc.diagonal,{x:p.x-a.x,y:p.y-a.y});
+          const screen=matMul(view.matrix(),{...next.frame,e:frame.e,f:frame.f});
+          const fitted=fitPvArc({...arc,diagonal:next.diagonal},shape.gamma??1,screen,view.width,view.height,grid.step*view.scale*view.dpr);
+          if(!fitted)return; // За видимыми границами оставляем последнее доступное положение.
+          shape.frame=next.frame;
+          shape.pv=fitted;
         }else{
           const key=this.mode==='startpoint'?'start':'end', gamma=shape.gamma??1;
           const old=pvPoint(arc.diagonal,gamma,arc[key]);
@@ -371,7 +375,7 @@ export class SelectTool implements Tool {
           const {ratio}=pvEnd(this.app,frame,arc,gamma,target,gridModifier);
           shape.pv={...arc,[key]:ratio};
         }
-        if(unchanged||Math.abs(shape.pv.diagonal-arc.diagonal)<1e-9&&
+        if(shape.frame===o.shape.frame&&Math.abs(shape.pv.diagonal-arc.diagonal)<1e-9&&
            Math.abs(shape.pv.start/arc.start-1)+Math.abs(shape.pv.end/arc.end-1)<1e-9){
           this.app.history.cancelGroup(this.group);return;
         }
