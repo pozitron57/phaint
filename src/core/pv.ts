@@ -40,16 +40,23 @@ export function pvPoint(diagonal: number, gamma: number, ratio: number): Pt {
   return {x: diagonal * ratio, y: diagonal * ratio ** -gamma};
 }
 
+/** Точка задана в системе фигуры. Знаки храним в направлениях осей, чтобы
+ * и в зеркальных четвертях возводить в дробную степень только положительное число. */
+export function pvQuadrant(frame: Mat, p: Pt): Mat {
+  if (p.x >= 0 && p.y >= 0) return frame;
+  const sx = p.x < 0 ? -1 : 1, sy = p.y < 0 ? -1 : 1;
+  return {...frame,a:frame.a*sx,b:frame.b*sx,c:frame.c*sy,d:frame.d*sy};
+}
+
 /** Смещение от места захвата сохраняет положение ручки даже при касании за край.
- * Переход через собственную ось X меняет сторону ветви и её биссектрисы. */
+ * Переход через любую из осей отражает ветвь и её биссектрису. */
 export function dragPvScale(frame: Mat, diagonal: number, delta: Pt) {
   const handle = matApply(frame,diagonal,diagonal);
-  const target = matApply(matInvert(frame),handle.x+delta.x,handle.y+delta.y);
-  if (target.y < 0) frame = {...frame,c:-frame.c,d:-frame.d};
+  const x = handle.x+delta.x, y = handle.y+delta.y;
+  frame = pvQuadrant(frame,matApply(matInvert(frame),x,y));
   // Проекция на биссектрису с учётом поворота и растяжения самой фигуры.
-  const x = Math.max(0,target.x), y = Math.abs(target.y);
   const u = frame.a+frame.c, v = frame.b+frame.d;
-  const d = ((frame.a*x+frame.c*y)*u+(frame.b*x+frame.d*y)*v)/(u*u+v*v);
+  const d = ((x-frame.e)*u+(y-frame.f)*v)/(u*u+v*v);
   return {frame,diagonal:Math.max(1e-6,d)};
 }
 

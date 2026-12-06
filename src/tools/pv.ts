@@ -1,7 +1,7 @@
 // Изотермы и адиабаты на общих осях. Подсказки и привязки не добавляют объектов в документ.
 import type { App } from '../app.ts';
 import { matApply, matInvert, matMul, type Mat, type Pt } from '../core/geom.ts';
-import { nearestPvRatio, pvIntersection, pvNearDiagonal, pvPoint, pvPoints, pvThrough, type PvArc, type PvAxes } from '../core/pv.ts';
+import { nearestPvRatio, pvIntersection, pvNearDiagonal, pvPoint, pvPoints, pvQuadrant, pvThrough, type PvArc, type PvAxes } from '../core/pv.ts';
 import { identity } from '../core/shapes.ts';
 import { gridSnap, snapPoint } from '../core/snap.ts';
 import type { StrokeObj } from '../core/types.ts';
@@ -30,31 +30,41 @@ function* nearbyCurves(app: App, frame: Mat, p: Pt, gamma: number) {
 }
 
 /** На уже проведённой кривой можно начать следующий процесс точно между узлами. */
-export function pvStart(app: App, axes: PvAxes, world: Pt, gamma: number, alt: boolean): PvArc | undefined {
-  const {frame} = axes, inv = matInvert(frame);
-  const raw = matApply(inv,world.x,world.y);
-  const {snapToGrid,grid} = app.settings;
-  const anchor = gridSnap(snapToGrid,alt) ? snapPoint(world,grid.step) : world;
-  let local = matApply(inv,anchor.x,anchor.y);
+function nearbyStart(app: App, frame: Mat, raw: Pt, gamma: number): Pt | undefined {
   let best = SNAP_PX / app.view.scale;
-  let endpoint: Pt | undefined, endDistance = best;
-  if (!alt) {
-    for (const c of nearbyCurves(app,frame,raw,gamma)) {
-      // Вблизи конца начинаем в самом состоянии газа, чтобы не оставлять короткий хвост.
-      for (const x of [c.minX,c.maxX]) {
-        const q = pvPoint(c.diagonal,c.gamma,x/c.diagonal);
-        const distance = Math.hypot(q.x-raw.x,q.y-raw.y);
-        if (distance < endDistance) { endDistance = distance; endpoint = q; }
-      }
-      if (endpoint) continue;
-      const ratio = nearestPvRatio(raw,c.diagonal,c.gamma,frame);
-      const x = Math.max(c.minX,Math.min(c.maxX,c.diagonal*ratio));
+  let endpoint: Pt | undefined, point: Pt | undefined, endDistance = best;
+  for (const c of nearbyCurves(app,frame,raw,gamma)) {
+    // Вблизи конца начинаем в самом состоянии газа, чтобы не оставлять короткий хвост.
+    for (const x of [c.minX,c.maxX]) {
       const q = pvPoint(c.diagonal,c.gamma,x/c.diagonal);
       const distance = Math.hypot(q.x-raw.x,q.y-raw.y);
-      if (distance < best) { best = distance; local = q; }
+      if (distance < endDistance) { endDistance = distance; endpoint = q; }
     }
+    if (endpoint) continue;
+    const ratio = nearestPvRatio(raw,c.diagonal,c.gamma,frame);
+    const x = Math.max(c.minX,Math.min(c.maxX,c.diagonal*ratio));
+    const q = pvPoint(c.diagonal,c.gamma,x/c.diagonal);
+    const distance = Math.hypot(q.x-raw.x,q.y-raw.y);
+    if (distance < best) { best = distance; point = q; }
   }
-  return pvThrough(endpoint??local,gamma);
+  return endpoint??point;
+}
+
+/** Кривую ищем в четверти пера. Если прилипли к сетке, четверть задаёт сам узел. */
+export function pvStart(app: App, axes: PvAxes, world: Pt, gamma: number, alt: boolean) {
+  const inv = matInvert(axes.frame);
+  const raw = matApply(inv,world.x,world.y);
+  let frame = pvQuadrant(axes.frame,raw);
+  let point = alt ? undefined : nearbyStart(app,frame,{x:Math.abs(raw.x),y:Math.abs(raw.y)},gamma);
+  if (!point) {
+    const {snapToGrid,grid} = app.settings;
+    const anchor = gridSnap(snapToGrid,alt) ? snapPoint(world,grid.step) : world;
+    const local = matApply(inv,anchor.x,anchor.y);
+    frame = pvQuadrant(axes.frame,local);
+    point = {x:Math.abs(local.x),y:Math.abs(local.y)};
+  }
+  const pv = pvThrough(point,gamma);
+  if (pv) return {pv,frame:{...frame,e:0,f:0}};
 }
 
 /** В пределах допуска конец попадает в математическое пересечение с видимой частью соседней дуги. */
@@ -82,18 +92,22 @@ function trace(ctx: CanvasRenderingContext2D, arc: PvArc, gamma: number, frame: 
   ctx.stroke();
 }
 
-export function drawPvGuide(ctx: CanvasRenderingContext2D, app: App, axes: PvAxes, arc: PvArc | undefined,
+export function drawPvGuide(ctx: CanvasRenderingContext2D, app: App, axes: PvAxes, branch: {frame: Mat; pv?: PvArc} | undefined,
     gamma: number, snapped: boolean): void {
   const {frame,width,height} = axes, px = 1/app.view.scale;
   ctx.save();
   app.renderer.place(ctx,frame.e,frame.f);
+  ctx.save();
   ctx.transform(frame.a,frame.b,frame.c,frame.d,0,0);
   ctx.lineWidth = 6*px;
   ctx.strokeStyle = 'rgba(49,110,210,.22)';
   ctx.beginPath(); ctx.moveTo(width,0); ctx.lineTo(0,0); ctx.lineTo(0,height); ctx.stroke();
+  ctx.restore();
   ctx.strokeStyle = '#315ca8'; ctx.lineWidth = 1.5*px;
   ctx.beginPath(); ctx.arc(0,0,5*px,0,2*Math.PI); ctx.stroke();
-  if (arc) {
+  if (branch?.pv) {
+    const {frame:m,pv:arc} = branch;
+    ctx.transform(m.a,m.b,m.c,m.d,0,0);
     const {diagonal} = arc;
     const start = Math.min(arc.start,arc.end,(diagonal/height)**(1/gamma));
     const end = Math.max(arc.start,arc.end,width/diagonal);

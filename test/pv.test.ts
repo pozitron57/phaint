@@ -65,7 +65,7 @@ test('pV: диагональная ручка растягивает оба ко
   }
 });
 
-test('pV: жёлтая ручка отражает ветвь относительно собственной оси X и возвращает её обратно',()=>{
+test('pV: жёлтая ручка отражает ветвь через каждую ось и через ноль даже после поворота',()=>{
   for(const frame of [{...identity(),d:-1},{a:.8,b:.6,c:1.2,d:-1.6,e:35,f:-24}]){
     const drag=(x:number,y:number)=>({x:frame.a*x+frame.c*y,y:frame.b*x+frame.d*y});
     const above=dragPvScale(frame,120,drag(40,40));
@@ -75,9 +75,17 @@ test('pV: жёлтая ручка отражает ветвь относител
     assert.deepEqual(below.frame,{...frame,c:-frame.c,d:-frame.d});
     const back=dragPvScale(below.frame,140,drag(-20,260));
     near(back.diagonal,120);assert.deepEqual(back.frame,frame);
+    const left=dragPvScale(frame,120,drag(-240,0));
+    near(left.diagonal,120);
+    assert.deepEqual(left.frame,{...frame,a:-frame.a,b:-frame.b});
+    const right=dragPvScale(left.frame,120,drag(240,0));
+    near(right.diagonal,120);assert.deepEqual(right.frame,frame);
     const throughZero=dragPvScale(frame,120,drag(-240,-240));
-    assert.ok(throughZero.diagonal>1);
-    assert.deepEqual(throughZero.frame,below.frame);
+    near(throughZero.diagonal,120);
+    assert.deepEqual(throughZero.frame,{...frame,a:-frame.a,b:-frame.b,c:-frame.c,d:-frame.d});
+    const acrossX=dragPvScale(left.frame,120,drag(0,-240));
+    assert.deepEqual(acrossX.frame,throughZero.frame);
+    near(acrossX.diagonal,120);
   }
 });
 
@@ -99,9 +107,9 @@ test('pV: каждый конец останавливается в полуто
 });
 
 test('pV: концы видны на повёрнутом холсте при увеличении, отражении и смещении нуля',()=>{
-  for(const sign of [-1,1])for(const angle of [0,Math.PI/8,Math.PI/2,Math.PI]){
+  for(const sx of [-1,1])for(const sy of [-1,1])for(const angle of [0,Math.PI/8,Math.PI/2,Math.PI]){
     const c=2*Math.cos(angle),s=2*Math.sin(angle);
-    const frame={a:c,b:s,c:-sign*s,d:sign*c,e:970,f:680};
+    const frame={a:sx*c,b:sx*s,c:-sy*s,d:sy*c,e:970,f:680};
     const arc=fitPvArc({diagonal:450,start:.2,end:6},5/3,frame,2000,1500,48)!;
     assert.ok(arc.start<arc.end);
     for(const ratio of [arc.start,arc.end]){

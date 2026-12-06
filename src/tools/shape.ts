@@ -61,20 +61,12 @@ export class ShapeTool implements Tool {
     const axes=this.axes;
     if(axes){
       const gamma=this.id==='adiabat'?this.app.settings.hyperbola.gamma:1;
-      const arc=pvStart(this.app,axes,this.start,gamma,this.alt);
-      if(arc){
-        this.shape.pv=arc;
-        this.shape.frame={...axes.frame,e:0,f:0};
-        this.origin={x:axes.frame.e,y:axes.frame.f};
-        this.tip=this.start;
-      }else{
-        // Вне положительной четверти можно рисовать отдельно от графика.
-        // Если узел попал на саму ось, подсказываем, где начать процесс.
-        const local=matApply(matInvert(axes.frame),this.start.x,this.start.y);
-        if(local.x>=-1e-6&&local.y>=-1e-6){
-          this.cancel();this.app.hud.toast(t('tool.insideAxes'));return;
-        }
-      }
+      const branch=pvStart(this.app,axes,this.start,gamma,this.alt);
+      if(!branch){this.cancel();this.app.hud.toast(t('tool.insideAxes'));return;}
+      this.shape.pv=branch.pv;
+      this.shape.frame=branch.frame;
+      this.origin={x:axes.frame.e,y:axes.frame.f};
+      this.tip=this.start;
     }
     this.app.renderer.settle();this.app.renderer.busy=true;this.update();
     this.app.renderer.setLive(this.draw);
@@ -189,8 +181,8 @@ export class ShapeTool implements Tool {
       const gamma=this.id==='adiabat'?this.app.settings.hyperbola.gamma:1;
       const hover=this.app.input.hoverPoint;
       const point=hover&&this.app.view.toWorld(hover.x,hover.y);
-      const arc=this.start?this.shape.pv:point?pvStart(this.app,axes,point,gamma,this.alt):undefined;
-      drawPvGuide(ctx,this.app,axes,arc,gamma,this.intersection);
+      const branch=this.start?this.shape:point?pvStart(this.app,axes,point,gamma,this.alt):undefined;
+      drawPvGuide(ctx,this.app,axes,branch,gamma,this.intersection);
     }
     if(!this.start)return;const o=this.object(0,0);this.app.renderer.place(ctx,o.ox,o.oy);ctx.fillStyle=o.color;ctx.fill(objPath(o));
   };

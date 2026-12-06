@@ -27,11 +27,13 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 
 For handwritten labels, choose **Fountain pen** beside the regular pen or press **F**. Try writing a lowercase “u” and “o” with steady pressure. Pull down and slightly left for a broad stroke, then rise for a fine connecting line. Press **B** to see a handwriting sample. Adjust **Stroke contrast** to change the difference between broad and fine strokes, or **Nib slant** to rotate the broad direction to suit your hand. Width and pressure sensitivity are saved with the nib. **D** selects the regular pen. Press **F** again to return to the previous tool.
 
-## Draw a Carnot cycle
+## Hyperbolas and the Carnot cycle
 
-Draw axes with **C** or select existing axes with **X**. Press **H** and hover between the axes. Touch down to set the start of the faint isotherm and trace the curve to the desired endpoint. Hold **Option** as you touch down to start between grid points.
+Draw axes with **C** or select existing axes with **X**. Press **H** and hover in any of the four quadrants. Touch down to set the start of the faint hyperbola and trace the curve to the desired endpoint. Hold **Option** as you touch down to start between grid points.
 
-Draw a second isotherm. Press **Shift+H** and connect the isotherms with two adiabats. The endpoint snaps to a nearby intersection and the circle turns yellow. Use **X** to drag the ends of the isotherms to the intersections. The yellow square on the angle bisector scales the entire arc about the origin.
+In **X**, the yellow square on the angle bisector scales the entire arc about the origin. Drag the square across either axis to reflect the branch or through the origin to move it to the opposite quadrant.
+
+For a Carnot cycle, draw two isotherms in the first quadrant. Press **Shift+H** and connect the isotherms with two adiabats. The endpoint snaps to a nearby intersection and the circle turns yellow. Use **X** to drag the ends of the isotherms to the intersections.
 
 ## Adjust the board
 

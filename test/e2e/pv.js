@@ -70,8 +70,8 @@ app.hud.clearToast();await test.idle();await test.shot('handles');
 test.key('Escape');await drag(xy(0,280),xy(0,280));
 assert(app.selection.selected.id===axes.id,'выбор осей пером в X');
 test.key('KeyH');assert(app.tool.axes,'явный выбор осей после открытия');
-await drag(xy(-48,480),xy(-96,408));
-assert(!last().shape.pv&&app.tool.axes,'свободная ветвь вне четверти сохраняет активные оси для графика');
+await drag(xy(-48,480),xy(-96,240));
+assert(last().shape.pv&&same(ends(last())[1],xy(-96,240))&&app.tool.axes,'начало слева от осей задаёт вторую четверть');
 test.key('Escape');assert(!app.tool.axes,'Esc между жестами освобождает инструмент');
 await drag(xy(576,504),xy(696,312));
 const free=last();
@@ -138,4 +138,46 @@ test.key('KeyH',{shiftKey:true});
 assert(app.tool.axes?.frame.e===first.ox,'после Esc Shift+H находит оси в группе');
 pointer('pointermove',xy(120,288),{buttons:0});await test.idle();
 await test.shot('reselect',{x:124,y:160,width:530,height:590});
+
+// Четыре ветви с общим нулём. Отрицательные полуоси на рисунке обозначены прямыми.
+app.doc.replace([]);app.history.clear();
+const q=(x,y)=>({x:648+x,y:408-y});
+test.key('KeyL');app.chooseColor('#435269');
+await drag(q(-384,0),q(0,0));await drag(q(0,-336),q(0,0));
+test.key('KeyC');await drag(q(0,336),q(384,0));test.key('KeyH');
+await drag(q(0,-192),q(-96,-72));
+assert(app.doc.size===3&&app.tool.axes,'на продолжении оси нет вырожденной или свободной ветви');
+const branches=[];
+for(const [sx,sy] of [[1,1],[-1,1],[-1,-1],[1,-1]]){
+  app.chooseColor(sx===sy?'#315ca8':'#be5344');
+  const a=q(sx*72,sy*288),b=q(sx*288,sy*72),start=offset(a,3,-4);
+  pointer('pointermove',start,{buttons:0});await test.frames(3);
+  assert(liveAlpha(q(sx*144,sy*144))&&!liveAlpha(q(-sx*144,sy*144)),'бледная ветвь в четверти пера');
+  assert(liveAlpha(q(96,0))&&!liveAlpha(q(-96,0)),'подсвечиваются сами оси C');
+  await drag(start,b);
+  const o=last();branches.push(o);
+  assert(o.shape.pv&&o.ox===648&&o.oy===408&&o.shape.frame.a===sx&&o.shape.frame.d===-sy,'общий ноль и знаки осей четверти');
+  assert(same(ends(o)[0],a)&&same(ends(o)[1],b),'начало в узле и точный конец в каждой четверти');
+}
+test.key('KeyX');await tap(q(144,144));app.hud.clearToast();await test.sleep(180);
+const initial=handle('pvScale');
+pointer('pointerdown',initial);
+for(const [x,y] of [[-120,120],[-120,-120],[120,-120],[120,120],[-120,-120]]){
+  pointer('pointermove',q(x,y));
+  assert(same(handle('pvScale'),q(x,y)),'жёлтый квадрат проходит все четверти за один жест');
+}
+pointer('pointerup',q(-120,-120));await test.idle();
+assert(same(handle('startpoint'),q(-60,-240))&&same(handle('endpoint'),q(-240,-60)),'отражение обоих концов через ноль');
+await test.shot('through-zero',{x:240,y:36,width:816,height:744});
+test.key('KeyZ');assert(app.selection.selected===branches[0],'весь переход между четвертями отменяется одним шагом');
+test.key('KeyD');app.hud.clearToast();await test.idle();await test.sleep(180);
+await test.shot('quadrants',{x:240,y:36,width:816,height:744});
+test.key('KeyH',{shiftKey:true});await drag(q(-70,-286),q(-240,-84));
+const mirror=last();
+assert(mirror.shape.pv&&same(ends(mirror)[0],q(-72,-288))&&mirror.pts.every(Number.isFinite),'зеркальная адиабата прилипает к концу в третьей четверти');
+const quadrants=await app.files.worker.run('native',await app.files.worker.run('svg',app.files.snapshot()));
+for(const o of [...branches,mirror]){
+  const copy=quadrants.objects.find(c=>c.id===o.id);
+  assert(copy.shape.pv&&ends(o).every((p,i)=>same(p,ends(copy)[i])),'SVG сохраняет привязку и четверть');
+}
 return {ok:true,objects:app.doc.size};
