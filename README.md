@@ -6,7 +6,7 @@
 
 Phaint (physical paint) is a vector whiteboard for online teaching. Inspired by MyPaint and Xournal++, it includes drawing tools for physics teachers.
 
-https://github.com/user-attachments/assets/6f488de9-a2b1-46a4-bb5a-2f4d4fbea2cf
+https://github.com/user-attachments/assets/7017a1b9-11e9-455e-ad0d-e97039950ad6
 
 - Draw on an infinite canvas.
 - Assign your preferred keyboard shortcut to any tool.
