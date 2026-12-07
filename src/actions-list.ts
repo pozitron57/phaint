@@ -32,6 +32,7 @@ export function registerActions(app: App): void {
   add('tool.coordinates',t('action.tool.coordinates'),['KeyC'],()=>app.selectTool('coordinates'));
   add('tool.marker',t('action.tool.marker'),['Digit4'],()=>app.selectTool('marker'));
   add('tool.ellipse',t('action.tool.ellipse'),['KeyO'],()=>app.selectTool('ellipse'));
+  add('tool.rectangle',t('action.tool.rectangle'),['KeyR'],()=>app.selectTool('rectangle'));
   add('tool.sine',t('action.tool.sine'),['KeyS'],()=>app.selectTool('sine'));
   add('tool.parabola',t('action.tool.parabola'),['KeyP'],()=>app.selectTool('parabola'));
   add('tool.hyperbola',t('action.tool.hyperbola'),['KeyH'],()=>app.selectTool('hyperbola'));

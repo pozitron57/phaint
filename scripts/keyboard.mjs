@@ -13,6 +13,7 @@ const captions = {
   'tool.pen': ['action.tool.pen', 'pen'], 'tool.line': ['action.tool.line', 'line'],
   'tool.arrow': ['action.tool.arrow', 'arrow'], 'tool.coordinates': ['keyboard.tool.coordinates', 'coordinates'],
   'tool.ellipse': ['keyboard.tool.ellipse', 'ellipse'], 'tool.sine': ['keyboard.tool.sine', 'sine'],
+  'tool.rectangle': ['keyboard.tool.rectangle', 'rectangle'],
   'tool.parabola': ['action.tool.parabola', 'parabola'], 'tool.hyperbola': ['action.tool.hyperbola', 'hyperbola'],
   'tool.marker': ['keyboard.tool.marker', 'marker'], 'tool.select': ['keyboard.tool.select', 'select'],
   'tool.fountain': ['keyboard.tool.fountain', 'fountain'],

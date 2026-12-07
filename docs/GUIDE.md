@@ -21,6 +21,7 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 | --- | --- |
 | L / A / Shift+A | Straight line, arrow or double-ended arrow. Hold Shift while dragging for 15° increments. |
 | O | Circle from its centre. Hold Shift during the drag for an ellipse. |
+| R | Drag between opposite corners to draw a rectangle. Hold Shift for a square. Use **B** to change line width, corner rounding and fill, including on a selected rectangle. |
 | H / Shift+H | Draw an isotherm or adiabat on the last axes drawn with **C**. Press **Esc** before touching down to draw freely. |
 | 1 / 2 / 3 | A solid, dashed or dotted stroke. F1 and F2 change the width. |
 | ⌘⇧E | Eraser. Undo restores a whole erasing gesture. Use the button below the eraser to erase parts of imported SVGs, raster images and PDF pages. |
@@ -45,7 +46,7 @@ For a Carnot cycle, draw two isotherms in the first quadrant. Press **Shift+H** 
 
 **⌘G** groups the selection. **⌘⇧G** removes one group level or splits a selected SVG text label into letters. Clear the selection and click a letter to edit it individually. **Tab** changes solid fills and strokes throughout the selection in one undo step. Drag imported SVG text and artwork freely, or hold **Option** to snap to the grid.
 
-Drag inside the selection to move it, use a corner to resize or flip it, and drag the round handle to rotate. The arrow keys nudge selected objects. When the selection is empty, they pan the canvas. The coloured handles adjust shape parameters, such as the period of a sine wave. Press **B** for the current tool or selection settings.
+Drag inside the selection to move it, use a corner to resize or flip it, and drag the round handle to rotate. For a small selection, click the round handle to show or hide the rotation centre. The arrow keys nudge selected objects. When the selection is empty, they pan the canvas. The coloured handles adjust shape parameters, such as the period of a sine wave. Press **B** for the current tool or selection settings.
 
 **G** shows or hides the grid. **Shift+G** opens grid spacing, grid snapping and image snapping. A hidden grid can still snap. Option temporarily reverses grid snapping while drawing a shape. Press **V** to paste a clipboard image at the pointer, or **Option+V** for exact placement. Use **⌘C / ⌘V** to copy and paste selected objects.
 

@@ -61,6 +61,7 @@ function decodePoints(s: string): Float32Array {
 /** Минимальная версия, которая восстановит все объекты с тем же внешним видом. */
 function dataVersion(data: DocumentData): number {
   const {objects} = data;
+  if (objects.some(o => o.kind === 'stroke' && o.shape?.kind==='rectangle')) return 16;
   if (objects.some(o => o.kind === 'stroke' && o.shape?.negativeAxes)) return 15;
   if (objects.some(o => o.kind === 'stroke' && (o.shape?.pv || o.shape?.xLimit!==undefined))) return 14;
   if (objects.some(o => o.kind === 'stroke' && o.nibAspect !== undefined)) return 13;
@@ -106,7 +107,7 @@ export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
   const raw = object(JSON.parse(text));
   const version = raw.version;
-  if (typeof version!=='number'||![1,2,3,4,5,6,7,8,9,10,11,12,13,14,15].includes(version)) throw new Error(t('error.documentVersion'));
+  if (typeof version!=='number'||![1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16].includes(version)) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   let pointBytes = 0;
@@ -145,13 +146,20 @@ export function decodeData(text: string): DocumentData {
       if(o.erasures!==undefined)extra.erasures=marks(o.erasures);
       if(o.dash!==undefined){const d=object(o.dash);extra.dash={length:finite(d.length,.001,1e6),gap:finite(d.gap,.01,1e6),round:d.round!==false,...(d.dots===true?{dots:true}:{}),...(d.offset===undefined?{}:{offset:finite(d.offset)})};}
       if(o.shape!==undefined){const s=object(o.shape);
-        if(!['line','arrow','coordinates','ellipse','sine','parabola','hyperbola','adiabat'].includes(String(s.kind)))throw new Error(t('error.shape'));
+        if(!['line','arrow','coordinates','ellipse','rectangle','sine','parabola','hyperbola','adiabat'].includes(String(s.kind)))throw new Error(t('error.shape'));
         extra.shape={kind:s.kind as ShapeData['kind'],frame:matrix(s.frame),length:finite(s.length),height:finite(s.height),bend:finite(s.bend),amplitude:finite(s.amplitude,0,1e9),period:finite(s.period,.01,1e9),cycles:finite(s.cycles,0,1000),...readArrowHead(s),both:s.both===true};
         if(s.headGridStep!==undefined&&(s.kind==='arrow'||s.kind==='line'||s.kind==='coordinates'))extra.shape.headGridStep=finite(s.headGridStep,1,10000);
         if((s.kind==='arrow'||s.kind==='line')&&s.otherHead!==undefined)extra.shape.otherHead=readArrowHead(object(s.otherHead));
         if(s.kind==='arrow'&&s.headAtStart===true)extra.shape.headAtStart=true;
         if(s.kind==='line'&&s.savedHeadStyle===true)extra.shape.savedHeadStyle=true;
         if(s.kind==='adiabat')extra.shape.gamma=finite(s.gamma,MIN_GAMMA,MAX_GAMMA);
+        if(s.kind==='rectangle'){
+          const {a,b,c,d}=extra.shape.frame;
+          if(a*d===b*c)throw new Error(t('error.shape'));
+          if(version<16||typeof s.filled!=='boolean'||!extra.shape.length||!extra.shape.height)throw new Error(t('error.shape'));
+          extra.shape.cornerRound=finite(s.cornerRound,0,1);
+          extra.shape.filled=s.filled;
+        }
         if(version>=15&&s.negativeAxes!==undefined){
           if(s.kind!=='coordinates')throw new Error(t('error.shape'));
           const axes=object(s.negativeAxes);

@@ -246,6 +246,16 @@ export function brushPanel(app:App):Panel {
       return straight+t('tool.markerOpacityHint');
     });
   });
+  p.section('action.tool.rectangle',()=>active('rectangle'),()=>{
+    const rectangle=()=>selected('rectangle')?.shape??app.settings.rectangle;
+    const update=(patch:{cornerRound:number}|{filled:boolean})=>{
+      if(selected('rectangle'))app.selection?.editShapes(o=>o.shape?.kind==='rectangle'?rebuildShape(o,{...o.shape,...patch}):o,app.editGroup);
+      else Object.assign(app.settings.rectangle,patch);
+      changed();
+    };
+    p.slider('panel.cornerRounding',0,1,.01,()=>rectangle().cornerRound??0,v=>update({cornerRound:v}),percent);
+    p.checkbox('panel.filled',()=>rectangle().filled??false,v=>update({filled:v}));
+  });
   p.section('action.tool.sine',()=>active('sine'),()=>{
     p.slider('panel.amplitude',0,240,1,()=>selected('sine')?.shape?.amplitude??app.settings.sine.amplitude,v=>app.changeSine('amplitude',v),v=>String(Math.round(v)));
     p.slider('panel.period',12,600,1,()=>selected('sine')?.shape?.period??app.settings.sine.period,v=>app.changeSine('period',v),v=>String(Math.round(v)));

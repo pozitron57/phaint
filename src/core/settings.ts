@@ -34,6 +34,7 @@ export interface Settings {
   arrow:InkSettings & Required<ArrowHeadStyle> & {both:boolean; doubleHead:Required<ArrowHeadStyle>};
   coordinates:InkStyle & Required<ArrowHeadStyle>;
   ellipse:InkSettings;
+  rectangle:InkSettings & {cornerRound:number;filled:boolean};
   sine:InkSettings & {amplitude:number;period:number};
   parabola:InkSettings;
   hyperbola:InkSettings & {gamma:number};
@@ -64,6 +65,7 @@ export function defaultSettings():Settings {
     stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),fountain:{...ink(),pressure:.5,contrast:.8,slant:DEFAULT_NIB_SLANT},
     pen:{...ink(),pressure:.5,curve:0,smoothing:.25,taper:0,speed:0},
     line:ink(),arrow:{...ink(),...DEFAULT_ARROW_HEAD,both:false,doubleHead:{...DEFAULT_ARROW_HEAD}},ellipse:ink(),
+    rectangle:{...ink(),cornerRound:0,filled:false},
     sine:{...ink(),amplitude:72,period:192},parabola:ink(),hyperbola:{...ink(),gamma:DEFAULT_GAMMA},marker:{...ink(),width:48,color:PALETTE[1],opacity:.5},
     eraser:{width:24,original:false},selection:{keepWidth:true},palette:[...PALETTE],colorCycle:[...DEFAULT_COLOR_CYCLE],customColor:'#ffffff',
     grid:{enabled:true,step:DEFAULT_GRID_STEP,save:true},snapToGrid:true,snapToImages:true,input:{predict:false},ui:{toolbar:true,debug:false},keys:{},export:defaultExportSettings()};
@@ -100,7 +102,7 @@ export function mergeSettings(raw:unknown):Settings {
   if(!/^#[\da-f]{6}$/i.test(base.customColor))base.customColor='#ffffff';
   if(!raw||typeof raw!=='object'||Number((raw as {version?:number}).version??0)<8)base.input.predict=false;base.palette=[...PALETTE];
   const old:Record<string,string>={'#3f6fb5':PALETTE[0],'#4d9160':PALETTE[1],'#2f3136':'#000000'};
-  for(const id of ['sharedStyle','pen','fountain','line','arrow','coordinates','ellipse','sine','parabola','hyperbola','adiabat','marker'] as const){
+  for(const id of ['sharedStyle','pen','fountain','line','arrow','coordinates','ellipse','rectangle','sine','parabola','hyperbola','adiabat','marker'] as const){
     const b=base[id];if('width' in b)b.width=Math.min(id==='marker'?240:60,Math.max(.3,b.width));
     if((profile?.version??0)<14)b.color=old[b.color]??b.color;
     if(!/^#[\da-f]{6}$/i.test(b.color))b.color=PALETTE[0];
@@ -108,6 +110,7 @@ export function mergeSettings(raw:unknown):Settings {
     b.dotSpacing=Math.min(20,Math.max(1.25,b.dotSpacing));
   }
   base.marker.opacity=Math.min(1,Math.max(.05,base.marker.opacity));
+  base.rectangle.cornerRound=Math.min(1,Math.max(0,base.rectangle.cornerRound));
   base.sine.period=Math.min(2000,Math.max(12,base.sine.period));base.sine.amplitude=Math.min(1000,Math.max(0,base.sine.amplitude));
   base.hyperbola.gamma=Math.min(MAX_GAMMA,Math.max(MIN_GAMMA,base.hyperbola.gamma));
   for (const head of [base.arrow,base.arrow.doubleHead,base.coordinates]) {

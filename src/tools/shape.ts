@@ -54,7 +54,7 @@ export class ShapeTool implements Tool {
     if(this.id==='parabola'&&this.stage===1){this.stage=2;this.move([s]);return;}
     this.start=this.app.view.toWorld(s.x,s.y);this.tip=this.start;this.stage=0;this.parabolaEnd=null;
     // Начало фиксируется один раз. У кривых и окружности остальные точки свободные;
-    // у прямой/стрелки/координат поздний Alt обращает привязку только конца.
+    // у прямой/стрелки/координат/прямоугольника поздний Alt обращает привязку только конца.
     this.origin=gridSnap(this.app.settings.snapToGrid,this.alt)?snapPoint(this.start,this.app.settings.grid.step):this.start;
     if(this.id!=='line'&&this.id!=='arrow'&&this.id!=='coordinates')this.tip=this.origin;
     this.shape=shapeData(this.id,this.app.settings.grid.step);
@@ -85,7 +85,7 @@ export class ShapeTool implements Tool {
     this.tip=this.app.view.toWorld(s.x,s.y);this.update();
   }
   private readModifiers(s?:PenSample):void {
-    this.ctrl=this.app.input.held(this.id==='ellipse'?'gesture.ellipse':this.id==='parabola'?'gesture.parabola':'gesture.angle',s);
+    this.ctrl=this.app.input.held(this.id==='ellipse'?'gesture.ellipse':this.id==='rectangle'?'gesture.square':this.id==='parabola'?'gesture.parabola':'gesture.angle',s);
     this.alt=this.app.input.held('gesture.grid',s);
   }
   modifiersChanged():void{this.readModifiers();this.update();}
@@ -109,6 +109,15 @@ export class ShapeTool implements Tool {
     } else if(this.id==='ellipse'){
       const x=this.tip.x-this.origin!.x,y=this.tip.y-this.origin!.y,r=Math.hypot(x,y);
       s.length=this.ctrl?Math.abs(x):r;s.height=this.ctrl?Math.abs(y):r;
+    } else if(this.id==='rectangle'){
+      const end=snap?snapPoint(this.tip,this.app.settings.grid.step):this.tip;
+      s.length=end.x-this.origin!.x;s.height=end.y-this.origin!.y;
+      if(this.ctrl){
+        const side=Math.max(Math.abs(s.length),Math.abs(s.height));
+        s.length=dx<0?-side:side;s.height=dy<0?-side:side;
+      }
+      const {cornerRound,filled}=this.app.settings.rectangle;
+      s.cornerRound=cornerRound;s.filled=filled;
     } else if(this.id==='sine'){
       s.period=this.app.settings.sine.period;s.amplitude=this.app.settings.sine.amplitude;
       s.cycles=Math.min(1000,Math.abs(dx)/s.period);s.frame.a=dx<0?-1:1;
@@ -159,6 +168,7 @@ export class ShapeTool implements Tool {
   }
   finishPending():void {
     if(!this.start)return;
+    if(this.id==='rectangle'&&(!this.shape.length||!this.shape.height)){this.cancel();return;}
     if(this.shape.pv&&Math.abs(this.shape.pv.end/this.shape.pv.start-1)<1e-9){this.cancel();return;}
     const {doc,history}=this.app,o=this.object(doc.nextId(),doc.topZ());history.commit({added:[o],removed:[]});this.cancel();this.lastId=o.id;
     if(this.id==='arrow'||this.id==='coordinates')this.app.recentArrow=o;

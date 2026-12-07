@@ -25,6 +25,7 @@ export class Toolbar {
       this.button('tool.coordinates','coordinates','action.tool.coordinates'),
       this.button('tool.marker','marker','action.tool.marker'),
       this.button('tool.ellipse','ellipse','action.tool.ellipse'),
+      this.button('tool.rectangle','rectangle','action.tool.rectangle'),
       this.button('tool.sine','sine','action.tool.sine'),
       this.button('tool.parabola','parabola','action.tool.parabola'),
       this.button('tool.hyperbola','hyperbola','action.tool.hyperbola'),

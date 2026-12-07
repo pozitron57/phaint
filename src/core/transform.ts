@@ -27,7 +27,7 @@ export function transformObject(o:Obj,m:Mat,keepWidth:boolean):Obj {
     }
     if(!o.shape)return withClipBounds(next);
     const frame=matMul(linear,o.shape.frame);
-    return rebuildShape(next,{...o.shape,frame:o.shape.kind==='coordinates'?coordinateFrame(frame):frame});
+    return rebuildShape(next,{...o.shape,frame:o.shape.kind==='coordinates'||o.shape.kind==='rectangle'?coordinateFrame(frame):frame});
   }
   const matrix=matMul(linear,o.matrix??identity());
   const next={...o,ox:origin.x,oy:origin.y,matrix};

@@ -23,6 +23,8 @@ import { dragPvScale, fitPvArc, pvPoint } from '../core/pv.ts';
 import { drawPvControls, pvEnd } from './pv.ts';
 
 const DRAG_THRESHOLD = 5; // экранные пиксели
+const SMALL_SELECTION = 48; // по большей стороне экранной рамки
+const smallSelection=(b:BBox)=>Math.max(b.maxX-b.minX,b.maxY-b.minY)<=SMALL_SELECTION;
 type Mode = 'none'|'selectionClick'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY'|'axisNegX'|'axisNegY'|'pvScale';
 type Handle = {name:Mode;point:Pt;corner?:number;anchor?:Pt;tip?:Pt};
 const pvHandle = (h:Handle) => h.name==='startpoint'||h.name==='endpoint'||h.name==='pvScale';
@@ -64,6 +66,7 @@ export class SelectTool implements Tool {
   private keyMove:{code:string;group:object}|null=null;
   private modifySelection=false;
   private pivot:Pt|null=null;
+  private showSmallPivot=false;
   private initialPivot:Pt|null=null;
   private initialManualPivot=false;
   private pivotOffset:Pt={x:0,y:0};
@@ -79,7 +82,7 @@ export class SelectTool implements Tool {
   selectAll():void{this.set([...this.app.doc.values()]);}
   private set(objects:Obj[],resetPivot=true):void{
     if(resetPivot)this.finishNudge();
-    objects=objects.filter(o=>!isLocked(o));this.boxCache=undefined;this.objects=objects;if(resetPivot){this.pivot=null;this.pivotSnap=null;this.pivotSnapped=false;}
+    objects=objects.filter(o=>!isLocked(o));this.boxCache=undefined;this.objects=objects;if(resetPivot){this.showSmallPivot=false;this.pivot=null;this.pivotSnap=null;this.pivotSnapped=false;}
     const o=objects.length===1?objects[0]:null;
     this.app.renderer.prepareEdit(o?.kind==='stroke'&&o.shape&&!o.marker?o:null);
     this.app.renderer.setLive(objects.length||this.mode==='box'?this.draw:null);this.app.toolbar.update();
@@ -224,6 +227,16 @@ export class SelectTool implements Tool {
         h.point={x:h.point.x+(h.corner===0||h.corner===3?-18:18),y:h.point.y+(h.corner<2?-18:18)};
       }
     }
+    if(smallSelection(b)){
+      // У совсем мелких объектов даже углы рамки могут перехватить касание середины.
+      const dx=Math.max(0,13-(b.maxX-b.minX)/2),dy=Math.max(0,13-(b.maxY-b.minY)/2);
+      if(dx||dy)for(const h of out){
+        if(h.corner===undefined||h.anchor)continue;
+        h.anchor=h.point;
+        h.point={x:h.point.x+(h.corner===0||h.corner===3?-dx:dx),y:h.point.y+(h.corner<2?-dy:dy)};
+      }
+      if(!this.showSmallPivot)return out;
+    }
     const anchor=this.app.view.toScreen(this.center().x,this.center().y);
     let point=anchor;
     // Центр, поставленный на угол, не закрывает ручку размера. Крестик выносится наружу,
@@ -251,7 +264,9 @@ export class SelectTool implements Tool {
     }
     if(handle){
       this.mode=handle.name;this.corner=handle.corner??0;
-      this.moveStarted=!(handle.anchor&&(this.mode==='axisNegX'||this.mode==='axisNegY'));
+      // Короткое касание ручки вращения меняет только видимость крестика.
+      const waitForRotation=this.mode==='rotate'&&this.box&&smallSelection(this.box);
+      this.moveStarted=!waitForRotation&&!(handle.anchor&&(this.mode==='axisNegX'||this.mode==='axisNegY'));
       if(this.mode==='pvScale'){
         const {anchor,point}=handle;
         this.pvScaleOffset=anchor&&{x:point.x-anchor.x,y:point.y-anchor.y};
@@ -310,7 +325,7 @@ export class SelectTool implements Tool {
     if(this.mode==='none'||!this.originals.length)return;
     // Выбор происходит при касании, перенос — только после осмысленного движения.
     // Порог экранный, поэтому одинаков при любом масштабе и на Retina.
-    if(!this.moveStarted&&(this.mode==='move'||this.mode==='startpoint'||this.mode==='endpoint')){
+    if(!this.moveStarted&&(this.mode==='move'||this.mode==='startpoint'||this.mode==='endpoint'||this.mode==='rotate')){
       if(Math.hypot(s.x-this.start.x,s.y-this.start.y)<DRAG_THRESHOLD)return;
       this.moveStarted=true;if(this.editingShape())this.app.renderer.busy=true;
       if(this.mode==='move')this.imageSnap=ImageSnap.forSelection(this.originals);
@@ -546,6 +561,7 @@ export class SelectTool implements Tool {
     return q;
   }
   end():void {
+    if(this.mode==='rotate'&&!this.moveStarted)this.showSmallPivot=!this.showSmallPivot;
     if(this.transformPreview){
       const matrix=this.transformPreview.matrix;
       const next=this.bulk&&!sameTransform(matrix,identity(),this.app.view.scale)?this.transformed(matrix):this.rotated;

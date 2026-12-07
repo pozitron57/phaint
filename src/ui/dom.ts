@@ -38,6 +38,7 @@ export const ICONS: Record<string, string> = {
   plus:'<path d="M12 5v14M5 12h14"/>',
   marker:'<path d="M6 14l9-10 5 5-9 10zM6 14l5 5-7 2z"/>',
   ellipse:'<ellipse cx="12" cy="12" rx="9" ry="7"/>',
+  rectangle:'<rect x="3" y="5" width="18" height="14" rx="1.5"/>',
   sine:'<path d="M2 12C5-1 8-1 12 12S19 25 22 12"/>',
   parabola:'<path d="M3 20Q12-12 21 20"/>',
   hyperbola:'<path d="M4 3C4.8 16 8 19.2 21 20"/>',

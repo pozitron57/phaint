@@ -1,13 +1,14 @@
 // Параметрические фигуры и штриховой рисунок. Геометрия общая для Canvas, SVG и ластика.
-import { bboxUnion, matApply, matBBox, type Mat, type Pt } from './geom.ts';
+import { bboxPad, bboxUnion, matApply, matBBox, type Mat, type Pt } from './geom.ts';
 import { fountainOutline, penOutline, segmentOutline, strokeOutline, type Loops, type StrokeCap } from './outline.ts';
 import { bezierPoints, bezierTangent, headArc, pathLength, trimPath } from './bezier.ts';
 import { makeStroke, strokeBBox, type StrokeObj } from './types.ts';
 import { withClipBounds } from './clip.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
 import { pvPoints, type PvArc } from './pv.ts';
+import { rectangleLoops, rectanglePoints } from './rectangle.ts';
 
-export type ShapeKind = 'line' | 'arrow' | 'coordinates' | 'ellipse' | 'sine' | 'parabola' | 'hyperbola' | 'adiabat';
+export type ShapeKind = 'line' | 'arrow' | 'coordinates' | 'ellipse' | 'rectangle' | 'sine' | 'parabola' | 'hyperbola' | 'adiabat';
 export const DEFAULT_GAMMA=5/3, MIN_GAMMA=1, MAX_GAMMA=3;
 export interface ArrowHeadStyle {
   headLength: number;
@@ -21,6 +22,9 @@ export interface ShapeData extends ArrowHeadStyle {
   frame: Mat;
   length: number;
   height: number;
+  /** Скругление в долях половины короткой стороны и заливка цветом линии. */
+  cornerRound?: number;
+  filled?: boolean;
   /** Длины полуосей без стрелок в локальных единицах, обе неотрицательны. */
   negativeAxes?: Pt;
   bend: number;
@@ -55,6 +59,7 @@ export function shapeData(kind: ShapeKind, gridStep = DEFAULT_GRID_STEP): ShapeD
   const shape:ShapeData={kind,frame:identity(),length:1,height:0,bend:0,amplitude:72,period:192,cycles:1,...DEFAULT_ARROW_HEAD,both:false};
   if(kind==='arrow'||kind==='coordinates')shape.headGridStep=gridStep;
   if(kind==='adiabat')shape.gamma=DEFAULT_GAMMA;
+  if(kind==='rectangle'){shape.cornerRound=0;shape.filled=false;}
   return shape;
 }
 export function arrowHeadStyle({headLength, headWidth, headRound, headType}: ArrowHeadStyle): ArrowHeadStyle {
@@ -84,6 +89,7 @@ function coordinateEnds(s: ShapeData): Pt[] {
   return ends;
 }
 export function shapePoints(s: ShapeData, width: number): Float32Array {
+  if(s.kind==='rectangle')return rectanglePoints(s,width);
   if(s.pv)return pvPoints(s.pv,s.gamma??1,s.frame,width);
   if((s.kind==='line'||s.kind==='arrow')&&s.controls?.length)return bezierPoints({x:s.length,y:s.height},s.controls,s.frame,width);
   const points:number[]=[];
@@ -115,6 +121,12 @@ export function rebuildShape(o: StrokeObj, shape=o.shape!): StrokeObj {
   return withShapeBounds({...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color),shape});
 }
 export function withShapeBounds(o:StrokeObj):StrokeObj {
+  if(o.shape?.kind==='rectangle'&&!o.shape.cornerRound){
+    // Проекция острого угла при повороте выходит за полутолщину линии.
+    const m=o.shape.frame,scale=Math.hypot(m.a,m.b);
+    const extra=Math.max(0,(Math.abs(m.a)+Math.abs(m.b))/scale/2-.6)*o.pts[2];
+    return withClipBounds({...o,bbox:bboxPad(strokeBBox(o.ox,o.oy,o.pts),extra)});
+  }
   if(o.shape?.kind!=='arrow'&&o.shape?.kind!=='coordinates'&&!o.matrix)return withClipBounds(o);
   const b=arrowHeads(o).reduce((box,head)=>bboxUnion(box,strokeBBox(0,0,head)),strokeBBox(0,0,o.pts));
   const m=o.matrix??identity();
@@ -188,6 +200,7 @@ export function arrowHeads(o: StrokeObj): Float32Array[] {
   return [parts?.endHead,parts?.startHead].filter(h=>h!==undefined);
 }
 export function strokeLoops(o: StrokeObj): Loops {
+  if(o.shape?.kind==='rectangle')return rectangleLoops(o.shape,o.pts[2],o.dash?dashedPoints(o.pts,o.dash):undefined,o.dash?.round);
   if(o.shape?.kind==='coordinates')return coordinateAxes(o).flatMap(strokeLoops);
   const parts=arrowParts(o), body=parts?.body??o.pts;
   const dash=o.dash&&parts?.startTrim?{...o.dash,offset:(o.dash.offset??0)+parts.startTrim}:o.dash;

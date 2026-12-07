@@ -24,6 +24,9 @@ function anchors(o: Obj): Pt[] {
   if (o.kind === 'stroke') {
     if (o.shape?.kind === 'ellipse') {
       points = ellipseAnchors(matMul(m,o.shape.frame),o.shape.length,o.shape.height);
+    } else if (o.shape?.kind === 'rectangle') {
+      const {frame,length,height}=o.shape, world=matMul(m,frame);
+      for(const x of [0,length])for(const y of [0,height])points.push(matApply(world,x,y));
     } else if (o.pts.length >= 3) {
       const point = (i: number) => matApply(m,o.pts[i],o.pts[i+1]);
       points.push(point(0));
