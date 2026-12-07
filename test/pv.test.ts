@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matApply, matInvert } from '../src/core/geom.ts';
-import { dragPvScale, fitPvArc, nearestPvRatio, pvAxes, pvIntersection, pvPoint, pvThrough } from '../src/core/pv.ts';
+import { dragPvScale, fitPvArc, nearestPvRatio, pvAtDiagonal, pvAxes, pvAxisHeight, pvIntersection, pvPoint, pvThrough } from '../src/core/pv.ts';
 import { identity, rebuildShape, shapeData, shapePoints } from '../src/core/shapes.ts';
 import { transformObject } from '../src/core/transform.ts';
 import { makeStroke } from '../src/core/types.ts';
@@ -45,17 +45,35 @@ test('pV: произвольная часть ветви в обе сторон�
   }
 });
 
-test('pV: диагональная ручка растягивает оба конца от нуля, смена γ сохраняет ручку, SVG — редактируемость',async()=>{
+test('pV: смена константы сохраняет обе абсциссы у любой дуги, в том числе по одну сторону от биссектрисы',()=>{
+  for(const gamma of [1,7/5,5/3,3])for(const [start,end] of [[.5,2.25],[2.25,.5],[.3,.7],[2,1.4]]){
+    const initial={diagonal:100,start,end};
+    for(const d of [1e-6,40,100,135,280]){
+      const next=pvAtDiagonal(initial,d);
+      for(const key of ['start','end'] as const){
+        const p=pvPoint(d,gamma,next[key]),before=pvPoint(100,gamma,initial[key]);
+        near(p.x,before.x);
+        near(p.y/(before.y*(d/100)**(gamma+1)),1);
+      }
+      assert.equal(next.start<next.end,start<end);
+    }
+  }
+});
+
+test('pV: жёлтая ручка сохраняет X, смена γ сохраняет ручку, SVG — редактируемость',async()=>{
   const pv={diagonal:140,start:.6,end:1.7},shape={...shapeData('adiabat'),pv};
   const o={...makeStroke(1,1,290,380,shapePoints(shape,3),'#315ca8'),shape};
-  const scaled=rebuildShape(o,{...shape,pv:{...pv,diagonal:210}});
-  for(const i of [0,1,o.pts.length-3,o.pts.length-2])near(scaled.pts[i],1.5*o.pts[i],.001);
+  const scaled=rebuildShape(o,{...shape,pv:pvAtDiagonal(pv,210)});
+  for(const i of [0,o.pts.length-3]){
+    near(scaled.pts[i],o.pts[i]);
+    near(scaled.pts[i+1],1.5**(1+shape.gamma!)*o.pts[i+1],.001);
+  }
   const transformed=transformObject(scaled,{a:-.9,b:1,c:.4,d:.8,e:0,f:80},true);
   assert.equal(transformed.kind,'stroke');
   const changed=rebuildShape(transformed,{...transformed.shape!,gamma:7/5});
   assert.equal(changed.shape?.pv?.diagonal,210);
   const start=matApply(matInvert(changed.shape!.frame),changed.pts[0],changed.pts[1]);
-  near(start.y,210*.6**(-7/5),.001);
+  near(start.x,84,.001);near(start.y,210*.4**(-7/5),.001);
   const data={objects:[changed],grid:{enabled:true,step:24},view:{x:0,y:0,scale:1,rotSteps:0}};
   const raw=JSON.parse(encodeData(data));assert.equal(raw.version,14);
   assert.deepEqual(await nativeSvgData(await encodeSvg(data)),data);
@@ -89,20 +107,36 @@ test('pV: жёлтая ручка отражает ветвь через каж�
   }
 });
 
-test('pV: каждый конец останавливается в полутора клетках от края и остаётся на кривой',()=>{
+test('pV: обе абсциссы постоянны до предела в 125% полуоси Y или полутора клеток от края',()=>{
   const frame={...identity(),d:-1,e:100,f:500};
-  for(const gamma of [1,5/3])for(const reversed of [false,true]){
-    const arc={diagonal:300,start:reversed ? 3 : .4,end:reversed ? .4 : 3};
-    const next=fitPvArc(arc,gamma,frame,900,640,24)!;
-    const [lo,hi]=[next.start,next.end].sort((a,b)=>a-b);
-    assert.equal(next.start>next.end,reversed);near(next.diagonal,300);
-    near(500-pvPoint(300,gamma,lo).y,36);
-    near(100+pvPoint(300,gamma,hi).x,864);
-    const smaller={...arc,diagonal:80};
-    assert.deepEqual(fitPvArc(smaller,gamma,frame,900,640,24),smaller);
-    const partial=fitPvArc({diagonal:800,start:.2,end:.65},gamma,frame,900,640,24)!;
-    assert.ok(partial.start<partial.end);near(partial.end,.65);
-    near(500-pvPoint(partial.diagonal,gamma,partial.start).y,36);
+  for(const gamma of [1,7/5,5/3,3])for(const reversed of [false,true]){
+    const arc={diagonal:80,start:reversed ? 3 : .8,end:reversed ? .8 : 3};
+    for(const axisHeight of [240,480,Infinity]){
+      const next=fitPvArc(arc,900,gamma,frame,900,640,24,axisHeight)!;
+      const [lo,hi]=[next.start,next.end].sort((a,b)=>a-b);
+      assert.equal(next.start>next.end,reversed);
+      const y=Math.min(axisHeight*1.25,500-36);
+      near(pvPoint(next.diagonal,gamma,lo).y,y);
+      near(next.diagonal*lo,64);near(next.diagonal*hi,240);
+      near(pvPoint(next.diagonal,gamma,hi).y,y*(64/240)**gamma);
+      const fromZero=fitPvArc(pvAtDiagonal(arc,1e-6),900,gamma,frame,900,640,24,axisHeight)!;
+      near(fromZero.diagonal,next.diagonal);
+      assert.deepEqual(fitPvArc(arc,50,gamma,frame,900,640,24,axisHeight),pvAtDiagonal(arc,50));
+    }
+  }
+});
+
+test('pV: высота берётся по стороне ветви с учётом растяжения и отражения',()=>{
+  const frame={a:.8,b:.6,c:.6,d:-.8,e:450,f:350};
+  const axes={frame,width:300,height:240,negativeWidth:0,negativeHeight:120};
+  const stretched={...frame,c:1.2,d:-1.6},flipped={...frame,c:-1.2,d:1.6};
+  near(pvAxisHeight(axes,stretched),120);
+  near(pvAxisHeight(axes,flipped),60);
+  near(pvAxisHeight({...axes,negativeHeight:0},flipped),120);
+  for(const m of [stretched,flipped]){
+    const arc=fitPvArc({diagonal:40,start:.8,end:2},500,5/3,m,900,700,24,pvAxisHeight(axes,m))!;
+    const p=pvPoint(arc.diagonal,5/3,arc.start);
+    near(p.x,32);near(p.y*2,1.25*(m===stretched?240:120));
   }
 });
 
@@ -110,17 +144,18 @@ test('pV: концы видны на повёрнутом холсте при у
   for(const sx of [-1,1])for(const sy of [-1,1])for(const angle of [0,Math.PI/8,Math.PI/2,Math.PI]){
     const c=2*Math.cos(angle),s=2*Math.sin(angle);
     const frame={a:sx*c,b:sx*s,c:-sy*s,d:sy*c,e:970,f:680};
-    const arc=fitPvArc({diagonal:450,start:.2,end:6},5/3,frame,2000,1500,48)!;
+    const arc=fitPvArc({diagonal:80,start:.5,end:3},450,5/3,frame,2000,1500,48)!;
     assert.ok(arc.start<arc.end);
-    for(const ratio of [arc.start,arc.end]){
+    near(arc.diagonal*arc.start,40);near(arc.diagonal*arc.end,240);
+    for(const ratio of [arc.start,arc.end,1]){
       const p=pvPoint(arc.diagonal,5/3,ratio),q=matApply(frame,p.x,p.y);
       assert.ok(q.x>=72-1e-5&&q.x<=1928+1e-5&&q.y>=72-1e-5&&q.y<=1428+1e-5);
     }
   }
   const view={...identity(),e:-120,f:90};
-  const arc=fitPvArc({diagonal:90,start:.5,end:3},1,view,1000,760,24)!;
-  near(arc.diagonal*arc.start-120,36);
-  assert.equal(fitPvArc(arc,1,{...view,a:-1},1000,760,24),undefined);
+  const arc=fitPvArc({diagonal:180,start:1,end:2},90,1,view,1000,760,24)!;
+  near(arc.diagonal-120,36);near(arc.diagonal*arc.start,180);
+  assert.equal(fitPvArc(arc,90,1,{...view,a:-1},1000,760,24),undefined);
 });
 
 test('pV: обе адиабаты замыкают цикл Карно на двух изотермах',()=>{

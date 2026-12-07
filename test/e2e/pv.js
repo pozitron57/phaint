@@ -1,4 +1,4 @@
-// Выбор осей, предпросмотр Wacom, два направления рисования и цикл Карно из двух изотерм.
+// Выбор осей, предпросмотр Wacom, жёлтая ручка с фиксированными X и цикл Карно.
 const {app,test}=window.__phaint;
 const assert=(value,message)=>{if(!value)throw new Error(message);};
 const near=(a,b)=>Math.abs(a-b)<.002;
@@ -62,10 +62,13 @@ const square=handle('pvScale'),before=app.selection.selected;
 app.changeGamma(7/5);assert(same(square,handle('pvScale')),'смена γ удерживает жёлтый квадрат');
 test.key('KeyZ');assert(app.selection.selected===before,'одна отмена для γ');
 const d=before.shape.pv.diagonal;
-await drag(square,offset(square,d*.2,-d*.2));
+await drag(square,offset(square,d*.1,-d*.1));
 const bigger=app.selection.selected;
-assert(ends(bigger).every((p,i)=>same(p,xy(1.2*(ends(before)[i].x-192),1.2*(696-ends(before)[i].y)))),'оба конца масштабируются от нуля');
+assert(ends(bigger).every((p,i)=>same(p,xy(ends(before)[i].x-192,1.1**(1+before.shape.gamma)*(696-ends(before)[i].y)))),'оба X адиабаты на месте, высоты следуют показателю γ');
 test.key('KeyZ');assert(app.selection.selected===before,'один Undo для жёлтой ручки');
+await drag(square,offset(square,d*.5,-d*.5));
+assert(same(ends(app.selection.selected)[0],xy(144,660))&&near(ends(app.selection.selected)[1].x,D.x),'у края окна останавливается вся адиабата без сдвига по X');
+test.key('KeyZ');
 app.hud.clearToast();await test.idle();await test.shot('handles');
 test.key('Escape');await drag(xy(0,280),xy(0,280));
 assert(app.selection.selected.id===axes.id,'выбор осей пером в X');
@@ -88,6 +91,10 @@ test.key('KeyH');
 const at=(x,y)=>({x:turned.ox+turned.shape.frame.a*x-turned.shape.frame.c*y,y:turned.oy+turned.shape.frame.b*x-turned.shape.frame.d*y});
 await drag(at(325,131),at(131,325),{altKey:true});
 assert(same(ends(last())[0],at(325,131))&&same(ends(last())[1],at(131,325)),'явные повёрнутые оси, Alt освобождает начало от сетки');
+test.key('KeyX');app.selection.show(last());
+const smaller=last().shape.pv.diagonal*.9;
+await drag(handle('pvScale'),at(smaller,smaller));
+assert(same(ends(last())[0],at(325,131*.81))&&same(ends(last())[1],at(131,325*.81)),'при обратном рисовании X сохраняются в повёрнутых осях');
 
 // Два графика. Выбор стрелки в X должен заменить последние оси, даже после Esc.
 app.doc.replace([]);app.history.clear();
@@ -103,14 +110,28 @@ await drag(xy(72,288),xy(288,72));
 assert(last().shape.pv&&last().ox===first.ox&&last().oy===first.oy,'изотерма построена от выбранного нуля');
 test.key('KeyX');await tap(xy(144,144));
 const base=app.selection.selected,grip=handle('pvScale');
-pointer('pointerdown',grip);pointer('pointermove',xy(384,384));
-assert(near(handle('startpoint').y,36)&&near(handle('endpoint').x,960),'остановился только верхний конец');
+app.hud.clearToast();await test.sleep(180);
+await test.shot('initial',{x:132,y:60,width:504,height:692});
+pointer('pointerdown',grip);pointer('pointermove',xy(180,180));
+assert(same(handle('startpoint'),xy(72,450))&&same(handle('endpoint'),xy(288,112.5)),'до ограничения обе ручки движутся по вертикалям');
 pointer('pointermove',xy(552,552));await test.frames(3);
-assert(near(handle('startpoint').y,36)&&near(handle('endpoint').x,1244),'обе ручки удерживаются в полутора клетках от края');
-assert(same(handle('pvScale'),xy(552,552)),'жёлтая ручка продолжает двигаться после остановки крайних');
-await test.shot('limits');
+assert(same(handle('startpoint'),xy(72,600))&&same(handle('endpoint'),xy(288,150)),'предел на четверть выше выбранной оси, обе абсциссы прежние');
+const limit=Math.sqrt(72*600);
+assert(same(handle('pvScale'),xy(limit,limit)),'жёлтая ручка останавливается вместе с дугой');
+await test.shot('limits',{x:132,y:60,width:504,height:692});
+pointer('pointermove',xy(120,120));
+assert(same(handle('startpoint'),xy(72,200))&&same(handle('endpoint'),xy(288,50)),'после ограничения можно уменьшить дугу без сдвига по X');
+pointer('pointermove',xy(72,72));
+assert(same(handle('pvScale'),xy(72,72))&&same(handle('pvScale'),handle('startpoint')),'при проходе через конец дуги жёлтая ручка остаётся под пером');
 pointer('pointermove',grip);pointer('pointerup',grip);
 assert(app.selection.selected===base,'возврат за один жест восстанавливает оба исходных конца');
+await drag(grip,xy(72,72));
+const displaced=handle('pvScale');
+assert(!same(displaced,handle('startpoint')),'после отрыва совпавшие ручки снова доступны по отдельности');
+pointer('pointerdown',displaced);pointer('pointermove',offset(displaced,36,-36));
+assert(same(handle('pvScale'),offset(displaced,36,-36))&&same(handle('startpoint'),xy(72,162)),'захват вынесенной ручки не сдвигает её относительно пера');
+pointer('pointerup',offset(displaced,36,-36));test.key('KeyZ');test.key('KeyZ');
+assert(app.selection.selected===base,'два жеста жёлтой ручки отменяются по отдельности');
 app.view.panBy(0,-288);await test.idle();
 const above=handle('pvScale'),below=offset(above,0,288);
 await drag(above,below);
@@ -156,6 +177,7 @@ assert(app.doc.size===1&&same(handle('axisNegY'),q(0,-336))&&same(handle('axisNe
 assert(last().ox===648&&last().oy===408&&last().pts.slice(0,9).every((v,i)=>v===originalAxes.pts[i]),'ноль, толщина и стрелки остались на месте');
 await test.shot('axes-extended',{x:225,y:25,width:846,height:766});
 test.key('Escape');await tap(q(-168,0));assert(app.selection.selected===last(),'касание отрицательной полуоси выбирает оси C');
+const extendedAxes=last();
 test.key('KeyH');
 await drag(q(0,-192),q(-96,-72));
 assert(app.doc.size===1&&app.tool.axes,'на продолжении оси нет вырожденной или свободной ветви');
@@ -179,7 +201,7 @@ for(const [x,y] of [[-120,120],[-120,-120],[120,-120],[120,120],[-120,-120]]){
   assert(same(handle('pvScale'),q(x,y)),'жёлтый квадрат проходит все четверти за один жест');
 }
 pointer('pointerup',q(-120,-120));await test.idle();
-assert(same(handle('startpoint'),q(-60,-240))&&same(handle('endpoint'),q(-240,-60)),'отражение обоих концов через ноль');
+assert(same(handle('startpoint'),q(-72,-200))&&same(handle('endpoint'),q(-288,-50)),'отражение через ноль сохраняет обе абсолютные абсциссы');
 await test.shot('through-zero',{x:240,y:36,width:816,height:744});
 test.key('KeyZ');assert(app.selection.selected===branches[0],'весь переход между четвертями отменяется одним шагом');
 test.key('KeyD');app.hud.clearToast();await test.idle();await test.sleep(180);
@@ -192,4 +214,10 @@ for(const o of [...branches,mirror]){
   const copy=quadrants.objects.find(c=>c.id===o.id);
   assert(copy.shape.pv&&ends(o).every((p,i)=>same(p,ends(copy)[i])),'SVG сохраняет привязку и четверть');
 }
+app.doc.replace(quadrants.objects);app.history.clear();
+test.key('KeyX');app.selection.show(app.doc.get(extendedAxes.id));
+await drag(handle('axisNegY'),q(0,-240));
+app.selection.show(app.doc.get(branches[2].id));
+await drag(handle('pvScale'),q(-230,-230));
+assert(same(ends(app.selection.selected)[0],q(-72,-300))&&same(ends(app.selection.selected)[1],q(-288,-75)),'после SVG предел задаёт длина отрицательной полуоси Y');
 return {ok:true,objects:app.doc.size};

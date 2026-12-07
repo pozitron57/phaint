@@ -33,6 +33,13 @@ export function pvAxes(o: Obj | null | undefined): PvAxes | undefined {
   };
 }
 
+/** Длина полуоси Y в единицах ветви. Без нижней полуоси используем ту же высоту, что сверху. */
+export function pvAxisHeight(axes: PvAxes, frame: Mat): number {
+  const negative = frame.c*axes.frame.c + frame.d*axes.frame.d < 0;
+  const height = negative && axes.negativeHeight ? axes.negativeHeight : axes.height;
+  return height / Math.hypot(frame.c,frame.d);
+}
+
 export function pvThrough(p: Pt, gamma: number): PvArc | undefined {
   if (p.x <= 1e-6 || p.y <= 1e-6) return;
   const diagonal = p.x * (p.y / p.x) ** (1 / (gamma + 1));
@@ -42,6 +49,12 @@ export function pvThrough(p: Pt, gamma: number): PvArc | undefined {
 
 export function pvPoint(diagonal: number, gamma: number, ratio: number): Pt {
   return {x: diagonal * ratio, y: diagonal * ratio ** -gamma};
+}
+
+/** В фигуре хранятся отношения x/d. При изменении d пересчитываем их по исходным абсциссам. */
+export function pvAtDiagonal(arc: PvArc, diagonal: number): PvArc {
+  if (diagonal === arc.diagonal) return arc;
+  return {diagonal, start: arc.diagonal*arc.start/diagonal, end: arc.diagonal*arc.end/diagonal};
 }
 
 /** Точка задана в системе фигуры. Знаки храним в направлениях осей, чтобы
@@ -69,53 +82,40 @@ export function pvNearDiagonal({start,end}: PvArc): number {
   return Math.max(Math.min(start,end),Math.min(1,Math.max(start,end)));
 }
 
-/** Ограничиваем только жест жёлтой ручки. Матрица, окно и клетка даны в пикселях
- * устройства, поэтому граница продолжает совпадать с экраном при повороте холста. */
-export function fitPvArc(arc: PvArc, gamma: number, frame: Mat, width: number, height: number, cell: number): PvArc | undefined {
+/** Жёлтая ручка меняет d при фиксированных x. Матрица, окно и клетка даны в пикселях
+ * устройства, высота полуоси — в координатах самой кривой. */
+export function fitPvArc(arc: PvArc, requested: number, gamma: number, frame: Mat, width: number, height: number,
+    cell: number, axisHeight = Infinity): PvArc | undefined {
   const margin = Math.min(1.5*cell, Math.min(width,height)/6);
   // Если между нулём и краем меньше нескольких клеток, оставляем место для переворота.
   const inset = (room: number) => room > 0 ? Math.min(margin,room/2) : margin;
   const left = inset(frame.e), top = inset(frame.f);
   const right = width-inset(width-frame.e), bottom = height-inset(height-frame.f);
-  const near = pvNearDiagonal(arc);
-  let min = 1e-6, max = Infinity;
-  // Оставляем немного места между ручками в углу. При сдвиге вида ноль может
-  // быть за окном, тогда у допустимого масштаба появляется и нижняя граница.
-  const limit = (origin: number, speed: number, lo: number, hi: number) => {
-    if (Math.abs(speed)<1e-12) {
-      if (origin<lo || origin>hi) max = 0;
+  // При изменении d в k раз квадрат сдвигается по биссектрисе в k раз от нуля,
+  // а высота каждого конца умножается на k^(γ+1). Пересекаем допустимые диапазоны k.
+  let min = 1e-6/arc.diagonal, max = Infinity;
+  const limit = (origin: number, speed: number, lo: number, hi: number, power: number) => {
+    // После прохода ручки через ноль высоты могут быть сколь угодно малы.
+    // Только точный ноль означает, что эта компонента не зависит от масштаба.
+    if (speed===0) {
+      // Неподвижная координата конца может уже быть за краем после прокрутки.
+      if (power===1 && (origin<lo || origin>hi)) max = 0;
       return;
     }
-    const gap = Math.min(margin/3,Math.abs(hi-origin)/4,Math.abs(lo-origin)/4);
-    const a = (lo+gap-origin)/speed, b = (hi-gap-origin)/speed;
-    min = Math.max(min,Math.min(a,b));
-    max = Math.min(max,Math.max(a,b));
+    const a = (lo-origin)/speed, b = (hi-origin)/speed;
+    min = Math.max(min,Math.max(0,Math.min(a,b))**(1/power));
+    max = Math.min(max,Math.max(0,a,b)**(1/power));
   };
-  // Внутри должны остаться жёлтый квадрат и хотя бы ближайшая к нему точка дуги.
-  for (const ratio of near===1 ? [1] : [1,near]) {
-    const p = pvPoint(1,gamma,ratio);
-    limit(frame.e,frame.a*p.x+frame.c*p.y,left,right);
-    limit(frame.f,frame.b*p.x+frame.d*p.y,top,bottom);
+  limit(frame.e,(frame.a+frame.c)*arc.diagonal,left,right,1);
+  limit(frame.f,(frame.b+frame.d)*arc.diagonal,top,bottom,1);
+  for (const ratio of [arc.start,arc.end]) {
+    const {x,y} = pvPoint(arc.diagonal,gamma,ratio);
+    limit(frame.e+frame.a*x,frame.c*y,left,right,gamma+1);
+    limit(frame.f+frame.b*x,frame.d*y,top,bottom,gamma+1);
+    max = Math.min(max,(1.25*axisHeight/y)**(1/(gamma+1)));
   }
   if (min>max) return;
-  const diagonal = Math.max(min,Math.min(max,arc.diagonal));
-  const inside = (ratio: number) => {
-    const p = pvPoint(diagonal,gamma,ratio), q = matApply(frame,p.x,p.y);
-    return q.x>=left && q.x<=right && q.y>=top && q.y<=bottom;
-  };
-  // Дошедший до края конец скользит вдоль него. Ищем пересечение на самой
-  // кривой, сохраняя оба направления рисования и точный показатель адиабаты.
-  const trim = (ratio: number) => {
-    if (inside(ratio)) return ratio;
-    let good = near, bad = ratio;
-    for (let i=0;i<36;i++) {
-      const mid = Math.sqrt(good*bad);
-      if (inside(mid)) good = mid;
-      else bad = mid;
-    }
-    return good;
-  };
-  return {diagonal,start:trim(arc.start),end:trim(arc.end)};
+  return pvAtDiagonal(arc,Math.max(1e-6,min*arc.diagonal,Math.min(requested,max*arc.diagonal)));
 }
 
 export function pvPoints(arc: PvArc, gamma: number, frame: Mat, width: number): Float32Array {

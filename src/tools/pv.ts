@@ -1,12 +1,31 @@
 // Изотермы и адиабаты на общих осях. Подсказки и привязки не добавляют объектов в документ.
 import type { App } from '../app.ts';
 import { matApply, matInvert, matMul, type Mat, type Pt } from '../core/geom.ts';
-import { nearestPvRatio, pvIntersection, pvNearDiagonal, pvPoint, pvPoints, pvQuadrant, pvThrough, type PvArc, type PvAxes } from '../core/pv.ts';
+import { nearestPvRatio, pvAxes, pvAxisHeight, pvIntersection, pvNearDiagonal, pvPoint, pvPoints, pvQuadrant, pvThrough, type PvArc, type PvAxes } from '../core/pv.ts';
 import { identity } from '../core/shapes.ts';
 import { gridSnap, snapPoint } from '../core/snap.ts';
-import type { StrokeObj } from '../core/types.ts';
+import type { Obj, StrokeObj } from '../core/types.ts';
 
 const SNAP_PX = 9;
+
+/** На захвате жёлтой ручки ищем оси в том же нуле с теми же направлениями.
+ * Работает и после чтения SVG. Перенос или удаление осей не меняет саму кривую. */
+export function pvScaleAxes(app: App, curve: Obj | null): PvAxes | undefined {
+  if (curve?.kind !== 'stroke' || !curve.shape?.pv) return;
+  const m = curve.shape.frame, x = curve.ox+m.e, y = curve.oy+m.f;
+  const eps = 1e-5;
+  let best: PvAxes | undefined, z = -Infinity;
+  for (const o of app.doc.query({minX:x-eps,minY:y-eps,maxX:x+eps,maxY:y+eps})) {
+    const axes = pvAxes(o);
+    if (!axes) continue;
+    const f = axes.frame;
+    if (Math.hypot(f.e-x,f.f-y)>eps || Math.abs(f.a*m.b-f.b*m.a)>1e-7*Math.hypot(m.a,m.b) ||
+        Math.abs(f.c*m.d-f.d*m.c)>1e-7*Math.hypot(m.c,m.d)) continue;
+    if (o.id === app.curveAxesId) return axes;
+    if (o.z > z) { best = axes; z = o.z; }
+  }
+  return best;
+}
 
 /** Кривые с тем же нулём и направлениями осей, в координатах текущей фигуры.
  * После совместного растяжения осей и кривых единицы длины могут различаться. */
@@ -114,7 +133,7 @@ export function drawPvGuide(ctx: CanvasRenderingContext2D, app: App, axes: PvAxe
     const {diagonal} = arc;
     // У осей без продолжения сохраняем прежний размах подсказки в любой четверти.
     const reachX = negativeWidth && m.a*frame.a+m.b*frame.b<0 ? negativeWidth : width;
-    const reachY = negativeHeight && m.c*frame.c+m.d*frame.d<0 ? negativeHeight : height;
+    const reachY = pvAxisHeight(axes,m);
     const start = Math.min(arc.start,arc.end,(diagonal/reachY)**(1/gamma));
     const end = Math.max(arc.start,arc.end,reachX/diagonal);
     ctx.save();
