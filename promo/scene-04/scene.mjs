@@ -11,6 +11,32 @@ function point(stroke,index) {
   return [stroke.ox+stroke.pts[3*index],stroke.oy+stroke.pts[3*index+1]];
 }
 
+// Идём от конца петли по длине дуги, независимо от плотности отсчётов пера.
+function rubbingPath(stroke,keep,frames) {
+  const path=[point(stroke,stroke.pts.length/3-1)], lengths=[0];
+  for(let j=stroke.pts.length/3-2;j>=keep;j--) {
+    const p=point(stroke,j), last=path.at(-1);
+    const step=Math.hypot(p[0]-last[0],p[1]-last[1]);
+    if(!step)continue;
+    lengths.push(lengths.at(-1)+step);
+    path.push(p);
+  }
+  const result=[];
+  let segment=1;
+  for(let i=1;i<=frames;i++) {
+    const t=i/frames, u=t-.019*Math.sin(2*Math.PI*t)+.005*Math.sin(6*Math.PI*t);
+    const s=lengths.at(-1)*u;
+    while(segment<path.length-1 && lengths[segment]<s) segment++;
+    const a=path[segment-1], b=path[segment], k=(s-lengths[segment-1])/(lengths[segment]-lengths[segment-1]);
+    // Девять взмахов с небольшим наклоном. У ножки буквы уменьшаем размах.
+    const width=16+2.8*Math.cos(5*Math.PI*u);
+    const reach=width*Math.min(1,(1-u)*10);
+    const dy=reach*Math.sin(9*2*Math.PI*u);
+    result.push([a[0]+k*(b[0]-a[0])-.30*dy,a[1]+k*(b[1]-a[1])+dy]);
+  }
+  return result;
+}
+
 export async function sceneFour(take) {
   const {app}=take, previous=[...app.doc.values()], read=id=>app.doc.get(id);
   const last=()=>[...app.doc.values()].at(-1);
@@ -85,18 +111,15 @@ export async function sceneFour(take) {
   await pick([619,148],[4]); await move([619,148],279,240); await resize(.37);
   await pick([978,120],[8,9]); await move([978,120],1111,457);
   take.key('KeyE','⌘ ⇧ E','Ластик',{metaKey:true,shiftKey:true});
-  check(app.tool.id==='eraser','Ластик включён сочетанием'); await take.frame(18);
+  check(app.tool.id==='eraser','Ластик включён сочетанием'); await take.frame(12);
   const before=read(8), crossbar=read(9), count=before.pts.length/3, others=[...app.doc.values()].filter(o=>o.id!==8);
   const from=point(before,count-1);
-  await take.travel(from,20); await take.mark('eraser-before'); await take.frame(12);
-  take.pointer('pointerdown',from); await take.frame(5);
-  // Идём от свободного кончика назад по петле до короткого выходного штриха у ножки t.
-  const stops=72, keep=Math.round(count*.465);
-  for(let i=1;i<=stops;i++) {
-    const u=i/stops, progress=u*u*(3-2*u);
-    const at=point(before,Math.round((count-1)*(1-progress)+keep*progress));
+  await take.travel(from,20); await take.mark('eraser-before'); await take.frame(5);
+  take.pointer('pointerdown',from); await take.frame(2);
+  const path=rubbingPath(before,Math.round(count*.465),96);
+  for(const [i,at] of path.entries()) {
     take.pointer('pointermove',at,.58); await take.frame();
-    if(i===41)await take.mark('eraser-contact');
+    if(i===47)await take.mark('eraser-contact');
   }
   take.pointer('pointerup',take.position);
   const pieces=[...app.doc.values()].filter(o=>o.groups?.includes('letter-t') && o.id!==9);
@@ -104,7 +127,7 @@ export async function sceneFour(take) {
   const stem=pieces[0];
   check(stem.nibAngle===before.nibAngle&&stem.pts.length>before.pts.length*.32&&stem.pts.length<before.pts.length*.50,
     'Ножка t и перекладина сохранились');
-  await take.mark('trimmed'); await take.frame(21);
+  await take.mark('trimmed'); await take.frame(13);
   const grip=point(stem,Math.floor(stem.pts.length/3*.66));
   await pick(grip,[stem.id,9]); await move(grip,1081,440); await resize(.30);
   await take.mark('axes');
