@@ -95,8 +95,10 @@
 <text x="332" y="235" font-size="20" fill="#192e48" font-weight="650">E</text>
 <g transform="translate(368 216)" fill="none" color="#c9514e" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></g>
 <text x="332" y="259" font-size="13" fill="#526576" font-weight="500">Red</text>
-<rect x="405" y="211" width="77" height="56" rx="7" fill="#eff2f5" stroke="#ccd5dd"/>
-<text x="414" y="235" font-size="20" fill="#6b7988" font-weight="650">R</text>
+<rect x="405" y="211" width="77" height="56" rx="7" fill="#e6efff" stroke="#a6bddf"/>
+<text x="414" y="235" font-size="20" fill="#192e48" font-weight="650">R</text>
+<g transform="translate(450 216)" fill="none" color="#315ca8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="1.5"/></g>
+<text x="414" y="259" font-size="12" fill="#234678" font-weight="500">Rectangle</text>
 <rect x="487" y="211" width="77" height="56" rx="7" fill="#eff2f5" stroke="#ccd5dd"/>
 <text x="496" y="235" font-size="20" fill="#6b7988" font-weight="650">T</text>
 <rect x="569" y="211" width="77" height="56" rx="7" fill="#ffffff" stroke="#ccd5dd"/>
