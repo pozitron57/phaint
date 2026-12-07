@@ -7,7 +7,7 @@ Phaint (physical paint) — векторная доска-рисовалка д�
 По мотивам MyPaint и xournal++.
 Набор инструментов и возможностей подойдет для преподавателей физики.
 
-https://github.com/user-attachments/assets/e35b9f1c-5ac5-4023-9819-84802187fd4a
+https://github.com/user-attachments/assets/6f488de9-a2b1-46a4-bb5a-2f4d4fbea2cf
 
 - Бесконечный холст.
 - Любому инструменту можно назначить любую комбинацию клавиш.
