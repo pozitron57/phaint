@@ -33,7 +33,7 @@ Draw axes with **C** or select existing axes with **X**. In **X**, drag the oran
 
 Press **H** and hover in any of the four quadrants. Touch down to set the start of the faint hyperbola and trace the curve to the desired endpoint. Hold **Option** as you touch down to start between grid points.
 
-In **X**, drag the yellow square on the angle bisector to adjust the height of the arc. Both endpoints keep their x-coordinates. The arc can extend up to 25% beyond the tip of the y-axis. Drag the endpoint squares to change the x-range. Drag the yellow square across either axis to reflect the branch or through the origin to move it to the opposite quadrant.
+In **X**, drag the yellow square on the angle bisector. In the first quadrant, the upper endpoint slides horizontally and the right endpoint slides vertically. Dashed lines show which y- and x-coordinates stay fixed. Drag the endpoint squares to change these limits. Drag the yellow square across either axis to reflect the branch or through the origin to move it to the opposite quadrant.
 
 For a Carnot cycle, draw two isotherms in the first quadrant. Press **Shift+H** and connect the isotherms with two adiabats. The endpoint snaps to a nearby intersection and the circle turns yellow. Use **X** to drag the ends of the isotherms to the intersections.
 

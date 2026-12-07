@@ -19,12 +19,13 @@ import { selectionMoveAnchor } from '../view/move-anchor.ts';
 import { enclosedObjects, includeGroupMembers, selectionUnit, withoutOuterGroup } from '../core/groups.ts';
 import { recoloredPaint, recolorSvg } from '../files/svg-edit.ts';
 import { splitSvgText } from '../files/svg-letters.ts';
-import { dragPvScale, fitPvArc, pvAxisHeight, pvPoint, type PvAxes } from '../core/pv.ts';
-import { drawPvControls, pvEnd, pvScaleAxes } from './pv.ts';
+import { dragPvScale, fitPvArc, pvPoint } from '../core/pv.ts';
+import { drawPvControls, pvEnd } from './pv.ts';
 
 const DRAG_THRESHOLD = 5; // экранные пиксели
 type Mode = 'none'|'selectionClick'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY'|'axisNegX'|'axisNegY'|'pvScale';
 type Handle = {name:Mode;point:Pt;corner?:number;anchor?:Pt;tip?:Pt};
+const pvHandle = (h:Handle) => h.name==='startpoint'||h.name==='endpoint'||h.name==='pvScale';
 /** Пока полуось короткая, квадрат вынесен за ноль на постоянное экранное расстояние. */
 function negativeAxisGrip(s:ShapeData,axis:'x'|'y',zoom:number) {
   const m=s.frame,scale=axis==='x'?Math.hypot(m.a,m.b):Math.hypot(m.c,m.d);
@@ -66,7 +67,7 @@ export class SelectTool implements Tool {
   private pivotSnapped=false;
   private replacing:'selection'|'order'|null=null;
   private curveIndex=0;
-  private pvDrag?:{axes?:PvAxes;offset?:Pt};
+  private pvScaleOffset?:Pt;
   private picker=new ObjectPicker();
   constructor(app:App){this.app=app;}
   show(o:Obj|null):void{this.showObjects(o?[o]:[]);}
@@ -193,7 +194,7 @@ export class SelectTool implements Tool {
         addEnd('endpoint',undefined,o.pts);
         // Разводим совпавшие ручки в покое. При движении сохраняем вынос,
         // который был в момент захвата, чтобы квадрат не прыгал возле концов.
-        let offset=this.mode==='pvScale'?this.pvDrag?.offset:undefined;
+        let offset=this.mode==='pvScale'?this.pvScaleOffset:undefined;
         if(this.mode!=='pvScale'&&ends.some(p=>Math.hypot(p.x-scale.point.x,p.y-scale.point.y)<14)){
           const zero=this.app.view.toScreen(o.ox+s.frame.e,o.oy+s.frame.f);
           const dx=scale.point.x-zero.x,dy=scale.point.y-zero.y,k=20/Math.hypot(dx,dy);
@@ -249,7 +250,8 @@ export class SelectTool implements Tool {
       this.moveStarted=!(handle.anchor&&(this.mode==='axisNegX'||this.mode==='axisNegY'));
       if(this.mode==='pvScale'){
         const {anchor,point}=handle;
-        this.pvDrag={axes:pvScaleAxes(this.app,this.selected),offset:anchor&&{x:point.x-anchor.x,y:point.y-anchor.y}};
+        this.pvScaleOffset=anchor&&{x:point.x-anchor.x,y:point.y-anchor.y};
+        this.app.renderer.invalidateLive();
       }
       if(handle.name==='resize')this.imageSnap=ImageSnap.forSelection(this.originals);
       if(handle.name!=='pivot'&&this.editingShape())this.app.renderer.busy=true;
@@ -416,8 +418,7 @@ export class SelectTool implements Tool {
         if(this.mode==='pvScale'){
           const next=dragPvScale(shape.frame,arc.diagonal,{x:p.x-a.x,y:p.y-a.y});
           const screen=matMul(view.matrix(),{...next.frame,e:frame.e,f:frame.f});
-          const axes=this.pvDrag?.axes,height=axes&&pvAxisHeight(axes,next.frame);
-          const fitted=fitPvArc(arc,next.diagonal,shape.gamma??1,screen,view.width,view.height,grid.step*view.scale*view.dpr,height);
+          const fitted=fitPvArc(arc,next.diagonal,shape.gamma??1,screen,view.width,view.height,grid.step*view.scale*view.dpr,view.dpr);
           if(!fitted)return; // За видимыми границами оставляем последнее доступное положение.
           shape.frame=next.frame;
           shape.pv=fitted;
@@ -707,11 +708,14 @@ export class SelectTool implements Tool {
     return true;
   }
   private draw=(ctx:CanvasRenderingContext2D):void=>{
+    const scalingPv=this.mode==='pvScale';
     if(this.objects.length===1&&bendable(this.selected))drawBezierControls(ctx,this.app,this.selected,false);
-    if(this.objects.length===1&&this.selected?.kind==='stroke'&&this.selected.shape?.pv)drawPvControls(ctx,this.app,this.selected);
+    if(this.objects.length===1&&this.selected?.kind==='stroke'&&this.selected.shape?.pv)drawPvControls(ctx,this.app,this.selected,scalingPv);
     const d=this.app.view.dpr;ctx.setTransform(d,0,0,d,0,0);ctx.lineWidth=1;ctx.strokeStyle='#315ca8';ctx.setLineDash([5,3]);
     const b=this.mode==='box'?{minX:Math.min(this.start.x,this.last.x),minY:Math.min(this.start.y,this.last.y),maxX:Math.max(this.start.x,this.last.x),maxY:Math.max(this.start.y,this.last.y)}:this.screenBox();
-    if(!b)return;ctx.strokeRect(b.minX,b.minY,b.maxX-b.minX,b.maxY-b.minY);ctx.setLineDash([]);
+    if(!b)return;
+    if(!scalingPv)ctx.strokeRect(b.minX,b.minY,b.maxX-b.minX,b.maxY-b.minY);
+    ctx.setLineDash([]);
     if(this.mode==='box')return;
     if(this.imageSnap?.guides.length){
       const view=this.app.view;
@@ -730,8 +734,16 @@ export class SelectTool implements Tool {
       }
       ctx.restore();
     }
-    ctx.beginPath();ctx.moveTo((b.minX+b.maxX)/2,b.minY);ctx.lineTo((b.minX+b.maxX)/2,b.minY-25);ctx.stroke();
-    for(const h of this.handles()){
+    if(!scalingPv){
+      ctx.beginPath();ctx.moveTo((b.minX+b.maxX)/2,b.minY);ctx.lineTo((b.minX+b.maxX)/2,b.minY-25);ctx.stroke();
+    }
+    const handles=this.handles();
+    if(!scalingPv&&this.selected?.kind==='stroke'&&this.selected.shape?.pv){
+      // На короткой дуге линии от вынесенных углов и центра идут под цветными квадратами.
+      handles.sort((a,b)=>Number(pvHandle(a))-Number(pvHandle(b)));
+    }
+    for(const h of handles){
+      if(scalingPv&&!pvHandle(h))continue;
       ctx.fillStyle=['amplitude','period','length','bend','endpoint','startpoint','control1','control2','axisX','axisY','axisNegX','axisNegY'].includes(h.name)?'#cf914d':'white';
       if(h.name==='pvScale')ctx.fillStyle='#ffd15c';
       if(h.anchor&&h.name!=='pivot'){

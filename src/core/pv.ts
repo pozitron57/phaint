@@ -51,12 +51,6 @@ export function pvPoint(diagonal: number, gamma: number, ratio: number): Pt {
   return {x: diagonal * ratio, y: diagonal * ratio ** -gamma};
 }
 
-/** В фигуре хранятся отношения x/d. При изменении d пересчитываем их по исходным абсциссам. */
-export function pvAtDiagonal(arc: PvArc, diagonal: number): PvArc {
-  if (diagonal === arc.diagonal) return arc;
-  return {diagonal, start: arc.diagonal*arc.start/diagonal, end: arc.diagonal*arc.end/diagonal};
-}
-
 /** Точка задана в системе фигуры. Знаки храним в направлениях осей, чтобы
  * и в зеркальных четвертях возводить в дробную степень только положительное число. */
 export function pvQuadrant(frame: Mat, p: Pt): Mat {
@@ -82,18 +76,23 @@ export function pvNearDiagonal({start,end}: PvArc): number {
   return Math.max(Math.min(start,end),Math.min(1,Math.max(start,end)));
 }
 
-/** Жёлтая ручка меняет d при фиксированных x. Матрица, окно и клетка даны в пикселях
- * устройства, высота полуоси — в координатах самой кривой. */
+/** Жёлтая ручка сохраняет высоту верхнего конца и абсциссу правого в системе ветви.
+ * В зеркальных четвертях используем те же расстояния от осей. Размеры окна и матрица
+ * заданы в пикселях устройства. */
 export function fitPvArc(arc: PvArc, requested: number, gamma: number, frame: Mat, width: number, height: number,
-    cell: number, axisHeight = Infinity): PvArc | undefined {
+    cell: number, dpr = 1): PvArc | undefined {
   const margin = Math.min(1.5*cell, Math.min(width,height)/6);
   // Если между нулём и краем меньше нескольких клеток, оставляем место для переворота.
   const inset = (room: number) => room > 0 ? Math.min(margin,room/2) : margin;
   const left = inset(frame.e), top = inset(frame.f);
   const right = width-inset(width-frame.e), bottom = height-inset(height-frame.f);
-  // При изменении d в k раз квадрат сдвигается по биссектрисе в k раз от нуля,
-  // а высота каждого конца умножается на k^(γ+1). Пересекаем допустимые диапазоны k.
-  let min = 1e-6/arc.diagonal, max = Infinity;
+  const forward = arc.start <= arc.end;
+  const upper = forward ? arc.start : arc.end, rightmost = forward ? arc.end : arc.start;
+  const topEnd = pvPoint(arc.diagonal,gamma,upper), rightEnd = pvPoint(arc.diagonal,gamma,rightmost);
+  // x^γ y = d^(γ+1). При изменении d в k раз у верхнего конца растёт x,
+  // у правого — y. Верхняя граница k отвечает встрече концов в углу.
+  const xPower = 1+1/gamma, yPower = 1+gamma;
+  let min = 1e-6/arc.diagonal, max = (rightmost/upper)**(1/xPower);
   const limit = (origin: number, speed: number, lo: number, hi: number, power: number) => {
     // После прохода ручки через ноль высоты могут быть сколь угодно малы.
     // Только точный ноль означает, что эта компонента не зависит от масштаба.
@@ -108,14 +107,34 @@ export function fitPvArc(arc: PvArc, requested: number, gamma: number, frame: Ma
   };
   limit(frame.e,(frame.a+frame.c)*arc.diagonal,left,right,1);
   limit(frame.f,(frame.b+frame.d)*arc.diagonal,top,bottom,1);
-  for (const ratio of [arc.start,arc.end]) {
-    const {x,y} = pvPoint(arc.diagonal,gamma,ratio);
-    limit(frame.e+frame.a*x,frame.c*y,left,right,gamma+1);
-    limit(frame.f+frame.b*x,frame.d*y,top,bottom,gamma+1);
-    max = Math.min(max,(1.25*axisHeight/y)**(1/(gamma+1)));
-  }
+  limit(frame.e+frame.c*topEnd.y,frame.a*topEnd.x,left,right,xPower);
+  limit(frame.f+frame.d*topEnd.y,frame.b*topEnd.x,top,bottom,xPower);
+  limit(frame.e+frame.a*rightEnd.x,frame.c*rightEnd.y,left,right,yPower);
+  limit(frame.f+frame.b*rightEnd.x,frame.d*rightEnd.y,top,bottom,yPower);
   if (min>max) return;
-  return pvAtDiagonal(arc,Math.max(1e-6,min*arc.diagonal,Math.min(requested,max*arc.diagonal)));
+  let k = Math.max(min,Math.min(requested/arc.diagonal,max));
+  // Не даём ручкам слиться или поменяться местами. Уже короткую дугу
+  // не растягиваем скачком при захвате. При движении к нулю она снова удлинится.
+  const gap = (scale: number) => {
+    const dx = rightEnd.x-topEnd.x*scale**xPower, dy = rightEnd.y*scale**yPower-topEnd.y;
+    return Math.hypot(frame.a*dx+frame.c*dy,frame.b*dx+frame.d*dy);
+  };
+  const minGap = 26*dpr; // три квадрата по 8 px и просветы между ними
+  if (k>1 && gap(k)<minGap) {
+    let lo = 1, hi = k;
+    for (let i=0; i<36; i++) {
+      const mid = Math.sqrt(lo*hi);
+      if (gap(mid)<minGap) hi = mid;
+      else lo = mid;
+    }
+    if (lo<min) return;
+    k = lo;
+  }
+  if (k===1) return arc;
+  const diagonal = Math.max(1e-6,arc.diagonal*k);
+  // В SVG и в памяти границы хранятся как x/d, в порядке рисования.
+  const a = upper*(diagonal/arc.diagonal)**(1/gamma), b = rightEnd.x/diagonal;
+  return {diagonal,start:forward?a:b,end:forward?b:a};
 }
 
 export function pvPoints(arc: PvArc, gamma: number, frame: Mat, width: number): Float32Array {

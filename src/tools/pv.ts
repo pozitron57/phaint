@@ -1,31 +1,12 @@
 // Изотермы и адиабаты на общих осях. Подсказки и привязки не добавляют объектов в документ.
 import type { App } from '../app.ts';
 import { matApply, matInvert, matMul, type Mat, type Pt } from '../core/geom.ts';
-import { nearestPvRatio, pvAxes, pvAxisHeight, pvIntersection, pvNearDiagonal, pvPoint, pvPoints, pvQuadrant, pvThrough, type PvArc, type PvAxes } from '../core/pv.ts';
+import { nearestPvRatio, pvAxisHeight, pvIntersection, pvNearDiagonal, pvPoint, pvPoints, pvQuadrant, pvThrough, type PvArc, type PvAxes } from '../core/pv.ts';
 import { identity } from '../core/shapes.ts';
 import { gridSnap, snapPoint } from '../core/snap.ts';
-import type { Obj, StrokeObj } from '../core/types.ts';
+import type { StrokeObj } from '../core/types.ts';
 
 const SNAP_PX = 9;
-
-/** На захвате жёлтой ручки ищем оси в том же нуле с теми же направлениями.
- * Работает и после чтения SVG. Перенос или удаление осей не меняет саму кривую. */
-export function pvScaleAxes(app: App, curve: Obj | null): PvAxes | undefined {
-  if (curve?.kind !== 'stroke' || !curve.shape?.pv) return;
-  const m = curve.shape.frame, x = curve.ox+m.e, y = curve.oy+m.f;
-  const eps = 1e-5;
-  let best: PvAxes | undefined, z = -Infinity;
-  for (const o of app.doc.query({minX:x-eps,minY:y-eps,maxX:x+eps,maxY:y+eps})) {
-    const axes = pvAxes(o);
-    if (!axes) continue;
-    const f = axes.frame;
-    if (Math.hypot(f.e-x,f.f-y)>eps || Math.abs(f.a*m.b-f.b*m.a)>1e-7*Math.hypot(m.a,m.b) ||
-        Math.abs(f.c*m.d-f.d*m.c)>1e-7*Math.hypot(m.c,m.d)) continue;
-    if (o.id === app.curveAxesId) return axes;
-    if (o.z > z) { best = axes; z = o.z; }
-  }
-  return best;
-}
 
 /** Кривые с тем же нулём и направлениями осей, в координатах текущей фигуры.
  * После совместного растяжения осей и кривых единицы длины могут различаться. */
@@ -148,8 +129,8 @@ export function drawPvGuide(ctx: CanvasRenderingContext2D, app: App, axes: PvAxe
   ctx.restore();
 }
 
-/** Биссектриса от нуля и, если нужно, продолжение дуги до жёлтой ручки. */
-export function drawPvControls(ctx: CanvasRenderingContext2D, app: App, o: StrokeObj): void {
+/** Биссектриса, продолжение дуги и проекции концов на оси во время жеста. */
+export function drawPvControls(ctx: CanvasRenderingContext2D, app: App, o: StrokeObj, scaling: boolean): void {
   const {frame,pv,gamma} = o.shape!;
   if (!pv) return;
   const {diagonal} = pv, px = 1/app.view.scale;
@@ -160,5 +141,16 @@ export function drawPvControls(ctx: CanvasRenderingContext2D, app: App, o: Strok
   if (nearest !== 1) trace(ctx,{diagonal,start:nearest,end:1},gamma??1,frame);
   const handle = matApply(frame,diagonal,diagonal);
   ctx.beginPath(); ctx.moveTo(frame.e,frame.f); ctx.lineTo(handle.x,handle.y); ctx.stroke();
+  if (scaling) {
+    const top = pvPoint(diagonal,gamma??1,Math.min(pv.start,pv.end));
+    const right = pvPoint(diagonal,gamma??1,Math.max(pv.start,pv.end));
+    const onY = matApply(frame,0,top.y), onX = matApply(frame,right.x,0);
+    const first = pv.start<pv.end ? 0 : o.pts.length-3, last = o.pts.length-3-first;
+    ctx.globalAlpha *= .65;
+    ctx.beginPath();
+    ctx.moveTo(onY.x,onY.y); ctx.lineTo(o.pts[first],o.pts[first+1]);
+    ctx.moveTo(onX.x,onX.y); ctx.lineTo(o.pts[last],o.pts[last+1]);
+    ctx.stroke();
+  }
   ctx.restore();
 }
