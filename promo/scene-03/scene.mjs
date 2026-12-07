@@ -40,6 +40,38 @@ export async function sceneThree(take) {
       movements[name].push(o.id); graphIds.add(o.id);
     }
   }
+  // До касания двигаем только перо над холстом. Бледную ветвь строит сам инструмент H.
+  async function aim(fromTop,start) {
+    const count=app.doc.size, name=fromTop?'green':'red';
+    take.cue('⌥','Без привязки к сетке');
+    take.modifiers={altKey:true}; take.keyEvent('keydown','AltLeft');
+    // Две примерки вместе с остановками занимают на два музыкальных такта больше.
+    const path=fromTop ? [
+      [66,at(414,243),at(174,75)],
+      [52,at(194,191),at(246,276)],
+      [56,at(87,332),start],
+    ] : [
+      [38,at(478,30),at(458,23)],
+      [32,at(461,45),at(473,56)],
+      [24,at(480,51),start],
+    ];
+    const settle=fromTop?17:15;
+    take.hideAt=take.total+path.reduce((sum,[frames])=>sum+frames,settle);
+    for(const [index,[frames,via,to]] of path.entries()) {
+      const from=take.position;
+      for(let i=1;i<=frames;i++) {
+        const t=i/frames, u=t*t*(3-2*t), v=1-u;
+        take.pointer('pointermove',from.map((x,j)=>v*v*x+2*u*v*via[j]+u*u*to[j]),0);
+        check(!take.contact && app.input.hoverPoint?.alt && app.input.held('gesture.grid') &&
+          app.doc.size===count,'Свободная примерка без касания и без новых объектов');
+        await take.frame();
+      }
+      if(index<2)await take.mark(name+(index===0?'-low':'-high'));
+    }
+    await take.mark(name+'-preview'); await take.frame(settle);
+    // Обе точки точно на узлах. При отпускании Alt подсказка остаётся на том же месте.
+    take.modifiers={}; take.keyEvent('keyup','AltLeft');
+  }
   // Ведём перо по обеим ветвям навстречу друг другу. Равномерное движение вдоль
   // V − p позволяет пройти и крутой, и пологий участок без скачка у асимптоты.
   async function isotherm(color,frames) {
@@ -47,8 +79,7 @@ export async function sceneThree(take) {
     const fromTop=color===green, k=fromTop?2*cell*height:cell*width;
     const top=k/height-height, right=width-k/width;
     const start=fromTop?at(2*cell,height):at(width,cell);
-    await take.travel(start,fromTop?23:17);
-    await take.mark(fromTop?'green-preview':'red-preview'); await take.frame(13);
+    await aim(fromTop,start);
     take.pointer('pointerdown',start); await take.frame(6);
     for(let i=1;i<=frames;i++) {
       const t=i/frames, u=t*t*(3-2*t);
@@ -107,7 +138,7 @@ export async function sceneThree(take) {
   tool('D','pen','Ручка'); await take.frame(19);
   await write('volume',[27],24); await write('zero',[26],20);
 
-  await take.travel(at(3*cell,height-cell),23);
+  await take.travel(at(6*cell,8*cell),23);
   tool('H','hyperbola','Изотерма по осям'); await take.frame(18);
   take.color('W','Зелёный цвет'); await take.frame(17);
   take.cue('F2','Увеличить толщину');
