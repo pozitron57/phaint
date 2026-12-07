@@ -36,6 +36,10 @@ function sameTransform(a:Mat,b:Mat,zoom:number):boolean {
   return Math.abs(a.a-b.a)+Math.abs(a.b-b.b)+Math.abs(a.c-b.c)+Math.abs(a.d-b.d)<1e-10
     &&(Math.abs(a.e-b.e)+Math.abs(a.f-b.f))*zoom<1e-6;
 }
+function withStrokeColor(o:StrokeObj,color:string):StrokeObj {
+  if(o.color===color)return o;
+  const next={...o,color};inheritImage(o,next);return next;
+}
 export class SelectTool implements Tool {
   readonly id='select';
   objects:Obj[]=[];
@@ -373,7 +377,7 @@ export class SelectTool implements Tool {
           shape.period=snapSinePeriod(period,{...frame,e:o.ox+frame.e,f:o.oy+frame.f},useGrid?grid.step:null);
         }
         if(unchanged||Math.abs(delta)<1e-9||(shape.frame===frame&&shape.amplitude===o.shape.amplitude&&shape.period===o.shape.period)){
-          this.app.history.cancelGroup(this.group);return;
+          this.applyStrokeDrag();return;
         }
       }
       if(this.mode==='length')shape.cycles=Math.min(1000,Math.max(0,local.x/shape.period));
@@ -397,7 +401,7 @@ export class SelectTool implements Tool {
           if(gridSnap(snapToGrid,gridModifier))next=Math.round(next*scale/grid.step)*grid.step/scale;
           if(next<1e-9)next=0;
           if((length&&(unchanged||Math.abs(delta)<1e-9))||Math.abs(next-length)<1e-9){
-            this.app.history.cancelGroup(this.group);return;
+            this.applyStrokeDrag();return;
           }
           const negative={x:0,y:0,...shape.negativeAxes,[axis]:next};
           if(negative.x||negative.y)shape.negativeAxes=negative;
@@ -412,7 +416,7 @@ export class SelectTool implements Tool {
         controls[index]=matApply(matInvert(shape.frame),old.x+p.x-a.x,old.y+p.y-a.y);shape.controls=controls;
       }
       if(shape.pv){
-        if(unchanged){this.app.history.cancelGroup(this.group);return;}
+        if(unchanged){this.applyStrokeDrag();return;}
         const arc=shape.pv;
         const frame={...shape.frame,e:o.ox+shape.frame.e,f:o.oy+shape.frame.f};
         if(this.mode==='pvScale'){
@@ -432,7 +436,7 @@ export class SelectTool implements Tool {
         }
         if(shape.frame===o.shape.frame&&Math.abs(shape.pv.diagonal-arc.diagonal)<1e-9&&
            Math.abs(shape.pv.start/arc.start-1)+Math.abs(shape.pv.end/arc.end-1)<1e-9){
-          this.app.history.cancelGroup(this.group);return;
+          this.applyStrokeDrag();return;
         }
       }else if(this.mode==='endpoint'||this.mode==='startpoint'){
         const fromStart=this.mode==='startpoint';
@@ -443,7 +447,7 @@ export class SelectTool implements Tool {
         const raw={x:moving.x+(p.x-a.x),y:moving.y+(p.y-a.y)};
         const target=snapSegment(fixed,raw,grid.step,gridStep!==null,this.app.input.held('gesture.angle',s)).end;
         if(unchanged||Math.hypot(target.x-moving.x,target.y-moving.y)*view.scale<1e-7){
-          this.app.history.cancelGroup(this.group);
+          this.applyStrokeDrag();
           this.pivot=this.initialManualPivot?this.initialPivot:null;
           return;
         }
@@ -458,18 +462,25 @@ export class SelectTool implements Tool {
       if(current&&(['amplitude','period','cycles','bend','length','height'] as const).every(key=>shape[key]===current[key])&&
          shape.negativeAxes?.x===current.negativeAxes?.x&&shape.negativeAxes?.y===current.negativeAxes?.y&&
          JSON.stringify(shape.frame)===JSON.stringify(current.frame)&&JSON.stringify(shape.controls)===JSON.stringify(current.controls)&&JSON.stringify(shape.pv)===JSON.stringify(current.pv))return;
-      this.replace([rebuildShape(o,shape)],this.group);return;
+      this.applyStrokeDrag(rebuildShape(o,shape));return;
     }
     if(this.originals.length>1||this.originals[0].kind!=='stroke'){
       this.previewTransform(unchanged?identity():m);return;
     }
     if(unchanged){
-      if(this.mode==='move'||this.mode==='resize')this.app.history.cancelGroup(this.group);
-      else this.replace(this.originals,this.group);
+      this.applyStrokeDrag();
       this.pivot=this.initialManualPivot?this.initialPivot:null;return;
     }
     this.pivot=this.initialManualPivot&&this.initialPivot?matApply(m,this.initialPivot.x,this.initialPivot.y):null;
-    this.replace(this.transformed(m),this.group);
+    this.applyStrokeDrag(this.transformed(m)[0]);
+  }
+  /** Геометрия отсчитывается от захвата, цвет берём у текущего штриха даже при возврате ручки. */
+  private applyStrokeDrag(geometry=this.originals[0]):void {
+    const current=this.selected;
+    if(geometry.kind!=='stroke'||current?.kind!=='stroke')return;
+    const next=withStrokeColor(geometry,current.color);
+    if(next===this.originals[0])this.app.history.cancelGroup(this.group);
+    else this.replace([next],this.group);
   }
   private transformed(m:Mat):Obj[] {
     return this.originals.map(o=>{const n=transformObject(o,m,this.app.settings.selection.keepWidth);inheritImage(o,n);return n;});
@@ -656,17 +667,16 @@ export class SelectTool implements Tool {
     const m=rotation(this.center(),degrees*Math.PI/180);this.replace(this.objects.map(o=>{const n=transformObject(o,m,true);inheritImage(o,n);return n;}));
   }
   recolor(color:string):void {
+    const dragging=this.originals.length===1&&this.originals[0].kind==='stroke'&&
+      !['none','box','selectionClick','pivot'].includes(this.mode);
     this.replace(this.objects.map(o=>{
-      if(o.kind==='stroke'){
-        if(o.color===color)return o;
-        const next={...o,color};inheritImage(o,next);return next;
-      }
+      if(o.kind==='stroke')return withStrokeColor(o,color);
       if(o.kind==='svg')return recolorSvg(o,color);
       if(o.kind!=='vector')return o;
       const fill=recoloredPaint(o.fill,color),stroke=recoloredPaint(o.stroke,color);
       if(fill===o.fill&&stroke===o.stroke)return o;
       const next={...o,fill,stroke};inheritImage(o,next);return next;
-    }));
+    }),dragging?this.group:undefined);
   }
   width(factor:number):void {
     this.replace(this.objects.map(o=>{
