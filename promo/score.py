@@ -45,8 +45,8 @@ def band(lo, hi):
 
 
 body_noise = band(360, 1850)
-breath_noise = band(1350, 4950)
-shaker_noise = band(3300, 7500)
+breath_noise = band(850, 2450)
+shaker_noise = band(2800, 5900)
 
 
 def guitar(at, note, hold, volume, pan, finger=.20):
@@ -74,12 +74,13 @@ def bass(at, note, hold, volume):
     add(at, (signal+.13*finger)*envelope, volume, -.06)
 
 
-def flute(at, note, hold, volume, breath=.2):
+def flute(at, note, hold, volume, breath=.035):
     t = time_axis(hold+.13)
     vibrato = .0028*(1-np.exp(-np.maximum(t-.07,0)*5))*np.sin(2*np.pi*5.15*t+.3)
     pitch = hz(note)*(1-.009*np.exp(-t*37)+vibrato)
     phase = 2*np.pi*np.cumsum(pitch)/RATE
-    air = sosfilt(breath_noise, rng.normal(size=len(t)))
+    # Короткий мягкий выдох в атаке. На выдержанной ноте остаётся только тон.
+    air = sosfilt(breath_noise, rng.normal(size=len(t))) * np.exp(-24*t)
     tone = np.sin(phase)+(.21+.08*np.exp(-8*t))*np.sin(2*phase+.4)+.083*np.sin(3*phase+.8)
     envelope = (1-np.exp(-t*34))*(1-.18*np.exp(-((t-.05)/.024)**2))*np.exp(-np.maximum(t-hold,0)*27)
     add(at, (tone+breath*air)*envelope, volume, .27)
@@ -103,21 +104,29 @@ def shaker(at, volume, pan):
     t = time_axis(.092)
     grain = sosfilt(shaker_noise, rng.normal(size=len(t)))
     envelope = (1-np.exp(-t*185))*np.exp(-t*50)
-    add(at, grain*envelope, volume, pan)
+    add(at, grain*envelope, .40*volume, pan)
 
 
-# Бас и верхние четыре струны. Два последних такта перед финалом образуют оборот Em7♭5 – A7♭9.
+# Бас и верхние четыре струны.
 harmony = [
     (38, (53, 57, 60, 64)), (43, (53, 59, 64, 69)),
     (36, (52, 59, 62, 67)), (41, (52, 57, 60, 67)),
     (35, (50, 53, 57, 64)), (40, (50, 56, 59, 65)),
     (33, (48, 55, 59, 64)), (33, (49, 55, 58, 64)),
 ]
-cadence = [(40, (50, 55, 58, 64)), harmony[7]]
+
+# Перед финалом ведём флейту от соль через фа и ми к ре на смене сцен.
+# Gm9 – Em7♭5 – A7♭9 разрешается в Dm9 точно на видеометке.
+cadence = [
+    ((43, (53, 58, 62, 69)), ((1, 67, .66), (2, 65, .48), (3, 64, .86))),
+    ((40, (50, 55, 58, 64)), ((.5, 62, 1), (2, 67, .85))),
+    (harmony[7], ((.25, 64, 1.4), (2.25, 61, 1.30))),
+]
+cadence_start = bar_count - len(cadence) if ending is not None else bar_count
 
 def chord(bar):
-    if ending is not None and bar_count-2 <= bar < bar_count:
-        return cadence[bar-(bar_count-2)]
+    if cadence_start <= bar < bar_count:
+        return cadence[bar - cadence_start][0]
     return harmony[bar % len(harmony)]
 
 
@@ -156,9 +165,10 @@ for bar in range(bar_count):
         for i in range(8):
             shaker(start+i*.5*BEAT+.007+(i%2)*.012,.042 if i%2 else .024,.43-i%2*.16)
     if bar >= 2 and bar != 7:
-        line = melodies[(bar//8)%2][bar%8]
-        if ending is not None and bar >= bar_count-2:
-            line = ((.5,67,1),(2,65,.85)) if bar==bar_count-2 else ((.25,64,1.4),(2.25,61,1.30))
+        if bar >= cadence_start:
+            line = cadence[bar - cadence_start][1]
+        else:
+            line = melodies[(bar//8)%2][bar%8]
         for j,(beat,note,hold) in enumerate(line):
             flute(start+beat*BEAT+.026,note,hold*BEAT,.113 if j==0 else .103)
 
