@@ -24,6 +24,7 @@ import { menuAccelerator, validCombo } from '../src/core/actions.ts';
 
 /** native/phaint_native.m */
 interface Native extends TextRecognitionNative {
+  canRefreshCursor(handle:Buffer):boolean;
   hideFullscreenTitlebar(handle:Buffer):boolean;
   windowInfo(handle:Buffer):{styleMask:number;titlebarHidden:boolean};
   prepareFileDialogs():number;
@@ -166,6 +167,8 @@ function buildMenu(shortcuts:Record<string,string[]>={}): void {
         { id:'edit.paste',label:t('menu.paste'),accelerator:'Cmd+V',click:()=>edit('paste') },
         { id:'edit.selectAll',label:t('action.edit.selectAll'),accelerator:'Cmd+A',click:selectAll },
         { type:'separator' },
+        { id:'selection.group',label:t('action.selection.group'),accelerator:'Cmd+G',click:()=>action('selection.group') },
+        { id:'selection.ungroup',label:t('action.selection.ungroup'),accelerator:'Cmd+Shift+G',click:()=>action('selection.ungroup') },
         { label:t('menu.arrange'),submenu:[
           { id:'selection.order.front',label:t('action.selection.order.front'),accelerator:'Ctrl+F',click:()=>action('selection.order.front') },
           { id:'selection.order.back',label:t('action.selection.order.back'),accelerator:'Ctrl+B',click:()=>action('selection.order.back') },
@@ -404,6 +407,18 @@ ipcMain.handle('window:toggle-fullscreen', (event) => {
   win.setFullScreen(!win.isFullScreen());
 });
 ipcMain.handle('window:is-fullscreen', (event) => windowOf(event)?.isFullScreen() ?? false);
+ipcMain.on('window:refresh-cursor', event => {
+  const win = windowOf(event);
+  if (!win?.isFocused() || !event.sender.isFocused()) return;
+  if (native && !native.canRefreshCursor(win.getNativeWindowHandle())) return;
+  // После ухода пера Chromium может потерять позицию наведения. Одно событие
+  // в настоящей позиции курсора заново определяет элемент и его CSS-курсор.
+  const point = screen.getCursorScreenPoint(), bounds = win.getContentBounds();
+  const x = point.x - bounds.x, y = point.y - bounds.y;
+  if (x >= 0 && x < bounds.width && y >= 0 && y < bounds.height) {
+    event.sender.sendInputEvent({ type: 'mouseMove', x, y });
+  }
+});
 ipcMain.handle('native:tablet-stats', () => native?.tabletStats() ?? null);
 ipcMain.handle('test:shot', async (event, name: unknown, rect?: Rectangle) => {
   const win = windowOf(event);

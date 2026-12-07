@@ -38,6 +38,7 @@ export class PointerInput {
   private rateEvents = 0;
   private rateStart = 0;
   position: {x:number;y:number} | null = null;
+  hoverPoint: PenSample | null = null;
   private panX = 0;
   private panY = 0;
 
@@ -45,6 +46,7 @@ export class PointerInput {
     this.app = app;
     this.el = el;
     el.addEventListener('pointerdown', this.down);
+    el.addEventListener('pointerleave', () => this.clearHover());
     window.addEventListener('pointermove', this.move);
     // Завершающее событие может прийти уже за пределами холста после потери захвата.
     window.addEventListener('pointerup', this.up, true);
@@ -60,7 +62,7 @@ export class PointerInput {
       const editing=this.app.shortcuts?.open||(t instanceof Element&&!!t.closest('input, textarea, select, [contenteditable], dialog'));
       if(!this.blocked&&!editing&&this.held('gesture.pan')){
         e.preventDefault();
-        if(!this.panReady){this.finishCurrent();this.panX=this.position?.x??0;this.panY=this.position?.y??0;}
+        if(!this.panReady){this.finishCurrent();this.clearHover();this.panX=this.position?.x??0;this.panY=this.position?.y??0;}
         this.panReady=this.panning=true;
       }
       if(modifierName(e.code)){this.app.tool.modifiersChanged?.();this.app.updateCursor();}
@@ -75,7 +77,13 @@ export class PointerInput {
       if(this.panReady&&!this.held('gesture.pan')){this.finishCurrent();this.panReady=this.panning=false;this.app.updateCursor();}
       if(modifierName(e.code)){this.app.tool.modifiersChanged?.();this.app.updateCursor();}
     });
-    window.addEventListener('blur', () => {this.finish(true);this.clearModifiers();});
+    window.addEventListener('blur', () => {this.finish(true);this.clearHover();this.clearModifiers();});
+  }
+
+  private clearHover():void {
+    if(!this.hoverPoint)return;
+    this.hoverPoint=null;
+    this.app.tool.hover?.(null);
   }
 
   held(id:string,s?:Pick<PenSample,'ctrl'|'shift'|'alt'|'meta'>):boolean {
@@ -109,6 +117,7 @@ export class PointerInput {
       this.finish(true);
     }
     e.preventDefault();
+    this.clearHover();
     // Переход в M запоминает инструмент для возврата повторным M.
     // Отпускание модификатора не меняет инструмент и не прерывает перетаскивание.
     const startingSelection=!this.panReady&&controlSelect&&this.app.tool.id!=='select'&&this.app.tool.id!=='space';
@@ -159,6 +168,11 @@ export class PointerInput {
     }
     if (e.pointerId !== this.active) {
       this.lastType = e.pointerType;
+      if(this.active===-1&&!this.blocked&&e.pointerType!=='touch'){
+        // Как и position, координаты наведения относятся к холсту на всё окно.
+        this.hoverPoint=this.sample(e,0,0);
+        this.app.tool.hover?.(this.hoverPoint);
+      }
       return;
     }
     if (!(e.buttons & this.contactMask)) {
@@ -204,6 +218,7 @@ export class PointerInput {
         const sample = this.sample(e, r.left, r.top);
         // У pointerup pressure уже равен нулю. Положение учитываем, толщину сохраняем.
         sample.pressure = this.lastPressure;
+        sample.released = true;
         this.app.tool.move([sample], []);
       }
     }

@@ -2,8 +2,18 @@
 import { t } from '../core/language.ts';
 import type { App } from '../app.ts';
 import { isCancelled } from '../core/cancel.ts';
-import { isLocked } from '../core/types.ts';
+import { isPdfPage, type ImageObj } from '../core/types.ts';
 import { FileProcessing } from './processing.ts';
+
+/** Капсулы с матрицей в долях ширины/высоты исходного изображения, как у clip. */
+function recognitionErasures(image:ImageObj):Float64Array|undefined {
+  if(!image.erasures?.length)return;
+  const {width,height}=image,marks=new Float64Array(image.erasures.length*11);
+  image.erasures.forEach(([x,y,u,v,r,a=1,b=0,c=0,d=1,e=0,f=0],i)=>{
+    marks.set([x,y,u,v,r,a/width,b/height,c/width,d/height,e/width,f/height],i*11);
+  });
+  return marks;
+}
 
 export class ImageText {
   private app:App;
@@ -24,13 +34,13 @@ export class ImageText {
       document.activeElement?.closest('input,textarea,select,[contenteditable],dialog'))return;
     app.input.finishCurrent();
     const objects=app.selection?.objects,image=objects?.[0];
-    if(objects?.length!==1 || image?.kind!=='image' || isLocked(image)){
+    if(objects?.length!==1 || image?.kind!=='image' || isPdfPage(image)){
       app.hud.toast(t('file.selectImageForOcr'));return;
     }
     const processing=this.processing=new FileProcessing(t('file.recognizingText'),t('file.textRecognition'));
     this.generation=app.files.generation;
     try{
-      const result=await app.platform.copyImageText({source:image.source,
+      const result=await app.platform.copyImageText({source:image.source,erasures:recognitionErasures(image),
         ...(image.clip?{clip:image.clip.flatMap(p=>[p.x/image.width,p.y/image.height])}:{})},processing.signal);
       processing.signal.throwIfAborted();
       app.hud.toast({copied:t('file.textCopied'),empty:t('file.noTextFoundInTheImage'),

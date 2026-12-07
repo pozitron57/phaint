@@ -1,0 +1,113 @@
+// Цвет импортированной клавиатуры, независимые буквы, постоянные группы и один шаг истории.
+const {app,test}=window.__phaint,native=window.phaintNative;
+const assert=(ok,message)=>{if(!ok)throw new Error(message);};
+const xml=source=>new DOMParser().parseFromString(source,'image/svg+xml');
+const label=o=>o.kind==='svg'?xml(o.source).querySelector('text')?.textContent:null;
+const tap=(code,mods={})=>{
+  test.key(code,mods);window.dispatchEvent(new KeyboardEvent('keyup',{code,bubbles:true}));
+};
+const group=()=>tap('KeyG',{metaKey:true}),ungroup=()=>tap('KeyG',{metaKey:true,shiftKey:true});
+const paste=async source=>{
+  app.platform.readClipboardSvg=async()=>source;
+  app.input.position={x:75,y:90};await app.clipboard.paste();await test.idle();
+};
+const css=paint=>{const c=document.createElement('canvas').getContext('2d');c.fillStyle=paint;return c.fillStyle;};
+const keyboard=await (await fetch('keyboard.ru.svg')).text();
+await paste(keyboard);
+const original=[...app.doc.values()],word=original.find(o=>label(o)==='Phaint');
+const state=app.history.state;
+app.settings.colorCycle=['#b63271','#276659'];
+tap('KeyA',{metaKey:true});tap('Tab');
+const changed=app.doc.get(word.id);
+assert(app.currentColor==='#b63271'&&css(xml(changed.source).querySelector('text').style.fill)==='#b63271','Tab меняет текст вместе с клавишами');
+assert(app.selection.objects.every(o=>o.kind==='svg'?css(xml(o.source).querySelector('text').style.fill)==='#b63271'
+  :[o.fill,o.stroke].every(c=>c==='none'||css(c)==='#b63271')),'вся клавиатура одного цвета');
+app.undo();assert(app.history.state===state&&original.every(o=>app.doc.get(o.id)===o),'немедленный Undo возвращает сразу все цвета');
+app.redo();await test.idle();await test.shot('all');app.undo();
+
+app.selection.show(word);app.settings.colorCycle=['#315ca8','#276659'];tap('Tab');
+assert(app.currentColor==='#276659','цикл начался с собственного цвета надписи');
+app.undo();app.selection.show(word);
+const bounds=word.bbox,grab=app.view.toScreen(bounds.minX+(bounds.maxX-bounds.minX)*.27,bounds.minY+(bounds.maxY-bounds.minY)*.35);
+const dragged=app.view.toWorld(grab.x+13,grab.y+9),start=app.view.toWorld(grab.x,grab.y);
+const dx=dragged.x-start.x,dy=dragged.y-start.y;
+test.pointer('pointerdown',grab.x,grab.y,.5,'pen');test.pointer('pointermove',grab.x+13,grab.y+9,.5,'pen');
+const near=(a,b)=>Math.abs(a-b)<.00001;
+assert(near(app.doc.get(word.id).ox,word.ox+dx)&&near(app.doc.get(word.id).oy,word.oy+dy),'текст идёт точно за пером');
+test.key('AltLeft');
+const snapped=app.doc.get(word.id).bbox,step=app.settings.grid.step;
+assert(near(snapped.minX/step,Math.round(snapped.minX/step))&&near(snapped.minY/step,Math.round(snapped.minY/step)),'Alt привязывает текст');
+window.dispatchEvent(new KeyboardEvent('keyup',{code:'AltLeft',bubbles:true}));
+assert(near(app.doc.get(word.id).ox,word.ox+dx),'отпускание Alt снова освобождает текст');
+test.pointer('pointerup',grab.x+13,grab.y+9,0,'pen');app.undo();
+await test.idle();
+const scene=document.querySelector('#scene'),ctx=scene.getContext('2d'),d=app.view.dpr;
+const corner=app.view.toScreen(word.bbox.minX,word.bbox.minY);
+const region=[Math.round(corner.x*d),Math.round(corner.y*d),Math.ceil((word.bbox.maxX-word.bbox.minX)*d),Math.ceil((word.bbox.maxY-word.bbox.minY)*d)];
+const before=ctx.getImageData(...region).data;
+ungroup();let letters=app.selection.objects;
+assert(letters.length===6&&letters.map(label).join('')==='Phaint','слово разделилось на шесть отдельных текстов');
+assert(letters.every((o,i)=>!i||o.bbox.minX>letters[i-1].bbox.minX),'буквы на своих местах');
+await test.idle();
+const after=ctx.getImageData(...region).data;
+let ink=0,different=0;
+for(let i=0;i<before.length;i+=4){
+  if(before[i]<185)ink++;
+  if(Math.abs(before[i]-after[i])>50)different++;
+}
+assert(ink>20&&different/ink<.14,'положение и шрифт букв после разбиения '+JSON.stringify({ink,different}));
+app.undo();assert(app.doc.size===original.length&&app.doc.get(word.id)===word,'Undo воссоздал целое слово');
+app.redo();app.selection.showObjects(letters.slice(0,2));group();
+const nested=app.selection.objects[0].groups[0];
+app.selection.showObjects([...app.selection.objects,...letters.slice(2)]);group();
+letters=app.selection.objects;
+const whole=letters[0].groups[0];
+app.selection.show(null);
+const click=o=>{
+  const b=o.bbox,p=app.view.toScreen((b.minX+b.maxX)/2,(b.minY+b.maxY)/2);
+  test.pointer('pointerdown',p.x,p.y,.5,'pen');test.pointer('pointerup',p.x,p.y,0,'pen');
+};
+click(letters[0]);assert(app.selection.objects.length===6,'касание одной буквы выделяет всю группу');
+const grouped=await app.files.worker.run('svg',app.files.selectionSnapshot(app.selection.objects));
+await paste(grouped);const copies=app.selection.objects;
+assert(copies.length===6&&copies.every(o=>o.groups[0]===copies[0].groups[0])&&copies[0].groups[0]!==whole,'копия получила отдельную группу');
+app.undo();app.selection.show(letters[0]);ungroup();
+assert(app.selection.objects.filter(o=>o.groups?.[0]===nested).length===2,'разгруппировка снимает ровно один уровень');
+app.selection.show(app.doc.get(letters[0].id));ungroup();
+app.selection.show(app.doc.get(letters[0].id));tap('KeyE');await test.idle();
+assert(app.selection.objects.length===1&&app.currentColor==='#c9514e','отдельную букву можно перекрасить');
+await test.shot('letter',{x:Math.max(0,corner.x-20),y:Math.max(0,corner.y-25),width:480,height:93});
+
+await native.testFiles('choices',{choices:{unsaved:['discard']}});
+assert(await app.files.newDocument(),'чистый холст для образцов оформления');
+await paste('<svg xmlns="http://www.w3.org/2000/svg" width="290" height="130"><defs><linearGradient id="grad"><stop stop-color="navy"/><stop offset="1" stop-color="gold"/></linearGradient></defs><rect x="10" y="12" width="120" height="40" rx="8" fill="url(#grad)" stroke="rgba(1,2,3,.5)" stroke-width="4" stroke-dasharray="4 3"/><g transform="translate(18 0)"><text x="140" y="95" text-anchor="end" font-size="32" fill="#c9514e">Й<tspan fill="green">ра</tspan></text></g></svg>');
+const [dash,title]=app.selection.objects;
+tap('KeyQ');
+const rect=xml(app.doc.get(dash.id).source).querySelector('rect');
+assert(rect.getAttribute('fill').startsWith('url(')&&rect.getAttribute('stroke-dasharray')==='4 3'&&rect.getAttribute('rx')==='8'
+  &&css(rect.style.stroke)==='rgba(49, 92, 168, 0.5)','пунктир, прозрачность, градиент и радиус сохранены');
+app.selection.show(app.doc.get(title.id));ungroup();
+assert(app.selection.objects.map(label).join('|')==='Й|р|а','составная буква и стилизованный tspan');
+await paste('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="45"><defs><symbol id="icon" viewBox="0 0 20 20"><path d="M1 1h18v18H1Z" fill="orange"/></symbol></defs><use href="#icon" width="60" height="45"/></svg>');
+app.settings.colorCycle=['#ffa500','#315ca8'];tap('Tab');
+const symbol=xml(app.selection.selected.source);
+assert(css(symbol.querySelector('symbol path').style.fill)==='#315ca8','изменена явная краска в символе use');
+await paste('<svg xmlns="http://www.w3.org/2000/svg" width="70" height="60"><defs><path id="tile" d="M5 5h40v40H5Z" fill="white"/><mask id="cut"><use href="#tile"/></mask></defs><g opacity=".8"><use href="#tile"/><rect width="25" height="50" mask="url(#cut)"/></g></svg>');
+tap('KeyE');
+const masked=xml(app.selection.selected.source),uses=[...masked.querySelectorAll('use')];
+const targetOf=u=>masked.getElementById(u.href.baseVal.slice(1));
+const visible=targetOf(uses.find(u=>!u.closest('defs'))),mask=targetOf(uses.find(u=>u.closest('mask')));
+assert(visible!==mask&&css(visible.style.fill)==='#c9514e'&&mask.getAttribute('fill')==='white'&&!mask.style.fill,'перекраска экземпляра use сохраняет общий объект в маске');
+await paste('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="70"><style>.label{font:italic 35px Georgia;fill:royalblue}</style><text class="label" x="80" y="52" text-anchor="middle">AV</text></svg>');
+ungroup();assert(app.selection.objects.length===2&&app.selection.objects.map(label).join('')==='AV'&&app.selection.objects.every(o=>o.source.includes('Georgia')),'надпись с каскадом CSS сохраняет шрифт при разбиении');
+await paste('<svg xmlns="http://www.w3.org/2000/svg" width="190" height="90"><defs><path id="curve" d="M5 70Q100 -25 185 70"/></defs><text font-size="26"><textPath href="#curve" startOffset="30">Дуга</textPath></text></svg>');
+ungroup();assert(app.selection.objects.length===4&&app.selection.objects.map(label).join('')==='Дуга'&&app.selection.objects.every(o=>xml(o.source).querySelector('text').hasAttribute('rotate')),'раздельные буквы получают наклон по кривой');
+group();app.selection.show(null);
+await native.testFiles('choices',{choices:{saves:['группа-букв.svg']}});
+assert(await app.files.save(true),'сохранение группы');
+await native.testFiles('choices',{choices:{opens:['группа-букв.svg'],unsaved:['discard']}});
+assert(await app.files.open(),'открытие сохранённой группы');
+app.selectTool('select',false);app.selection.show([...app.doc.values()].find(o=>o.groups));
+assert(app.selection.objects.length===4&&app.selection.objects.map(label).sort().join('')===[...'Дуга'].sort().join(''),'после открытия клик снова выбирает целую группу');
+await test.idle();
+return {ok:true,keyboard:original.length,letters:letters.length,ink,different};

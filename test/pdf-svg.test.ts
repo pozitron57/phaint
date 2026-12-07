@@ -21,7 +21,7 @@ async function fixture():Promise<DocumentData> {
 test('PDF → SVG: векторы, переиспользуемые буквы, независимые id страниц и единственный исходный растр',async()=>{
   const data=await fixture(),before=encodeData(data),vectors=pdfVectorPages(data),pages=vectors.objects.filter(isPdfPage);
   assert.equal(encodeData(data),before,'преобразование не меняет исходный документ');
-  assert.ok(pages.every(p=>p.kind==='svg'&&isLocked(p)));
+  assert.ok(pages.every(p=>p.kind==='svg'&&!isLocked(p)));
   assert.match(pages[0].source,/<use\b/);assert.match(pages[0].source,/<path\b/);assert.doesNotMatch(pages[0].source,/<text\b/);
   assert.match(pages[1].source,/viewBox="0 0 280 420"/,'поворот и CropBox учтены');
   const svg=await encodeSvg(vectors,false),ids=[...svg.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
@@ -32,10 +32,10 @@ test('PDF → SVG: векторы, переиспользуемые буквы, 
   assert.equal(pdfVectorPages(vectors),vectors,'готовые SVG не конвертируются повторно');
 });
 
-test('SVG-сохранение обновляет старые PDF-подложки, возвращает закрепление и уважает внешние правки',async()=>{
+test('SVG-сохранение обновляет старые PDF-подложки, сохраняет страницы редактируемыми и уважает внешние правки',async()=>{
   const data=await fixture(),saved=await serializeSvg(data,true),restored=await nativeSvgData(saved.text);
   assert.ok(restored);assert.deepEqual(restored.pdf,data.pdf);
-  assert.ok(restored.objects.filter(isPdfPage).every(p=>p.kind==='svg'&&isLocked(p)));
+  assert.ok(restored.objects.filter(isPdfPage).every(p=>p.kind==='svg'&&!isLocked(p)));
   assert.equal(JSON.parse(encodeData(restored)).version,6);
   assert.equal(await nativeSvgData(saved.text.replace('<rect width="100%"','<rect opacity=".5" width="100%"')),null,'внешняя правка приоритетнее metadata');
   const plain=await serializeSvg({...data,exportOptions:{quality:'maximum',editable:false}},true);

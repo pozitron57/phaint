@@ -1,6 +1,7 @@
-// Настройки клавиш: черновик до сохранения, запись нажатием, явное разрешение конфликтов.
+// Общие настройки и клавиши: черновик до сохранения, запись нажатием, разрешение конфликтов.
 import type { SharedSettings } from '../core/settings.ts';
 import { languages, currentLanguage, t, type Language } from '../core/language.ts';
+import { SVG_VERSIONS, type SvgVersion } from '../files/svg-version.ts';
 import type { App } from '../app.ts';
 import { comboLabel, comboOf, modifierCombo, modifierName, normalizeCombo, shortcutSearchBindings, validCombo, type ActionDef } from '../core/actions.ts';
 import { SHORTCUT_GROUPS } from '../core/shortcut-info.ts';
@@ -12,7 +13,7 @@ export class ShortcutSettings {
   private dialog:HTMLDialogElement|null=null;
   private draft:Record<string,string[]>={};
   private colors:string[]=[];
-  private section:'keys'|'colors'='keys';
+  private section:'keys'|'keyboard'|'colors'='keys';
   private group='all';
   private filter='';
   private changedOnly=false;
@@ -24,9 +25,12 @@ export class ShortcutSettings {
   private save!:HTMLButtonElement;
   private busy=false;
   private choices:SharedSettings={};
-  private startFullscreen?:HTMLInputElement;
-  syncStartFullscreen():void {
-    if(this.startFullscreen)this.startFullscreen.checked=this.choices.startFullscreen??this.app.settings.startFullscreen;
+  private saveKeys!:HTMLElement;
+  syncSharedSettings():void {
+    const fullscreen=this.dialog?.querySelector<HTMLInputElement>('[name=startFullscreen]');
+    const version=this.dialog?.querySelector<HTMLSelectElement>('[name=saveSvgVersion]');
+    if(fullscreen)fullscreen.checked=this.choices.startFullscreen??this.app.settings.startFullscreen;
+    if(version)version.value=this.choices.saveSvgVersion??this.app.settings.saveSvgVersion;
   }
   private recording:{def:ActionDef;index:number;combo:string}|null=null;
   constructor(app:App){this.app=app;}
@@ -55,17 +59,22 @@ export class ShortcutSettings {
     const dialog=h('dialog',{class:'shortcut-dialog','aria-label':t('panel.settings')});this.dialog=dialog;
     const title=h('h2',{},t('panel.settings'));
     const close=h('button',{class:'shortcut-close',title:t('settings.closeWithoutSaving'),'aria-label':t('settings.closeWithoutSaving'),onclick:()=>this.close()},icon('close'));
-    const select=h('select',{onchange:()=>{this.choices.language=select.value as Language;}},
+    const select=h('select',{onchange:()=>{this.choices.language=select.value as Language;showKeyboard();}},
       ...languages.map(({code,name})=>h('option',{value:code,lang:code},name)));
     select.value=this.choices.language??currentLanguage();
     const languageLabel=h('label',{class:'settings-language'},t('settings.language'),select);
     dialog.append(h('header',{class:'shortcut-header'},title,languageLabel,close));
+    const general=h('div',{class:'settings-general'});
     if(this.app.platform.native){
       const checkbox=h('input',{type:'checkbox',name:'startFullscreen',onchange:()=>{this.choices.startFullscreen=checkbox.checked;}});
-      this.startFullscreen=checkbox;
-      this.syncStartFullscreen();
-      dialog.append(h('label',{class:'settings-startup'},checkbox,t('settings.startFullscreen')));
+      general.append(h('label',{},checkbox,t('settings.startFullscreen')));
     }
+    const version=h('select',{name:'saveSvgVersion',onchange:()=>{this.choices.saveSvgVersion=version.value as SvgVersion;}},
+      ...SVG_VERSIONS.map(value=>h('option',{value},value)));
+    this.saveKeys=h('span',{class:'settings-save-keys'});
+    general.append(h('label',{},t('settings.saveSvgVersion'),this.saveKeys,version));
+    dialog.append(general);
+    this.syncSharedSettings();
     this.search=h('input',{type:'search',value:this.filter,placeholder:t('settings.findAnActionOrShortcut'),'aria-label':t('settings.searchShortcuts'),oninput:()=>{this.filter=this.search.value;this.rows.scrollTop=0;this.renderRows();}});
     const changed=h('input',{type:'checkbox',checked:this.changedOnly,onchange:()=>{this.changedOnly=changed.checked;this.rows.scrollTop=0;this.renderRows();}});
     const filters=h('div',{class:'shortcut-filters'},this.search,h('label',{},changed,t('settings.modifiedOnly')));
@@ -80,22 +89,36 @@ export class ShortcutSettings {
     const table=h('section',{class:'shortcut-table'},h('div',{class:'shortcut-columns'},h('span',{},t('settings.action')),h('span',{},t('settings.shortcutsTab'))),this.rows);
     const layout=h('div',{class:'shortcut-layout'},nav,table);
     const colors=colorCycleEditor(this.colors);
+    const image=h('img',{alt:t('keyboard.description')});
+    image.draggable=false;
+    const zoom=h('button',{type:'button','aria-pressed':'false',title:t('settings.enlargeKeyboard'),onclick:()=>{
+      const expanded=zoom.getAttribute('aria-pressed')!=='true';
+      zoom.setAttribute('aria-pressed',String(expanded));
+      zoom.title=t(expanded?'settings.fitKeyboard':'settings.enlargeKeyboard');
+    }},image);
+    const keyboard=h('section',{class:'keyboard-sheet','aria-label':t('settings.keyboardMap')},zoom);
+    const showKeyboard=():void=>{
+      if(this.section!=='keyboard')return;
+      const file=select.value==='en'?'keyboard.svg':`keyboard.${select.value}.svg`;
+      if(image.getAttribute('src')!==file)image.src=file;
+    };
     const sections=h('nav',{class:'settings-sections','aria-label':t('panel.settings')});
-    this.body=h('div',{class:'shortcut-body'},sections,filters,layout,colors);
+    this.body=h('div',{class:'shortcut-body'},sections,filters,layout,keyboard,colors);
     this.editor=h('section',{class:'shortcut-editor',hidden:true,'aria-live':'polite'});
     this.status=h('span',{class:'shortcut-status','aria-live':'polite'},t('settings.shortcutListHint'));
     const reset=h('button',{class:'btn shortcut-reset',onclick:()=>this.resetAll()},t('settings.restoreDefaults'));
     const cancel=h('button',{class:'btn',onclick:()=>this.close()},t('settings.cancel'));
     this.save=h('button',{class:'btn primary',onclick:()=>{void this.commit();}},t('settings.save'));
     const note=h('p',{class:'shortcut-note'},t('settings.physicalKeysHint'));
-    for(const [id,label] of [['keys','settings.keyboardShortcuts'],['colors','help.tabColors']] as const){
+    for(const [id,label] of [['keys','settings.keyboardShortcuts'],['keyboard','settings.keyboardMap'],['colors','help.tabColors']] as const){
       sections.append(h('button',{type:'button','data-section':id,onclick:()=>{this.section=id;showSection();}},t(label)));
     }
     const showSection=():void=>{
-      const editingColors=this.section==='colors';
       for(const button of sections.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.section===this.section));
-      filters.hidden=layout.hidden=note.hidden=reset.hidden=this.status.hidden=editingColors;
-      colors.hidden=!editingColors;
+      filters.hidden=layout.hidden=note.hidden=reset.hidden=this.status.hidden=this.section!=='keys';
+      colors.hidden=this.section!=='colors';
+      keyboard.hidden=this.section!=='keyboard';
+      showKeyboard();
     };
     showSection();
     dialog.append(this.body,this.editor,note,
@@ -114,7 +137,11 @@ export class ShortcutSettings {
   private renderRows():void {
     const scroll=this.rows.scrollTop;
     this.rows.replaceChildren();
+    const saveKeys:string[]=[];
     for(const def of this.app.actions.list()){
+      if(def.id==='file.save'||def.id==='file.saveAs'){
+        const key=this.keys(def)[0];if(key)saveKeys.push(comboLabel(key));
+      }
       if((this.group!=='all'&&def.group!==this.group)||(this.changedOnly&&!this.changed(def)))continue;
       const groupKey=SHORTCUT_GROUPS[def.group as keyof typeof SHORTCUT_GROUPS],groupLabel=groupKey?t(groupKey):'';
       const keys=this.keys(def),description=[def.title,def.description,groupLabel].join(' ');
@@ -133,6 +160,7 @@ export class ShortcutSettings {
       const title=h('div',{class:'shortcut-title'},def.title,this.changed(def)?h('span',{class:'shortcut-changed',title:t('settings.modified')},'•'):null);
       this.rows.append(h('div',{class:'shortcut-row','data-shortcut-id':def.id},h('div',{},title,h('p',{},def.description||groupLabel)),bindings));
     }
+    this.saveKeys.textContent=saveKeys.join(' / ');
     if(!this.rows.childElementCount)this.rows.append(h('p',{class:'shortcut-empty'},t('settings.noMatches')));
     this.rows.scrollTop=scroll;
     const count=this.app.actions.list().filter(d=>this.changed(d)).length;
@@ -190,6 +218,6 @@ export class ShortcutSettings {
   }
   private close():void {
     if(this.busy)return;this.recording=null;window.removeEventListener('keydown',this.capture,true);
-    this.dialog?.close();this.dialog?.remove();this.dialog=null;this.startFullscreen=undefined;this.app.input.clearModifiers();
+    this.dialog?.close();this.dialog?.remove();this.dialog=null;this.app.input.clearModifiers();
   }
 }

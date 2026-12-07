@@ -6,6 +6,9 @@ import type { DocumentData } from './codec.ts';
 import type { PdfSource } from './pdf-types.ts';
 import type { GridSettings } from '../core/settings.ts';
 import { makeImage, isPdfPage, type ImageObj } from '../core/types.ts';
+import { importFit } from './import-fit.ts';
+import { transformObject } from '../core/transform.ts';
+import { matrixScale } from './export-options.ts';
 import { base64, fromBase64 } from './binary.ts';
 import { abortable, cancellationPoint, checkCancelled } from '../core/cancel.ts';
 
@@ -45,18 +48,19 @@ export async function openPdf(bytes:Uint8Array,name:string,grid:GridSettings,scr
     // Все миниатюры вместе занимают до 16 Мп; высокая чёткость подгружается только
     // для видимых страниц, без сотен больших декодированных изображений в памяти.
     const density=Math.min(1,Math.sqrt(16000000/geometry.reduce((sum,v)=>sum+v.width*v.height,0)));
-    const objects:ImageObj[]=[];let y=0;
+    if(!geometry.length)throw new Error(t('error.pdfEmpty'));
+    const {scale,view}=importFit(Math.max(...geometry.map(v=>v.width)),screenWidth,screenHeight);
+    const objects=[];let y=0;
     for(let i=0;i<geometry.length;i++){
       await cancellationPoint(signal);
       progress(t('pdf.openProgress', {page:i+1, total:geometry.length}));
       const v=geometry[i],canvas=await renderPage(pdf,i,Math.min(density,Math.sqrt(1000000/(v.width*v.height))),undefined,signal);
       const [a,b,c,d,e,f]=v.transform;
-      objects.push({...makeImage(i+1,i+1,0,y,v.width,v.height,canvas.toDataURL('image/png')),pdfPage:{index:i,transform:{a,b,c,d,e,f}}});
-      canvas.width=canvas.height=1;y+=v.height+48;
+      const image={...makeImage(i+1,i+1,0,0,v.width,v.height,canvas.toDataURL('image/png')),pdfPage:{index:i,transform:{a,b,c,d,e,f}}};
+      objects.push(transformObject(image,{a:scale,b:0,c:0,d:scale,e:0,f:y},false));
+      canvas.width=canvas.height=1;y+=v.height*scale+48;
     }
-    const first=objects[0];if(!first)throw new Error(t('error.pdfEmpty'));
-    const scale=Math.max(.05,Math.min(1,(screenWidth-100)/first.width,(screenHeight-80)/first.height));
-    return {objects,pdf:source,grid:{...grid},baseScale:scale,view:{scale,rotSteps:0,x:first.width/2,y:first.height/2}};
+    return {objects,pdf:source,grid:{...grid},baseScale:1,view};
   }finally{await pdf.loadingTask.destroy();}
 }
 
@@ -66,9 +70,9 @@ export async function pdfExportImages(data:DocumentData,density:number,signal?:A
   const pages=data.objects.filter(isPdfPage);
   if(!pages.length)return data;
   const pdf=await loadPdf(data.pdf,signal),copies=new Map<number,ImageObj>();
-  const scale=Math.min(density,Math.sqrt(32000000/pages.reduce((sum,p)=>sum+p.width*p.height,0)));
+  const budget=Math.sqrt(32000000/pages.reduce((sum,p)=>sum+p.width*p.height*matrixScale(p.matrix)**2,0));
   try{
-    for(const p of pages){await cancellationPoint(signal);const c=await renderPage(pdf,p.pdfPage.index,Math.min(scale,Math.sqrt(8000000/(p.width*p.height))),undefined,signal);copies.set(p.id,{...p,kind:'image',source:c.toDataURL('image/png')});c.width=c.height=1;}
+    for(const p of pages){await cancellationPoint(signal);const c=await renderPage(pdf,p.pdfPage.index,Math.min(Math.min(density,budget)*matrixScale(p.matrix),Math.sqrt(8000000/(p.width*p.height))),undefined,signal);copies.set(p.id,{...p,kind:'image',source:c.toDataURL('image/png')});c.width=c.height=1;}
     return {...data,objects:data.objects.map(o=>copies.get(o.id)??o)};
   }finally{await pdf.loadingTask.destroy();}
 }

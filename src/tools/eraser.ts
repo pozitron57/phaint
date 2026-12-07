@@ -1,6 +1,6 @@
 // Ластик вырезает участки собственных штрихов. Поиск только в рамке движения через R-дерево;
 // один контакт пера объединяет все изменения в один шаг истории.
-// По флажку маскирует исходный SVG; вставленные картинки не трогает.
+// Общий флажок разрешает маскировать внешний SVG и растровые картинки.
 import { matInvert } from '../core/geom.ts';
 import { objectMatrix } from '../core/transform.ts';
 import { coordinateAxes, dashedPoints, arrowHeads, identity, strokeLoops } from '../core/shapes.ts';
@@ -41,25 +41,27 @@ export class EraserTool implements Tool {
     const from=this.previous, group=this.group;
     if (!from || !group) return;
     const {doc,history}=this.app, r=this.radius;
-    const candidates=doc.query({minX:Math.min(from.x,to.x)-r,minY:Math.min(from.y,to.y)-r,
-      maxX:Math.max(from.x,to.x)+r,maxY:Math.max(from.y,to.y)+r});
+    const sweep={minX:Math.min(from.x,to.x)-r,minY:Math.min(from.y,to.y)-r,
+      maxX:Math.max(from.x,to.x)+r,maxY:Math.max(from.y,to.y)+r};
+    const candidates=doc.query(sweep);
     const added: Obj[]=[], removed: Obj[]=[];
     for (let o of candidates) {
-      if(o.kind==='image'||isLocked(o)) continue;
+      if(isLocked(o)) continue;
       const original=o;
-      if(o.kind==='stroke'&&(o.shape?.kind==='arrow'||o.shape?.kind==='coordinates')&&o.shape.headType==='filled'){
-        // Сохраняем точный закрашенный наконечник при частичном стирании.
+      if(o.kind==='stroke'&&(o.shape?.kind==='rectangle'||(o.shape?.kind==='arrow'||o.shape?.kind==='coordinates')&&o.shape.headType==='filled')){
+        // Сохраняем точные углы и заливку. Проход по пустой середине оставляет фигуру редактируемой.
+        if(o.shape.kind==='rectangle'&&!strokeIntersectsSweep(o,from,to,r))continue;
         const bounds={minX:o.bbox.minX-o.ox,minY:o.bbox.minY-o.oy,maxX:o.bbox.maxX-o.ox,maxY:o.bbox.maxY-o.oy};
         o={kind:'vector',id:o.id,z:o.z,ox:o.ox,oy:o.oy,matrix:identity(),d:loopsToSvg(strokeLoops(o)),
           fill:o.color,stroke:'none',strokeWidth:0,fillRule:'nonzero',linecap:'round',linejoin:'round',opacity:1,
-          bounds,bbox:o.bbox,native:true,...(o.clip?{clip:o.clip}:{})} satisfies VectorObj;
+          bounds,bbox:o.bbox,native:true,...(o.groups?{groups:o.groups}:{}),...(o.clip?{clip:o.clip}:{})} satisfies VectorObj;
       }
       if(o.kind==='stroke'&&o.marker){
         if(strokeIntersectsSweep(o,from,to,r)&&(!(o.erasures?.length||o.clip)||this.maskedMarkerHit(o,from,to,r)))removed.push(o);
         continue;
       }
-      if(o.kind==='svg'||o.kind==='vector') {
-        if((!this.app.settings.eraser.original&&!(o.kind==='vector'&&o.native))||(o.kind==='vector'&&o.background)) continue;
+      if(o.kind!=='stroke') {
+        if(!this.app.settings.eraser.original&&!(o.kind==='vector'&&o.native)) continue;
         const m=matInvert(objectMatrix(o));
         const next={...o,erasures:[...(o.erasures??[]),[from.x,from.y,to.x,to.y,r,m.a,m.b,m.c,m.d,m.e,m.f]]};
         inheritImage(o,next); removed.push(original);added.push(next);continue;
@@ -71,11 +73,12 @@ export class EraserTool implements Tool {
       if (!hit) continue;
       removed.push(o);
       for (const pts of parts){
-        const piece=withClipBounds({...makeStroke(doc.nextId(),o.z,o.ox,o.oy,pts,o.color),...(o.clip?{clip:o.clip}:{})});
+        const piece=withClipBounds({...makeStroke(doc.nextId(),o.z,o.ox,o.oy,pts,o.color),...(o.brush?{brush:o.brush}:{}),
+          ...(o.nibAngle===undefined?{}:{nibAngle:o.nibAngle,nibAspect:o.nibAspect}),...(o.groups?{groups:o.groups}:{}),...(o.clip?{clip:o.clip}:{})});
         if(piece.bbox.maxX>piece.bbox.minX&&piece.bbox.maxY>piece.bbox.minY)added.push(piece);
       }
     }
-    history.commit({added,removed},group);
+    history.commit({added,removed},group,sweep);
     this.previous=to;
   }
 

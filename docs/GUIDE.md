@@ -21,25 +21,42 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 | --- | --- |
 | L / A / Shift+A | Straight line, arrow or double-ended arrow. Hold Shift while dragging for 15° increments. |
 | O | Circle from its centre. Hold Shift during the drag for an ellipse. |
-| H / Shift+H | A branch of a hyperbola or an adiabatic curve. The drag direction chooses the quadrant. |
+| R | Drag between opposite corners to draw a rectangle. Hold Shift for a square. Use **B** to change line width, corner rounding and fill, including on a selected rectangle. |
+| H / Shift+H | Draw an isotherm or adiabat on the last axes drawn with **C**. Press **Esc** before touching down to draw freely. |
 | 1 / 2 / 3 | A solid, dashed or dotted stroke. F1 and F2 change the width. |
-| ⌘⇧E | Eraser. Undo restores a whole erasing gesture. |
+| ⌘⇧E | Eraser. Undo restores a whole erasing gesture. Use the button below the eraser to erase parts of imported SVGs, raster images and PDF pages. |
+
+For handwritten labels, choose **Fountain pen** beside the regular pen or press **F**. Try writing a lowercase “u” and “o” with steady pressure. Pull down and slightly left for a broad stroke, then rise for a fine connecting line. Press **B** to see a handwriting sample. Adjust **Stroke contrast** to change the difference between broad and fine strokes, or **Nib slant** to rotate the broad direction to suit your hand. Width and pressure sensitivity are saved with the nib. **D** selects the regular pen. Press **F** again to return to the previous tool.
+
+## Hyperbolas and the Carnot cycle
+
+Draw axes with **C** or select existing axes with **X**. In **X**, drag the orange squares near the origin to extend either axis in the negative direction. Drag a square back to the origin to remove that extension.
+
+Press **H** and hover in any of the four quadrants. Touch down to set the start of the faint hyperbola and trace the curve to the desired endpoint. Hold **Option** as you touch down to start between grid points.
+
+In **X**, drag the yellow square on the angle bisector. In the first quadrant, the upper endpoint slides horizontally and the right endpoint slides vertically. Dashed lines show which y- and x-coordinates stay fixed. Drag the endpoint squares to change these limits. Drag the yellow square across either axis to reflect the branch or through the origin to move it to the opposite quadrant.
+
+For a Carnot cycle, draw two isotherms in the first quadrant. Press **Shift+H** and connect the isotherms with two adiabats. The endpoint snaps to a nearby intersection and the circle turns yellow. Use **X** to drag the ends of the isotherms to the intersections.
 
 ## Adjust the board
 
 **Tab** cycles through your drawing colors in order. Open **⌘, → Tab colors** to change a swatch, add or remove colors, or move them up and down. Click **Save** to apply the list. **Shift+Tab** opens the full palette.
 
-**X** selects an object. Drag a box around several objects, or ⌘-click to add or remove one. Drag inside the selection to move it, use a corner to resize or flip it, and drag the round handle to rotate. The arrow keys nudge selected objects. When the selection is empty, they pan the canvas. The coloured handles adjust shape parameters, such as the period of a sine wave. Press **B** for the current tool or selection settings.
+**X** selects an object. Drag a box around several objects, or ⌘-click to add or remove one. To deselect several objects, hold ⌘, drag a box fully around them and lift the pen. If the box encloses only unselected objects, it adds them to the selection.
+
+**⌘G** groups the selection. **⌘⇧G** removes one group level or splits a selected SVG text label into letters. Clear the selection and click a letter to edit it individually. **Tab** changes solid fills and strokes throughout the selection in one undo step. Drag imported SVG text and artwork freely, or hold **Option** to snap to the grid.
+
+Drag inside the selection to move it, use a corner to resize or flip it, and drag the round handle to rotate. For a small selection, click the round handle to show or hide the rotation centre. The arrow keys nudge selected objects. When the selection is empty, they pan the canvas. The coloured handles adjust shape parameters, such as the period of a sine wave. Press **B** for the current tool or selection settings.
 
 **G** shows or hides the grid. **Shift+G** opens grid spacing, grid snapping and image snapping. A hidden grid can still snap. Option temporarily reverses grid snapping while drawing a shape. Press **V** to paste a clipboard image at the pointer, or **Option+V** for exact placement. Use **⌘C / ⌘V** to copy and paste selected objects.
 
-**⌘⇧V** makes room between parts of a lesson. Touch the canvas and drag vertically to move objects entirely below that point. **N** or **Shift+B** hides or shows the toolbar. **⌘,** opens the searchable shortcut editor. Select an assignment, press your preferred keys and click **Save**. Shortcuts follow physical key positions in any keyboard layout.
+**⌘⇧V** makes room between parts of a lesson. Touch the canvas and drag vertically to move objects entirely below that point. **N** or **Shift+B** hides or shows the toolbar. **⌘,** opens the searchable shortcut editor. Select an assignment, press your preferred keys and click **Save**. Shortcuts follow physical key positions in any keyboard layout. The **Keyboard map** tab shows the default shortcuts. Click the map to enlarge it.
 
 ## Save and share
 
-- **⌘O** opens an SVG, image or PDF. External SVG paths can be edited separately. Some elements, including filter effects and complex groups, stay together as vector artwork. Embed external images in the SVG before opening it.
+- **⌘O** opens an SVG, image or PDF. An image or the widest PDF page fills 80% of the window width at the usual grid spacing. Use **X** to move, rotate or resize individual PDF pages. External SVG paths can be edited separately. Some elements, including filter effects and complex groups, stay together as vector artwork. Embed external images in the SVG before opening it.
 - **⌘S** saves the board as an editable SVG with pen pressure and shape parameters. With an active selection it saves those objects to a separate SVG. Press **Esc** first to save the whole board.
-- Click **SVG 1.1** or **SVG 2.0** on the first save, with **⌘⇧S**, or when exporting SVG. All windows remember the version used for the last successful SVG save or export. **⌘S** uses that version automatically.
+- **⌘S** and **⌘⇧S** save as SVG 1.1 by default. To switch to 2.0, open **Settings** with **⌘,**, set **SVG version when saving** to **2.0** and click **Save**. The export dialog remembers its own SVG version.
 - **⌘E** exports the selection or the whole board as SVG, PDF, PNG or JPG. The dialog includes grid and compression options. When you reopen a compressed SVG from Phaint, **X** selects individual paths and **G** toggles the grid at its original spacing. For an annotated PDF, choose the original page layout to keep the pages and their vector content.
 - **⌘T** opens a separate canvas. Each window keeps its own undo history and crash recovery. After an interruption, reopen Phaint and accept the recovery prompt.
 

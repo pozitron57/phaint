@@ -4,7 +4,7 @@ export interface PenSettings {
   /** Базовая толщина в единицах холста (пиксели при масштабе 100 %). */
   width: number;
   color: string;
-  /** 0..1 — насколько нажатие меняет толщину. 0 — линия постоянной толщины. */
+  /** 0..1 — насколько нажатие меняет толщину. При 0 нажим не влияет на штрих. */
   pressure: number;
   /** -1..1 — отклик на нажатие: меньше нуля мягче (толще при слабом нажиме), больше — жёстче. */
   curve: number;
@@ -16,6 +16,15 @@ export interface PenSettings {
   speed: number;
 }
 
+/** Параметры письма пером. Наклон задаёт направление широкого хода на планшете. */
+export interface FountainSettings {
+  width: number;
+  pressure: number;
+  contrast: number;
+  slant: number;
+}
+
+export const DEFAULT_NIB_SLANT = 12;
 export const WIDTH_MIN = 0.3;
 export const WIDTH_MAX = 60;
 

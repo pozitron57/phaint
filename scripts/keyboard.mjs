@@ -1,5 +1,6 @@
-// Шпаргалки README. Раскладка берётся из реестра команд, рисунки — с кнопок самой Phaint.
+// Шпаргалки для настроек и документации. Раскладка берётся из реестра команд, рисунки — с кнопок Phaint.
 import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { languages, setLanguage, t } from '../src/core/language.ts';
 import { registerActions } from '../src/actions-list.ts';
 import { Actions, normalizeCombo } from '../src/core/actions.ts';
@@ -12,10 +13,12 @@ const captions = {
   'tool.pen': ['action.tool.pen', 'pen'], 'tool.line': ['action.tool.line', 'line'],
   'tool.arrow': ['action.tool.arrow', 'arrow'], 'tool.coordinates': ['keyboard.tool.coordinates', 'coordinates'],
   'tool.ellipse': ['keyboard.tool.ellipse', 'ellipse'], 'tool.sine': ['keyboard.tool.sine', 'sine'],
+  'tool.rectangle': ['keyboard.tool.rectangle', 'rectangle'],
   'tool.parabola': ['action.tool.parabola', 'parabola'], 'tool.hyperbola': ['action.tool.hyperbola', 'hyperbola'],
   'tool.marker': ['keyboard.tool.marker', 'marker'], 'tool.select': ['keyboard.tool.select', 'select'],
-  'style.solid': ['panel.solid', 'line'], 'style.dashed': ['keyboard.style.dashed', 'dash'],
-  'style.dotted': ['keyboard.style.dotted', 'dots'], 'style.dots': ['keyboard.style.dots', 'dots'],
+  'tool.fountain': ['keyboard.tool.fountain', 'fountain'],
+  'style.solid': ['panel.solid', 'solid'], 'style.dashed': ['keyboard.style.dashed', 'dash'],
+  'style.dotted': ['keyboard.style.dotted', 'dots'],
   'style.perTool': ['keyboard.style.perTool'],
   'color.blue': ['action.color.blue', 'color'], 'color.red': ['action.color.red', 'color'], 'color.green': ['action.color.green', 'color'],
   'color.palette': ['keyboard.color.palette'], 'edit.undo': ['keyboard.edit.undo', 'undo'], 'edit.redo': ['keyboard.edit.redo', 'redo'],
@@ -105,7 +108,8 @@ function render() {
     }
     const labelText=t(caption[0]);
     const textSize = short ? 11.5 : w < pitch && labelText.length > 7 ? 12 : 13;
-    parts.push(xmlText(x + 9, y + h - 8, labelText, textSize, tool ? '#234678' : muted));
+    const lines = labelText.split('\n');
+    lines.forEach((line, i) => parts.push(xmlText(x + 9, y + h - 8 - (lines.length - 1 - i) * 13, line, textSize, tool ? '#234678' : muted)));
   }
   let y = 104;
   for (const [index, row] of rows.entries()) {
@@ -139,5 +143,5 @@ function render() {
 }
 for (const {code} of languages) {
   setLanguage(code);
-  writeFileSync(code==='en'?'docs/keyboard.svg':`docs/keyboard.${code}.svg`, render());
+  writeFileSync(join(process.argv[2] ?? 'docs', code==='en'?'keyboard.svg':`keyboard.${code}.svg`), render());
 }

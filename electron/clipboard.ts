@@ -9,7 +9,7 @@ import type { ImageTextResult, ImageTextSource } from '../src/platform.ts';
 
 /** Нативные операции Apple Vision и атомарная относительно потока JS запись текста. */
 export interface TextRecognitionNative {
-  recognizeText(bytes:Buffer,id:number,clip?:number[]):Promise<string>;
+  recognizeText(bytes:Buffer,id:number,clip?:number[],erasures?:Buffer):Promise<string>;
   cancelTextRecognition(id:number):void;
   clipboardChangeCount():number;
   writeClipboardText(text:string,expectedCount:number):boolean;
@@ -86,11 +86,15 @@ export function installClipboard(testing:boolean,native:TextRecognitionNative|nu
       throw new Error(t('error.ocrRaster'));
     if(image.clip!==undefined && (!Array.isArray(image.clip) || image.clip.length>128 || image.clip.length%2 || image.clip.some(n=>!Number.isFinite(n) || Math.abs(n)>1e6)))
       throw new Error(t('error.ocrCrop'));
+    const marks=image.erasures;
+    if(marks!==undefined&&(!(marks instanceof Float64Array)||marks.length%11||marks.length>500000*11||!marks.every(Number.isFinite)))
+      throw new Error(t('error.eraserPath'));
     const sender=event.sender;watch(sender);cancelRecognition(sender);
     const task={job:job as number,id:++latestCopy,cancelled:false};recognizing.set(sender,task);
     const changeCount=testing?testChangeCount:native.clipboardChangeCount();
     try{
-      const recognized=await native.recognizeText(Buffer.from(image.source.slice(comma+1),'base64'),task.id,image.clip);
+      const recognized=await native.recognizeText(Buffer.from(image.source.slice(comma+1),'base64'),task.id,image.clip,
+        marks&&Buffer.from(marks.buffer,marks.byteOffset,marks.byteLength));
       const text=stripProblemHeader(recognized);
       return await writes.run(async()=>{
         if(task.cancelled || sender.isDestroyed())return 'cancelled';

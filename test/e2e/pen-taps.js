@@ -1,71 +1,131 @@
-// Настоящие касания с настройками пользователя: точки, дрожь, нажим и SVG.
-const {app,test}=window.__phaint;
-const assert=(v,m)=>{if(!v)throw new Error(m);};
-const last=()=>[...app.doc.values()].at(-1),dots=[];
-Object.assign(app.settings.pen,{width:3.75,color:'#315ca8',pressure:.7,curve:.7,smoothing:.3,taper:.11,speed:.61});
-app.view.reset();app.settingsChanged();
-// Точки над буквами с очень слабым касанием и разным смещением при отрыве.
-for(let i=0;i<4;i++){
-  const x=200+i*130,dx=[0,1.3,2.5,3.8][i];
-  await test.pen([[x,230,.09],[x,240,.65],[x+1,260,.68],[x+4,279,.6],[x+10,278,.15]],8);
-  test.pointer('pointerdown',x,208,.09);test.pointer('pointermove',x+dx,208,.15);test.pointer('pointerup',x+dx,208,0);
-  const dot=last();assert(dot.pts.length===3&&dot.pts[2]===3.75,'слабая точка не сужается');dots.push(dot);
-}
-// Один короткий пик нажима должен успеть увеличить точку.
-for(let i=0;i<3;i++){
-  const x=200+i*130,p=[.09,.85,1][i];
-  test.pointer('pointerdown',x,360,.09);test.pointer('pointermove',x+.5,360,p);
-  test.pointer('pointermove',x+.1,360,.09);test.pointer('pointerup',x+.1,360,0);
-  const dot=last();assert(dot.pts.length===3&&dot.pts[2]>=3.75,'короткий нажим учтён');dots.push(dot);
-}
-assert(dots[5].pts[2]>dots[4].pts[2]&&dots[6].pts[2]>dots[5].pts[2],'сильный нажим увеличивает точки');
-// Дрожь на месте суммарно длиннее штриха, но остаётся касанием.
-test.pointer('pointerdown',590,360,.09);
-for(let i=0;i<30;i++)test.pointer('pointermove',590+(i%2?2.5:-2.5),360,.12);
-test.pointer('pointerup',590,360,0);assert(last().pts.length===3&&last().pts[2]===3.75,'длина дрожи не превращает точку в волосок');dots.push(last());
-const state=app.history.state;app.undo();assert(!app.doc.get(dots.at(-1).id),'одна отмена удаляет точку');app.redo();assert(app.history.state===state,'повтор возвращает точку');
+// Касания Wacom, короткие и широкие штрихи. Сравниваем живой слой с чернилами на плитках.
+const {app, test} = window.__phaint;
+const assert = (ok, message) => { if (!ok) throw new Error(message); };
+const live = document.querySelector('#live').getContext('2d');
+const scene = document.querySelector('#scene').getContext('2d');
+const dpr = app.view.dpr;
+app.selectTool('pen');
+app.view.reset();
+app.settings.grid.enabled = false;
+app.settings.input.predict = false;
+app.settings.sharedStyle.color = '#315ca8';
+Object.assign(app.settings.pen, {color: '#315ca8', pressure: 1, curve: 0, speed: 0, smoothing: .3, taper: 0});
+app.settingsChanged();
 await test.idle();
-const scene=document.querySelector('#scene'),g=scene.getContext('2d'),dpr=app.view.dpr;
-for(const o of dots){const p=app.view.toScreen(o.ox,o.oy);assert(g.getImageData(Math.round(p.x*dpr),Math.round(p.y*dpr),1,1).data[0]<130,'точка видна после отрыва');}
-const saved=await app.files.worker.run('native',await app.files.worker.run('svg',app.files.snapshot()));
-for(const o of dots){const copy=saved.objects.find(n=>n.id===o.id);assert(copy?.pts.length===3&&copy.pts[2]===o.pts[2],'размер точки сохранён в SVG');}
-app.view.panBy(24,0);await test.idle();app.view.panBy(-24,0);await test.idle();
-await test.shot('normal',{x:130,y:150,width:600,height:270});
-app.view.zoomAt(390,250,3);await test.idle();await test.shot('detail',{x:130,y:80,width:950,height:620});
 
-// Одинаковый лёгкий нажим: тап и два закрашенных вручную кружка. Считаем окрашенные пиксели
-// в настоящем размере, затем увеличиваем тот же рисунок для визуальной проверки.
-app.doc.replace([]);app.history.clear();app.view.reset();
-app.settings.grid.enabled=false;app.renderer.invalidateScene();await test.idle();
-const live=document.querySelector('#live').getContext('2d'), y=275, marks=[],areas=[];
-function coverage(ctx,x) {
-  const data=ctx.getImageData((x-8)*dpr,(y-8)*dpr,16*dpr,16*dpr).data;
-  let count=0;
-  for(let i=0;i<data.length;i+=4) if(ctx===live?data[i+3]>127:data[i]<150) count++;
-  return count;
+function ink(ctx, rect) {
+  const {data} = ctx.getImageData(rect.x*dpr, rect.y*dpr, rect.width*dpr, rect.height*dpr);
+  const mask = new Uint8Array(data.length/4);
+  for (let i = 0; i < mask.length; i++) mask[i] = ctx === live ? data[4*i+3] >= 128 : data[4*i] <= 152;
+  return mask;
 }
-for(const [i,radius] of [0,1.25,2.3].entries()){
-  const x=500+i*21;
-  test.pointer('pointerdown',x,y,.12);
-  if(radius)for(let j=0;j<=48;j++){
-    const a=(i===1?-1:1)*j*Math.PI/12, r=radius*Math.min(1,j/18);
-    test.pointer('pointermove',x+r*Math.cos(a),y+r*Math.sin(a),.12);
+
+const changes = [];
+async function lift(x, y, rect, shot) {
+  await test.frames(2);
+  const before = ink(live, rect);
+  if (shot) await test.shot('before-release', rect);
+  test.pointer('pointerup', x, y, 0);
+  await test.idle();
+  const after = ink(scene, rect);
+  const stride = rect.width*dpr;
+  let area = 0, changed = 0;
+  for (let i = 0; i < after.length; i++) {
+    area += after[i];
+    if (before[i] === after[i]) continue;
+    changed++;
+    // У плиток и живого Canvas различается субпиксельное сглаживание.
+    const other = before[i] ? after : before;
+    assert([1, -1, stride, -stride, stride+1, stride-1, 1-stride, -1-stride].some(d => other[i+d]),
+      `При отрыве граница сместилась больше пикселя устройства в (${x}, ${y})`);
   }
-  await test.frames(1);
-  const preview=coverage(live,x);
-  test.pointer('pointerup',x+radius,y,0);await test.idle();
-  marks.push(last());areas.push(coverage(g,x));
-  if(radius){
-    assert(preview>areas[i-1]*1.15 && areas[i]>areas[i-1]*1.15,'Кружок расширяет точку под пером и после отрыва');
-    assert(marks[i].pts.length>3 && Math.abs(areas[i]-preview)<=Math.max(5,preview*.1),'Сохраняется видимый след оборотов');
+  assert(area > 0, 'Перо оставило след после отрыва');
+  changes.push(changed);
+  if (shot) await test.shot('after-release', rect);
+  return [...app.doc.values()].at(-1);
+}
+
+// Тап и крошечные движения при одинаковом слабом нажиме. На сильном нажиме большой
+// круг поглощает соседние маленькие следы у обоих концов короткого движения.
+for (const [i, dx] of [0, .35, 2.4, 3.8].entries()) {
+  const x = 225 + 95*i, y = 145;
+  app.settings.pen.width = 80;
+  test.pointer('pointerdown', x, y, .09);
+  if (dx) test.pointer('pointermove', x+dx, y, .09);
+  const o = await lift(x+dx, y, {x: x-30, y: y-30, width: 65, height: 60});
+  assert((dx ? o.pts.length >= 6 : o.pts.length === 3) && o.pts[2] < 16, 'Лёгкое движение стало полной точкой');
+}
+const x = 640, y = 145;
+app.settings.pen.smoothing = 0;
+test.pointer('pointerdown', x, y, .09);
+for (const [dx, p] of [[1,.8], [2,.95], [3,.95], [4,.3], [5,.09]]) test.pointer('pointermove', x+dx, y, p);
+const dab = await lift(x+5, y, {x: x-76, y: y-76, width: 158, height: 152});
+let widest = 2;
+for (let i = 5; i < dab.pts.length; i += 3) if (dab.pts[i] > dab.pts[widest]) widest = i;
+const cx = x + dab.pts[widest-2], radius = dab.pts[widest]/2;
+for (let i = 0; i < 72; i++) {
+  const a = i*Math.PI/36;
+  for (const delta of [-1.5, 1.5]) {
+    const px = Math.floor((cx+(radius+delta)*Math.cos(a))*dpr), py = Math.floor((y+(radius+delta)*Math.sin(a))*dpr);
+    assert((scene.getImageData(px, py, 1, 1).data[0] < 152) === (delta < 0), 'На коротком штрихе выступ или выемка');
   }
 }
-const circle=marks.at(-1);
-app.undo();assert(app.doc.size===2,'Кружок отменяется за один шаг');app.redo();assert(app.doc.get(circle.id)===circle,'Повтор возвращает кружок');
-const roundTrip=await app.files.worker.run('native',await app.files.worker.run('svg',app.files.snapshot()));
-for(const mark of marks){
-  const pts=roundTrip.objects.find(o=>o.id===mark.id)?.pts;
-  assert(pts?.length===mark.pts.length && pts.every((v,i)=>v===mark.pts[i]),'SVG хранит форму и толщину точки');
+
+// Держим широкий нажим, слегка чередуя высоту и давление отдельных отсчётов.
+app.settings.pen.width = 90;
+const row = 350;
+test.pointer('pointerdown', 225, row, .09);
+for (let i = 1; i <= 160; i++) {
+  const sign = i%2 ? 1 : -1;
+  test.pointer('pointermove', 225+3*i, row+sign*.02, .8+.045*Math.cos(i*Math.PI/3));
 }
-app.view.zoomAt(521,y,6);await test.idle();await test.shot('circles',{x:355,y:y-38,width:332,height:76});
-return {ok:true,dots:dots.length,widths:dots.map(o=>o.pts[2]),areas};
+const rect = {x: 140, y: 256, width: 655, height: 186};
+const broad = await lift(705, row-.02, rect, true);
+const wide = ink(scene, rect), pitch = rect.width*dpr;
+let topMin = Infinity, topMax = -Infinity, bottomMin = Infinity, bottomMax = -Infinity;
+for (let col = 220*dpr; col < 420*dpr; col++) {
+  let top = 0, bottom = rect.height*dpr-1;
+  while (top <= bottom && !wide[top*pitch+col]) top++;
+  while (bottom >= top && !wide[bottom*pitch+col]) bottom--;
+  assert(top <= bottom, 'Разрыв внутри широкого штриха');
+  topMin = Math.min(topMin, top); topMax = Math.max(topMax, top);
+  bottomMin = Math.min(bottomMin, bottom); bottomMax = Math.max(bottomMax, bottom);
+}
+const ripple = Math.max(topMax-topMin, bottomMax-bottomMin)/dpr;
+assert(ripple <= 1, `Неровность края на участке постоянного нажима ${ripple} px`);
+const inside = scene.getImageData(340*dpr, (row-65)*dpr, 230*dpr, 130*dpr).data;
+for (let i = 0; i < inside.length; i += 4) assert(inside[i] === 49, 'Просвет внутри широкого штриха');
+
+// Та же проверка отрыва с включённым сужением при двух толщинах и сглаживании.
+for (const [width, y] of [[4, 510], [65, 640]]) {
+  Object.assign(app.settings.pen, {width, taper: .11, smoothing: .3});
+  test.pointer('pointerdown', 225, y, .09);
+  for (let i = 1; i <= 65; i++) test.pointer('pointermove', 225+7*i, y+5*Math.sin(i/15), Math.min(.95, .09+i*.05));
+  await lift(680, y+5*Math.sin(65/15), {x: 155, y: y-70, width: 600, height: 140});
+}
+
+Object.assign(app.settings.pen, {width: 4, taper: 0, smoothing: 0});
+test.pointer('pointerdown', 830, 145, .15);
+for (let i = 1; i <= 32; i++) {
+  const a = i*Math.PI/16;
+  test.pointer('pointermove', 828+2*Math.cos(a), 145+2*Math.sin(a), .15);
+}
+const circle = await lift(830, 145, {x: 815, y: 130, width: 30, height: 30});
+assert(circle.pts.length > 9 && circle.pts.every((v, i) => i%3 !== 2 || v < 1.21), 'Оборот изменил режим кисти');
+app.undo(); assert(!app.doc.get(circle.id), 'Оборот отменяется одним шагом');
+app.redo(); assert(app.doc.get(circle.id) === circle, 'Повтор восстановил оборот');
+const saved = await app.files.worker.run('native', await app.files.worker.run('svg', app.files.snapshot()));
+for (const o of app.doc.values()) {
+  const copy = saved.objects.find(copy => copy.id === o.id);
+  assert(copy?.brush === 'round', 'SVG сохранил круглую кисть');
+  const pts = copy.pts;
+  assert(pts?.length === o.pts.length && pts.every((v, i) => v === o.pts[i]), 'SVG изменил траекторию или нажим');
+}
+app.selectTool('eraser');
+await test.pen([[465, row-90, .5], [465, row+90, .5]]);
+const pieces = [...app.doc.values()].filter(o => o.ox === broad.ox && o.oy === broad.oy);
+assert(!app.doc.get(broad.id) && pieces.length === 2 && pieces.every(o => o.brush === 'round'), 'Обе части штриха сохраняют кисть');
+app.undo();
+await test.idle();
+await test.shot('strokes', {x: 130, y: 60, width: 760, height: 660});
+return {ok: true, strokes: app.doc.size, changedPixels: changes, edgeRipplePx: ripple};

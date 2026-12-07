@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { encodeData, decodeData, encodeSvg, nativeSvgData, type DocumentData } from '../src/files/codec.ts';
 import { makeStroke, makeSvg, makeImage } from '../src/core/types.ts';
+import { penOutline, strokeOutline } from '../src/core/outline.ts';
+import { strokeLoops } from '../src/core/shapes.ts';
 import { Doc } from '../src/core/doc.ts';
 import { History } from '../src/core/history.ts';
 import { atomicWrite, WriteQueue } from '../electron/storage.ts';
@@ -22,6 +24,49 @@ test('SVG: точный возврат координат, нажима, цве�
   assert.match(svg, /viewBox="-/);
   assert.deepEqual(await nativeSvgData(svg), data);
   assert.deepEqual(decodeData(encodeData(data)), data);
+});
+
+test('SVG: прежняя и новая кисти сохраняют собственный контур в одном рисунке', async () => {
+  const old = makeStroke(1, 1, 0, 0, Float32Array.of(0,0,5, 2,0,60, 4,0,8), '#315ca8');
+  const pen = {...old, id: 2, z: 2, brush: 'round' as const};
+  const data = {...fixture(), objects: [old, pen]};
+  assert.equal(JSON.parse(encodeData({...data, objects: [old]})).version, 2);
+  assert.equal(JSON.parse(encodeData(data)).version, 11);
+  const restored = await nativeSvgData(await encodeSvg(data));
+  assert.deepEqual(restored, data);
+  const [first, second] = restored!.objects;
+  assert.ok(first.kind === 'stroke' && second.kind === 'stroke');
+  assert.deepEqual(strokeLoops(first), strokeOutline(old.pts));
+  assert.deepEqual(strokeLoops(second), penOutline(pen.pts));
+  assert.notDeepEqual(strokeLoops(first), strokeLoops(second));
+});
+
+test('SVG и резервная копия сохраняют наклон пера рядом с круглой кистью v11', async () => {
+  const round = {...makeStroke(1, 1, 0, 0, Float32Array.of(0,0,9, -1,12,10, 9,11,2), '#315ca8'), brush: 'round' as const};
+  const fountain = {...round, id: 2, z: 2, nibAngle: -.2};
+  const data = {...fixture(), objects: [round, fountain]};
+  const recovery = encodeData(data);
+  assert.equal(JSON.parse(recovery).version, 12);
+  assert.deepEqual(decodeData(recovery), data);
+  const svg = await encodeSvg(data);
+  assert.deepEqual(await nativeSvgData(svg), data);
+  const paths = [...svg.matchAll(/<path fill="#315ca8" d="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(paths.length, 2);
+  assert.notEqual(paths[0], paths[1]);
+});
+
+test('рисунок с тремя поколениями ручки хранит их разные контуры в SVG и восстановлении', async () => {
+  const round = {...makeStroke(1, 1, 0, 0, Float32Array.of(0,0,9, -1,12,10, 9,11,2), '#315ca8'), brush: 'round' as const};
+  const flat = {...round, id: 2, z: 2, nibAngle: .12};
+  const soft = {...flat, id: 3, z: 3, nibAspect: .72};
+  const data = {...fixture(), objects: [round, flat, soft]};
+  const recovery = encodeData(data);
+  assert.equal(JSON.parse(recovery).version, 13);
+  assert.deepEqual(decodeData(recovery), data);
+  const svg = await encodeSvg(data);
+  assert.deepEqual(await nativeSvgData(svg), data);
+  const paths = [...svg.matchAll(/<path fill="#315ca8" d="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(new Set(paths).size, 3);
 });
 
 test('SVG: внешние правки имеют приоритет перед встроенным исходником', async () => {
@@ -45,13 +90,13 @@ test('SVG: исходник и PNG записываются один раз; м�
   const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6foAAAAASUVORK5CYII=';
   const data: DocumentData={...fixture(),baseScale:0.4,objects:[
     {...makeSvg(1,1,-20,30,800,600,source),erasures:[[15,20,90,45,12],[100,80,100,80,6]]},
-    makeImage(2,2,40,50,250,125,png),
+    {...makeImage(2,2,40,50,250,125,png),erasures:[[62,70,80,95,7,1,0,0,1,-40,-50]]},
   ]};
   for(const svgVersion of ['1.1','2.0'] as const){
     const svg=await encodeSvg({...data,svgVersion});
     assert.equal(svg.split(source).length,2);
     assert.equal(svg.split(png).length,2);
-    assert.match(svg,/<mask /);
+    assert.match(svg,/<mask id="phaint-mask-2"/);
     if(svgVersion==='1.1'){
       assert.match(svg,/<svg\b[^>]* version="1\.1"[^>]* xmlns:xlink=/);
       assert.match(svg,/ xlink:href="data:image\/png/);

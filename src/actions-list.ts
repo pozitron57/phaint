@@ -17,6 +17,7 @@ export function registerActions(app: App): void {
   };
 
   add('tool.pen', t('action.tool.pen'), ['KeyD', 'Cmd+Shift+KeyD'], () => app.selectTool('pen'));
+  add('tool.fountain', t('action.tool.fountain'), ['KeyF'], () => app.selectTool('fountain'));
   add('tool.line', t('action.tool.line'), ['KeyL'], () => {
     if(!app.selection?.setLineHeads('line'))app.selectTool('line');
   });
@@ -31,6 +32,7 @@ export function registerActions(app: App): void {
   add('tool.coordinates',t('action.tool.coordinates'),['KeyC'],()=>app.selectTool('coordinates'));
   add('tool.marker',t('action.tool.marker'),['Digit4'],()=>app.selectTool('marker'));
   add('tool.ellipse',t('action.tool.ellipse'),['KeyO'],()=>app.selectTool('ellipse'));
+  add('tool.rectangle',t('action.tool.rectangle'),['KeyR'],()=>app.selectTool('rectangle'));
   add('tool.sine',t('action.tool.sine'),['KeyS'],()=>app.selectTool('sine'));
   add('tool.parabola',t('action.tool.parabola'),['KeyP'],()=>app.selectTool('parabola'));
   add('tool.hyperbola',t('action.tool.hyperbola'),['KeyH'],()=>app.selectTool('hyperbola'));
@@ -40,7 +42,6 @@ export function registerActions(app: App): void {
   add('style.dotted',t('action.style.dotted'),['Digit3'],()=>app.setLinePattern('dots'));
   add('style.dash',t('action.style.dash'),[],()=>app.cycleLinePattern());
   add('style.previous',t('action.style.previous'),['Shift+Digit2'],()=>app.cycleLinePattern(-1));
-  add('style.dots',t('action.style.dots'),['Digit5'],()=>app.toggleDash('dots'));
   add('style.perTool',t('action.style.perTool'),['F5'],()=>app.setStylePerTool(!app.settings.stylePerTool));
   add('tool.select', t('action.tool.select'), ['KeyX'], () => app.selectTool('select'));
   add('tool.space',t('action.tool.space'),['Cmd+Shift+KeyV'],()=>app.selectTool('space'));
@@ -52,10 +53,12 @@ export function registerActions(app: App): void {
   add('edit.paste',t('action.edit.paste'),['Cmd+KeyV'],()=>{void app.clipboard.paste();});
   add('edit.delete', t('action.edit.delete'), ['Backspace','Delete'], () => app.deleteSelection());
   add('edit.selectAll', t('action.edit.selectAll'), ['Cmd+KeyA'], () => app.selectAll());
+  add('selection.group',t('action.selection.group'),['Cmd+KeyG'],()=>app.selection?.groupSelection());
+  add('selection.ungroup',t('action.selection.ungroup'),['Cmd+Shift+KeyG'],()=>app.selection?.ungroupSelection());
   add('selection.order.front',t('action.selection.order.front'),['Ctrl+KeyF'],()=>app.selection?.reorder('front'));
   add('selection.order.back',t('action.selection.order.back'),['Ctrl+KeyB'],()=>app.selection?.reorder('back'));
-  add('selection.order.forward',t('action.selection.order.forward'),['Ctrl+Shift+KeyF'],()=>app.selection?.reorder('forward'));
-  add('selection.order.backward',t('action.selection.order.backward'),['Ctrl+Shift+KeyB'],()=>app.selection?.reorder('backward'));
+  add('selection.order.forward',t('action.selection.order.forward'),['Ctrl+Shift+KeyF'],()=>app.selection?.reorder('forward'),true);
+  add('selection.order.backward',t('action.selection.order.backward'),['Ctrl+Shift+KeyB'],()=>app.selection?.reorder('backward'),true);
   add('eraser.original', t('action.eraser.original'), [], () => app.toggleOriginalEraser());
   add('color.menu',t('action.color.menu'),['Shift+Tab'],()=>app.palette.toggle());
   add('color.blue',t('action.color.blue'),['KeyQ'],()=>app.palette.pick(QUICK_COLORS.blue));
@@ -105,7 +108,7 @@ export function registerActions(app: App): void {
   add('ui.background', t('action.ui.background'), ['Shift+KeyG'], () => app.togglePanel('background'));
   add('ui.shortcuts',t('action.ui.shortcuts'),['Cmd+Comma'],()=>app.shortcuts.show());
   for(const [key,degrees] of [['BracketLeft',-90],['BracketRight',90],['Comma',-15],['Period',15],['Shift+Comma',-1],['Shift+Period',1]] as const) add(`selection.rotate.${key}`,t(degrees > 0 ? 'action.rotateClockwise' : 'action.rotateCounterclockwise', {degrees:Math.abs(degrees)}),[key],()=>app.selection?.rotate(degrees),true);
-  add('ui.escape', t('action.ui.escape'), ['Escape'], () => { if(app.files?.processingFile){app.files.cancelProcessing();return;} if(app.imageText.cancel())return; app.input.cancelCurrent(); app.closePanels(); });
+  add('ui.escape', t('action.ui.escape'), ['Escape'], () => app.escape());
   add('ui.debug', t('action.ui.debug'), ['F12'], () => app.toggleDebug());
 
   add('debug.generate', t('action.debug.generate'), [], () => generateStrokes(app, 10000));

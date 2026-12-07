@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eraseStroke } from '../src/core/erase.ts';
+import { LEGACY_NIB_ASPECT } from '../src/core/fountain-nib.ts';
 import { makeStroke } from '../src/core/types.ts';
 import { Doc } from '../src/core/doc.ts';
 import { History } from '../src/core/history.ts';
@@ -47,6 +48,37 @@ test('ластик: несколько пересечений петли ост�
   assert.equal(parts.length,3);
   assert.ok(parts.every(p=>p.every(Number.isFinite)));
   near(parts[1][0],56); near(parts[1].at(-3)!,56);
+});
+
+test('перо: ластик проверяет эллиптический отпечаток, включая косой край', () => {
+  const nibAngle = .64, c = Math.cos(nibAngle), s = Math.sin(nibAngle);
+  const dot = {...makeStroke(1,1,100,-80,Float32Array.of(0,0,20),'#246'), nibAngle};
+  const point = (x: number, y: number) => ({x: 100 + c*x - s*y, y: -80 + s*x + c*y});
+  const eraseAt = (x: number, y: number) => eraseStroke(dot, point(x,y), point(x,y), 2);
+  assert.deepEqual(eraseAt(12,0), []);
+  assert.equal(eraseAt(0,10*LEGACY_NIB_ASPECT + 2.01), null);
+  // Скруглённая граница — сумма эллипса и круглого ластика по нормали к эллипсу.
+  const t = .72, x = 10*Math.cos(t), y = 10*LEGACY_NIB_ASPECT*Math.sin(t);
+  const nx = Math.cos(t), ny = Math.sin(t)/LEGACY_NIB_ASPECT, norm = Math.hypot(nx,ny);
+  assert.deepEqual(eraseAt(x + 1.99*nx/norm, y + 1.99*ny/norm), []);
+  assert.equal(eraseAt(x + 2.01*nx/norm, y + 2.01*ny/norm), null);
+});
+
+for (const nibAspect of [undefined, .72, 1]) test(`перо: проход ластика через площадку ${nibAspect ?? 'v12'} с переменным нажимом`, () => {
+  const aspect = nibAspect ?? LEGACY_NIB_ASPECT;
+  const nibAngle = .37, c = Math.cos(nibAngle), s = Math.sin(nibAngle);
+  const point = (u: number, v: number) => ({x: c*u - s*v, y: s*u + c*v});
+  const end = point(0,100);
+  const stroke = {...makeStroke(1,1,0,0,Float32Array.of(0,0,4,end.x,end.y,20),'#246'), nibAngle, nibAspect};
+  const a = point(-1000,50), b = point(1000,50);
+  const parts = eraseStroke(stroke,a,b,3)!;
+  assert.equal(parts.length,2);
+  assert.deepEqual(parts,eraseStroke(stroke,b,a,3));
+  const left = parts[0], right = parts[1];
+  const leftV = -s*left.at(-3)! + c*left.at(-2)!, rightV = -s*right[0] + c*right[1];
+  near(leftV, 47 - left.at(-1)!*aspect/2);
+  near(rightV, 53 + right[2]*aspect/2);
+  near(left.at(-1)!,4+.16*leftV); near(right[2],4+.16*rightV);
 });
 
 test('ластик: все промежуточные разрезы отменяются одним шагом, SVG сохраняет результат', async () => {

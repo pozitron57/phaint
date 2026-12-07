@@ -20,14 +20,16 @@ export class Toolbar {
       'aside',
       { class: 'toolbar' },
       this.button('tool.pen', 'pen', 'action.tool.pen'),
+      this.button('tool.fountain', 'fountain', 'action.tool.fountain'),
       this.button('tool.line', 'line', 'action.tool.line'),
       this.button('tool.coordinates','coordinates','action.tool.coordinates'),
       this.button('tool.marker','marker','action.tool.marker'),
       this.button('tool.ellipse','ellipse','action.tool.ellipse'),
+      this.button('tool.rectangle','rectangle','action.tool.rectangle'),
       this.button('tool.sine','sine','action.tool.sine'),
       this.button('tool.parabola','parabola','action.tool.parabola'),
       this.button('tool.hyperbola','hyperbola','action.tool.hyperbola'),
-      this.button('style.dash','dash','action.style.dashed'),
+      this.button('style.dash','solid','action.style.solid'),
       this.button('tool.eraser','eraser','action.tool.eraser'),
       this.button('eraser.original','original','action.eraser.original'),
       this.button('tool.select', 'select', 'action.tool.select'),
@@ -81,7 +83,7 @@ export class Toolbar {
       else if (b.action === 'style.dash') {
         active=app.linePattern!=='solid';
         const mode=app.linePattern;
-        if(b.el.dataset.mode!==mode){b.el.dataset.mode=mode;b.el.replaceChildren(icon(mode==='solid'?'line':mode));}
+        if(b.el.dataset.mode!==mode){b.el.dataset.mode=mode;b.el.replaceChildren(icon(mode));}
         title=t(({solid:'action.style.solid',dash:'action.style.dashed',dots:'panel.dottedLine'} as const)[mode])+t('panel.nextStyle');
       }
       else if (b.action === 'ui.brush') active = app.panels.brush.open;
@@ -90,6 +92,7 @@ export class Toolbar {
       else if (b.action === 'edit.redo') disabled = !app.history.canRedo;
       else if (b.action === 'view.fullscreen') active = app.fullscreen;
       b.el.classList.toggle('active', active);
+      if(b.action.startsWith('tool.'))b.el.setAttribute('aria-pressed',String(active));
       b.el.disabled = disabled;
       const hint=app.actions.hint(hintAction);b.el.title=title+(hint?` (${hint})`:'');
       if(b.action==='edit.pasteImage'){

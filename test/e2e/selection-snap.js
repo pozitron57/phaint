@@ -71,9 +71,9 @@ lift(612,571,{shiftKey:true});app.undo();
 app.settings.snapToImages=true;
 const far=await card(281,8100,160,65,'Задача 4. Ток','I = U / R',false);
 assertBox(far,277,8112,437,8177,'V выравнивает снимок на много экранов ниже');
-const leftPage={...first,id:app.doc.nextId(),ox:-900,bbox:{...first.bbox,minX:-900,maxX:-660},pdfPage:{index:0,transform:{a:1,b:0,c:0,d:1,e:0,f:0}}};
-app.doc.replace([far,second,leftPage]);app.selection.show(second);
-down(401,461);move(305,476);assertBox(current(),277,456,477,536,'учтён снимок за экраном, подложка пропущена');
+const farPage={...far,pdfPage:{index:0,transform:{a:1,b:0,c:0,d:1,e:0,f:0}}};
+app.doc.replace([farPage,second]);app.selection.show(second);
+down(401,461);move(305,476);assertBox(current(),277,456,477,536,'учтена страница PDF за экраном');
 await test.frames(2);assert(dash()>8*d,'пунктир от невидимой картинки проходит через окно');
 lift(305,476);
 
@@ -98,15 +98,50 @@ check(ends(getArrow()),[402,314,576,360],'у смешанной группы б�
 assert(near(app.doc.get(first.id).ox-first.ox,19)&&near(app.doc.get(first.id).oy-first.oy,13),'группа движется целиком');
 lift(561,360);app.undo();
 
-// Концы внешнего SVG-пути расходятся с углами его рамки, в том числе после преобразования.
-const path={kind:'vector',id:app.doc.nextId(),z:10,ox:200,oy:200,matrix:{a:1,b:0,c:0,d:1,e:0,f:0},
-  d:'M13 61q90 -133 170 0',fill:'none',stroke:'#315ca8',strokeWidth:4,opacity:1,
-  fillRule:'nonzero',linecap:'round',linejoin:'round',bounds:{minX:5,minY:-14,maxX:191,maxY:69},
-  bbox:{minX:205,minY:186,maxX:391,maxY:269}};
-app.doc.replace([path]);app.selection.show(path);
-down(225,247);move(246,263);const moved=app.doc.get(path.id);
-check([moved.ox+13,moved.oy+61],[240,288],'узел под настоящим концом внешнего контура');
-lift(246,263);
+// Внешний SVG, а затем тот же рисунок в рабочем формате Phaint.
+const readSvg=app.platform.readClipboardSvg;
+let source=`<svg xmlns="http://www.w3.org/2000/svg" width="270" height="250">
+  <g transform="translate(11 9)">
+    <path d="M13 61q90 -110 170 0" fill="none" stroke="#315ca8" stroke-width="4"/>
+    <path d="M13 85q85 -25 170 0q-85 -15 -170 0z" fill="#c9514e"/>
+    <path d="M13 122l170 8" fill="none" stroke="#315ca8" stroke-width="5" stroke-dasharray="8 4"/>
+    <g opacity=".7"><rect x="13" y="165" width="160" height="45"/><circle cx="185" cy="210" r="13"/></g>
+  </g></svg>`;
+app.platform.readClipboardSvg=async()=>source;
+for(const round of [0,1]){
+  app.doc.replace([]);app.input.position=app.view.toScreen(211,194);await app.clipboard.paste();
+  const [open,filled,dashed,diagram,hand]=app.selection.objects;
+  assert(open.kind==='vector'&&filled.kind==='vector'&&dashed.kind==='svg'&&diagram.kind==='svg','импорт контуров и сложной группы');
+  if(round)assert(hand.kind==='stroke'&&!hand.shape,'рукопись восстановлена из рабочего SVG');
+  app.settings.grid.enabled=!!round;
+  const selections=[[open],[filled],[dashed],[open,filled,dashed],[diagram]];
+  if(round)selections.push([hand,dashed]);
+  for(const selection of selections){
+    const o=selection[0],b=o.bbox,x=Math.round(b.minX+(b.maxX-b.minX)/4),y=Math.round(b.minY+(b.maxY-b.minY)/4);
+    app.selection.showObjects(selection);down(x,y);
+    const checkMove=dx=>{
+      for(const original of selection){
+        const moved=app.doc.get(original.id);
+        check([moved.ox-original.ox,moved.oy-original.oy],[dx,9],'SVG-штрих следует за пером внутри клетки');
+      }
+    };
+    for(const dx of [13,14]){move(x+dx,y+9);checkMove(dx);}
+    if(selection.length===1){
+      test.key('AltLeft');
+      const moved=app.doc.get(o.id);
+      check([moved.bbox.minX,moved.bbox.minY],[Math.round((b.minX+14)/24)*24,Math.round((b.minY+9)/24)*24],'Alt ставит внешний SVG на сетку');
+      up('AltLeft');checkMove(14);
+    }
+    lift(x+14,y+9);checkMove(14);
+    if(round&&o===dashed){await test.idle();await test.shot('svg-free',{x:185,y:155,width:290,height:315});}
+    app.undo();assert(selection.every(o=>app.doc.get(o.id)===o),'одна отмена переноса SVG');
+  }
+  if(!round){
+    app.selectTool('pen',false);down(238,447);move(265,478);move(340,438);lift(340,438);
+    source=await app.files.worker.run('svg',app.files.snapshot());
+  }
+}
+app.platform.readClipboardSvg=readSvg;
 
 // Каждый отсчёт внутри одной клетки двигает рукопись, в том числе выделенную целиком.
 app.doc.replace([arrow]);app.settings.grid.enabled=true;

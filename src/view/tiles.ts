@@ -12,7 +12,7 @@
 import type { GridSettings } from '../core/settings.ts';
 import { drawBackground } from './grid.ts';
 import type { Doc, DocChange } from '../core/doc.ts';
-import { bboxUnion, type BBox, type Mat, matBBox, matInvert, matMul } from '../core/geom.ts';
+import { bboxIntersects, bboxPad, bboxUnion, type BBox, type Mat, matBBox, matInvert, matMul } from '../core/geom.ts';
 import { usesMultiply, type Obj } from '../core/types.ts';
 import { drawObj } from './draw.ts';
 import { TileOverlay } from './tile-overlay.ts';
@@ -42,8 +42,8 @@ interface Tile {
   queue: Obj[] | null;
   next: number;
   background: boolean;
-  /** Локальный прямоугольник пикселей: исправить только его поверх готовой плитки. */
-  region:BBox|null;
+  /** Сначала обновить эти пиксели. complete означает, что остальной front уже точен. */
+  region:{bounds:BBox;complete:boolean}|null;
   /** Нижние слои; baseReady означает, что готовы также верхние слои. */
   base:HTMLCanvasElement|null;
   baseReady:boolean;
@@ -99,6 +99,8 @@ const BATCH = 16;
 export class TileCache {
   /** Остались недорисованные плитки — нужны ещё кадры. */
   pending = false;
+  /** После work() все плитки в окне показывают текущее положение объектов. */
+  get visibleReady():boolean {return this.cur?.complete??false;}
   /** Качество сглаживания при показе растянутых плиток (во время жеста масштабирования). */
   quality: ImageSmoothingQuality = 'medium';
 
@@ -114,6 +116,47 @@ export class TileCache {
 
   constructor(doc: Doc, grid: GridSettings) {
     this.doc = doc; this.grid=grid;
+  }
+
+  /** Снимок слоя при групповом жесте. Целую готовую плитку копируем за один вызов.
+   * На границе выделения рисуем только входящие в слой объекты в пределах этой плитки. */
+  copyInk(ctx:CanvasRenderingContext2D,box:BBox,m:Mat,objects:Obj[]):boolean {
+    const level=this.cur;
+    if(!level||level.rotSteps!==0||Math.abs(level.D.a-m.a)>1e-6)return false;
+    const b=matBBox(level.D,box),i0=Math.floor(b.minX/TILE),j0=Math.floor(b.minY/TILE);
+    const i1=Math.ceil(b.maxX/TILE),j1=Math.ceil(b.maxY/TILE);
+    if((i1-i0)*(j1-j0)>128)return false;
+    const subset=objects.length===this.doc.size?null:new Set(objects);
+    for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){
+      const x=i*TILE,y=j*TILE,t=level.tiles.get(key(i,j));
+      if(t?.ready&&t.empty)continue;
+      const front=t?.ready&&!t.background&&!t.approximate?t.front:null;
+      ctx.setTransform(1,0,0,1,0,0);
+      if(front&&!subset){ctx.drawImage(front,x+m.e,y+m.f);continue;}
+      let area={minX:x,minY:y,maxX:x+TILE,maxY:y+TILE};
+      const candidates=this.doc.query(matBBox(level.Dinv,bboxPad(area,2)));
+      let local=subset?candidates.filter(o=>subset.has(o)):candidates;
+      if(!local.length)continue;
+      if(front){
+        ctx.drawImage(front,x+m.e,y+m.f);
+        // На границе раздвижения обе части часто лежат в одной плитке. Восстанавливаем
+        // только область соседей, не перерисовывая все тысячи штрихов этой плитки.
+        let others:BBox|undefined;
+        for(const o of candidates)if(!subset!.has(o))others=others?bboxUnion(others,o.bbox):o.bbox;
+        if(!others)continue;
+        const patch=matBBox(level.D,others);
+        area={minX:Math.max(x,Math.floor(patch.minX)-2),minY:Math.max(y,Math.floor(patch.minY)-2),
+          maxX:Math.min(x+TILE,Math.ceil(patch.maxX)+2),maxY:Math.min(y+TILE,Math.ceil(patch.maxY)+2)};
+        if(area.minX>=area.maxX||area.minY>=area.maxY)continue;
+        ctx.clearRect(area.minX+m.e,area.minY+m.f,area.maxX-area.minX,area.maxY-area.minY);
+        const world=matBBox(level.Dinv,bboxPad(area,2));
+        local=local.filter(o=>bboxIntersects(o.bbox,world));
+      }
+      ctx.save();ctx.beginPath();ctx.rect(area.minX+m.e,area.minY+m.f,area.maxX-area.minX,area.maxY-area.minY);ctx.clip();
+      for(const o of local.sort((a,b)=>a.z-b.z))drawObj(ctx,o,m,m.e,m.f);
+      ctx.restore();
+    }
+    return true;
   }
 
   /**
@@ -314,11 +357,19 @@ export class TileCache {
         for (const o of c.added) this.drawOnTop(level, o);
       } else {
         const isCur = level === this.cur;
-        if(c.damage)this.invalidateRegion(level,c.damage,isCur);
-        else{
+        if(c.damage){
+          if(isCur)this.invalidateRegion(level,c.damage,'exact');
+          else this.invalidate(level,c.damage,false);
+          continue;
+        }
+        if(c.removed.length+c.added.length>256){
+          const bounds=[...c.removed,...c.added].reduce((b,o)=>bboxUnion(b,o.bbox),(c.removed[0]??c.added[0]).bbox);
+          this.invalidate(level,bounds,isCur);
+        }else{
           for (const o of c.removed) this.invalidate(level, o.bbox, isCur);
           for (const o of c.added) this.invalidate(level, o.bbox, isCur);
         }
+        if(isCur && c.priority)this.invalidateRegion(level,c.priority,'priority');
       }
     }
     this.pending = true;
@@ -542,7 +593,9 @@ export class TileCache {
         t.empty = false;
         t.queue = null;
         t.next = 0;
-        t.region=null;
+        // Между кадрами приходят несколько движений. Сохраняем ещё не показанный след,
+        // но после изменения геометрии плитке также нужна полная перерисовка.
+        if(t.region)t.region.complete=false;
       } else {
         this.releaseTile(t);
         level.tiles.delete(k);
@@ -550,27 +603,30 @@ export class TileCache {
     });
   }
 
-  private invalidateRegion(level:Level,box:BBox,isCur:boolean):void {
+  private invalidateRegion(level:Level,box:BBox,mode:'exact'|'priority'):void {
     const b=matBBox(level.D,box);
-    this.forTiles(level,box,(t,k)=>{
-      if(!isCur){this.releaseTile(t);level.tiles.delete(k);return;}
-      if(!t.front||(!t.ready&&!t.region)){t.ready=false;t.queue=null;t.next=0;return;}
+    this.forTiles(level,box,t=>{
+      if(mode==='priority' && (t.ready || !t.front))return;
+      const complete=t.ready || t.region?.complete === true;
+      if(mode==='exact' && !complete){t.queue=null;t.next=0;}
+      if(!t.front){t.ready=false;return;}
       const region={minX:Math.max(0,Math.floor(b.minX-t.i*TILE)-2),minY:Math.max(0,Math.floor(b.minY-t.j*TILE)-2),
         maxX:Math.min(TILE,Math.ceil(b.maxX-t.i*TILE)+2),maxY:Math.min(TILE,Math.ceil(b.maxY-t.j*TILE)+2)};
       if(region.maxX<=region.minX||region.maxY<=region.minY)return;
-      t.region=t.region?bboxUnion(t.region,region):region;t.ready=false;
+      t.region={bounds:t.region?bboxUnion(t.region.bounds,region):region,complete};
+      t.ready=false;
     });
   }
 
   /** Восстанавливаем под ластиком все слои: сетку, защищённые картинки и остальные линии. */
   private renderRegion(level:Level,t:Tile,deadline:number):boolean {
-    const r=t.region!,x=r.minX,y=r.minY,w=r.maxX-x,h=r.maxY-y;
+    const {bounds:r,complete}=t.region!,x=r.minX,y=r.minY,w=r.maxX-x,h=r.maxY-y;
     const c=this.patch??=document.createElement('canvas');
     if(c.width!==w||c.height!==h){c.width=w;c.height=h;}else this.clear(c);
     const ctx=context(c),m={...level.D,e:-t.i*TILE-x,f:-t.j*TILE-y};
     const worldBounds=()=>matBBox(matInvert(m),{minX:0,minY:0,maxX:w,maxY:h});
-    if(t.background)drawBackground(ctx,{width:w,height:h,scale:level.scale,dpr:level.dpr,rotSteps:level.rotSteps,matrix:()=>m,worldBounds},this.grid);
     const objects=this.doc.query(matBBox(matInvert(m),{minX:-2,minY:-2,maxX:w+2,maxY:h+2})).sort((a,b)=>a.z-b.z);
+    if(t.background || objects.some(usesMultiply))drawBackground(ctx,{width:w,height:h,scale:level.scale,dpr:level.dpr,rotSteps:level.rotSteps,matrix:()=>m,worldBounds},this.grid);
     for(let i=0;i<objects.length;i++){
       drawObj(ctx,objects[i],level.D,m.e,m.f);
       if((i+1)%BATCH===0){
@@ -582,7 +638,7 @@ export class TileCache {
     }
     flush(ctx);
     const front=context(t.front!);front.save();front.setTransform(1,0,0,1,0,0);front.clearRect(x,y,w,h);front.drawImage(c,x,y);front.restore();flush(front);
-    t.region=null;t.ready=true;return true;
+    t.region=null;t.ready=complete;return true;
   }
 
   /** Вызвать fn для существующих плиток уровня, задетых мировой рамкой. */

@@ -50,6 +50,15 @@ stop = meter();
 await test.pen(pts, 7);
 out.draw = stop();
 
+// Та же траектория на том же участке с раскрытием пера.
+test.key('KeyF');
+stop = meter();
+await test.pen(pts, 7);
+out.fountain = stop();
+test.key('KeyZ');
+test.key('KeyF');
+await test.idle();
+
 // 3. Щипок: уменьшение примерно до 15 % и обратно.
 stop = meter();
 for (let i = 0; i < 60; i++) {
@@ -135,10 +144,10 @@ for(let i=0;i<60;i++){
 test.pointer('pointerup',745,625,0);out.adiabat=stop();await test.idle();
 test.key('KeyZ',{metaKey:true});test.key('KeyD');await test.idle();
 // 10. Точки обновляются во время рисования без удорожания остальных объектов.
-test.key('KeyL');test.key('Digit5');stop=meter();test.pointer('pointerdown',200,300,.5);
+test.key('KeyL');test.key('Digit3');stop=meter();test.pointer('pointerdown',200,300,.5);
 for(let i=0;i<60;i++){test.pointer('pointermove',400+i*8,340+Math.sin(i/10)*100,.5);await test.frames(1);}
 test.pointer('pointerup',872,340+Math.sin(59/10)*100,0);out.dots=stop();await test.idle();
-test.key('KeyZ',{metaKey:true});test.key('Digit5');test.key('KeyD');await test.idle();
+test.key('KeyZ',{metaKey:true});test.key('Digit1');test.key('KeyD');await test.idle();
 // 11. Выделить весь большой документ, включая объекты далеко за экраном.
 out.selectAllMs=await timed(async()=>{test.key('KeyA',{metaKey:true});await test.idle();});
 out.selectAllFrameMs=app.renderer.frameMs;

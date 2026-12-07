@@ -1,4 +1,4 @@
-// Опора для переноса в X выбирается по первому касанию. Рукописные штрихи движутся свободно.
+// Опора для переноса в X выбирается по первому касанию. У внешнего SVG опора включается модификатором.
 import { boxPolygon, insideClip } from '../core/clip.ts';
 import { matApply, matInvert, matMul, type Mat, type Pt } from '../core/geom.ts';
 import { objectMatrix } from '../core/transform.ts';
@@ -24,20 +24,15 @@ function anchors(o: Obj): Pt[] {
   if (o.kind === 'stroke') {
     if (o.shape?.kind === 'ellipse') {
       points = ellipseAnchors(matMul(m,o.shape.frame),o.shape.length,o.shape.height);
+    } else if (o.shape?.kind === 'rectangle') {
+      const {frame,length,height}=o.shape, world=matMul(m,frame);
+      for(const x of [0,length])for(const y of [0,height])points.push(matApply(world,x,y));
     } else if (o.pts.length >= 3) {
       const point = (i: number) => matApply(m,o.pts[i],o.pts[i+1]);
       points.push(point(0));
-      if (o.shape?.kind === 'coordinates') points.push(point(3));
-      if (o.pts.length > 3) points.push(point(o.pts.length-3));
-    }
-  } else if (o.kind === 'vector' && !/[zZ]/.test(o.d) && o.d.match(/[mM]/g)?.length === 1) {
-    // У простого внешнего пути берём настоящие концы кривой, в том числе у относительных команд.
-    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
-    path.setAttribute('d',o.d);
-    const length = path.getTotalLength();
-    if (length > 0) {
-      const from = path.getPointAtLength(0), to = path.getPointAtLength(length);
-      points = [matApply(m,from.x,from.y),matApply(m,to.x,to.y)];
+      if (o.shape?.kind === 'coordinates') {
+        for (let i=3;i<o.pts.length;i+=3) points.push(point(i));
+      } else if (o.pts.length > 3) points.push(point(o.pts.length-3));
     }
   }
   if (o.clip && points.length) {
@@ -47,10 +42,11 @@ function anchors(o: Obj): Pt[] {
   return points.length ? points : boxPolygon(o.bbox);
 }
 
-export function selectionMoveAnchor(objects: readonly Obj[], grab: Pt): Pt | null {
+export function selectionMoveAnchor(objects: readonly Obj[], grab: Pt, externalSvg=false): Pt | null {
   let best: Pt | null = null, distance = Infinity;
   for (const o of objects) {
-    if (o.kind === 'stroke' && !o.shape) continue;
+    const external=o.kind==='vector'&&!o.native||o.kind==='svg'&&!o.pdfPage;
+    if (external!==externalSvg || o.kind==='stroke'&&!o.shape || o.kind==='vector'&&o.native) continue;
     const b = o.bbox;
     const dx = Math.max(0,b.minX-grab.x,grab.x-b.maxX), dy = Math.max(0,b.minY-grab.y,grab.y-b.maxY);
     if (dx*dx + dy*dy >= distance) continue;

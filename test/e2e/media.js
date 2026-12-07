@@ -30,11 +30,17 @@ const image=[...app.doc.values()].find(o=>o.kind==='image');
 assert(image && Math.abs(image.width*app.view.scale-200)<.01 && Math.abs(image.height*app.view.scale-100)<.01,'снимок сохраняет экранный размер при импортном масштабе');
 assert(app.tool.id==='select','вставка выделена');
 const imagePoint=app.view.toScreen(image.ox+image.width/2,image.oy+image.height/2);
-test.key('KeyE',{metaKey:true,shiftKey:true});await test.pen([[imagePoint.x,imagePoint.y,.5]],3);await test.idle();
+test.key('KeyE',{metaKey:true,shiftKey:true});const toggle=document.querySelector('[data-action="eraser.original"]');
+toggle.click();await test.pen([[imagePoint.x,imagePoint.y,.5]],3);await test.idle();
 assert(at(imagePoint.x,imagePoint.y)[0]===201,'ластик не трогает картинку');
-test.key('KeyX');await test.pen([[imagePoint.x,imagePoint.y,.5]],2);test.key('Backspace');assert(![...app.doc.values()].some(o=>o.kind==='image'),'X и Delete удаляют картинку');
+toggle.click();await test.pen([[imagePoint.x,imagePoint.y,.5],[imagePoint.x+12,imagePoint.y,.5]],3);await test.idle();
+assert(at(imagePoint.x,imagePoint.y)[0]===255,'ластик прорезает PNG и внешний SVG под ним');
+test.key('KeyZ');await test.idle();assert(at(imagePoint.x,imagePoint.y)[0]===201,'одна отмена восстанавливает растровую картинку');
+test.key('KeyY');await test.idle();
+const solid={x:imagePoint.x-32,y:imagePoint.y};
+test.key('KeyX');await test.pen([[solid.x,solid.y,.5]],2);test.key('Backspace');assert(![...app.doc.values()].some(o=>o.kind==='image'),'X и Delete удаляют картинку');
 test.key('KeyZ',{metaKey:true});await test.idle();assert([...app.doc.values()].some(o=>o.kind==='image'),'отмена удаления');
-app.selectTool('select',false);test.key('AltLeft');await test.pen([[imagePoint.x,imagePoint.y,.5],[imagePoint.x+40,imagePoint.y+30,.5]],3);
+app.selectTool('select',false);test.key('AltLeft');await test.pen([[solid.x,solid.y,.5],[solid.x+40,solid.y+30,.5]],3);
 window.dispatchEvent(new KeyboardEvent('keyup',{code:'AltLeft',bubbles:true}));await test.idle();
 const moved=[...app.doc.values()].find(o=>o.kind==='image');assert(Math.abs((moved.ox-image.ox)*app.view.scale-40)<.1,'объект перемещается');
 test.key('Escape'); // Полный документ: новое Cmd+S с выделением сохраняет только его.
@@ -43,6 +49,8 @@ const saved=await native.testFiles('read',{name:'маски-картинки.svg
 assert(saved.split(image.source).length===2,'PNG хранится один раз');
 await choose({opens:['маски-картинки.svg']});assert(await app.files.open(),'повторное открытие');await test.idle();
 assert(at(point.x,point.y)[0]===255,'ластик сохранён в SVG');
+const restored=[...app.doc.values()].find(o=>o.kind==='image');
+assert(restored?.erasures?.length&&at(imagePoint.x+40,imagePoint.y+30)[0]===0&&at(solid.x+40,solid.y+30)[0]===201,'маска PNG переместилась вместе с картинкой и открылась из SVG');
 // Обычный SVG без служебных данных должен выглядеть так же в любом редакторе.
 await prepare('видимый.svg',saved.replace(/<metadata[\s\S]*?<\/metadata>\n/,''));
 await choose({opens:['видимый.svg']});assert(await app.files.open(),'видимые маски без metadata');await test.idle();

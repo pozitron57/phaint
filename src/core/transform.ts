@@ -21,9 +21,13 @@ export function transformObject(o:Obj,m:Mat,keepWidth:boolean):Obj {
     const pts=new Float32Array(o.pts.length);
     for(let i=0;i<pts.length;i+=3){const p=matApply(linear,o.pts[i],o.pts[i+1]);pts[i]=p.x;pts[i+1]=p.y;pts[i+2]=o.pts[i+2]*scale;}
     const next={...o,...makeStroke(o.id,o.z,origin.x,origin.y,pts,o.color),...(o.clip?{clip:o.clip.map(p=>matApply(linear,p.x,p.y))}:{}),...(o.dash?{dash:{...o.dash,length:o.dash.length*scale,gap:o.dash.gap*scale}}:{})};
+    if(o.nibAngle!==undefined){
+      const axis=matApply(linear,Math.cos(o.nibAngle),Math.sin(o.nibAngle));
+      next.nibAngle=Math.atan2(axis.y,axis.x);
+    }
     if(!o.shape)return withClipBounds(next);
     const frame=matMul(linear,o.shape.frame);
-    return rebuildShape(next,{...o.shape,frame:o.shape.kind==='coordinates'?coordinateFrame(frame):frame});
+    return rebuildShape(next,{...o.shape,frame:o.shape.kind==='coordinates'||o.shape.kind==='rectangle'?coordinateFrame(frame):frame});
   }
   const matrix=matMul(linear,o.matrix??identity());
   const next={...o,ox:origin.x,oy:origin.y,matrix};

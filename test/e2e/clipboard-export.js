@@ -20,11 +20,11 @@ for(const scale of [.25,4]){
   const p=app.view.toScreen(220,200);await drag([p.x,p.y],[p.x+3,p.y+2]);
   assert(app.doc.get(line.id)===line&&app.selection.selected===line,'порог экранный при масштабе и повороте');
 }
-origin();tool('arrow');Object.assign(app.settings.arrow,{width:5,headType:'filled'});test.key('Digit5');await drag([150,300],[450,340]);
-const arrow=last();assert(arrow.dash?.dots,'5 включает точки у стрелки');
-test.key('Digit1');assert(app.linePattern==='solid','1 выбирает сплошную после точек');test.key('Digit2');assert(app.linePattern==='dash','2 переключает на штрихи');test.key('Digit5');assert(app.linePattern==='dots','5 возвращает точки');test.key('Digit5');assert(app.linePattern==='solid','повтор 5 выключает');
-tool('pen');test.key('Digit5');await test.pen([[150,410,.6],[190,390,.6],[230,420,.6],[270,395,.6],[310,410,.6]],5);await test.idle();
-const ink=last();assert(ink.dash?.dots,'5 работает у ручки');test.key('Digit5');
+origin();tool('arrow');Object.assign(app.settings.arrow,{width:5,headType:'filled'});test.key('Digit3');await drag([150,300],[450,340]);
+const arrow=last();assert(arrow.dash?.dots,'3 выбирает точки у стрелки');
+test.key('Digit5');assert(app.linePattern==='dots','5 свободна и сохраняет стиль линии');
+tool('pen');test.key('Digit3');await test.pen([[150,410,.6],[190,390,.6],[230,420,.6],[270,395,.6],[310,410,.6]],5);await test.idle();
+const ink=last();assert(ink.dash?.dots,'3 выбирает точки у ручки');test.key('Digit1');
 tool('marker');app.settings.marker.width=36;await test.pen([[170,200,.5],[340,200,.5]],4);await test.idle();
 const marker=last();
 const c=document.createElement('canvas');c.width=100;c.height=70;const g=c.getContext('2d');g.fillStyle='#cf914d';g.fillRect(0,0,100,70);g.fillStyle='#315ca8';g.fillRect(12,12,65,10);

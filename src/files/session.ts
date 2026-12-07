@@ -7,15 +7,15 @@ import type { ExportFormats, FileRef, OpenFile, RecoveryFile } from './api.ts';
 import type { DocumentData } from './codec.ts';
 import { DocumentWorker } from './worker-client.ts';
 import { FileProcessing } from './processing.ts';
-import { abortable, cancellationPoint, checkCancelled, isCancelled } from '../core/cancel.ts';
-import { openSvg, sanitizeSvg } from './svg-import.ts';
-import { bboxUnion, bboxIntersects } from '../core/geom.ts';
+import { abortable, checkCancelled, isCancelled } from '../core/cancel.ts';
+import { openSvg, sanitizeSvgObjects } from './svg-import.ts';
+import { objectMatrix, localBounds } from '../core/transform.ts';
+import { bboxUnion, bboxIntersects, matBBox, type BBox } from '../core/geom.ts';
 import { prepareObjects } from '../view/draw.ts';
 import { isPdfPage, usesMultiply, type Obj } from '../core/types.ts';
 import { exportSize } from './codec.ts';
 import { browserPdf, chooseExport, rasterExport, type ExportChoice } from './export.ts';
 import { VECTOR_QUALITY, vectorOptions, exportHasGrid } from './export-options.ts';
-import type { SvgVersion } from './svg-version.ts';
 import type { FileWriteStats, LastFileWrite, SvgFileResult } from './file-stats.ts';
 import { preferredExport } from './names.ts';
 import { openImage } from './image-import.ts';
@@ -56,7 +56,10 @@ export class DocumentSession {
     this.savedGrid = this.gridKey();
     const viewChanged=app.view.onChange;
     app.view.onChange=()=>{viewChanged?.();this.pdfView?.schedule();};
-    app.doc.onChange(() => this.changed());
+    app.doc.onChange(change=>{
+      if(this.pdfView&&(change.added.some(isPdfPage)||change.removed.some(isPdfPage)))this.pdfView.schedule();
+      this.changed();
+    });
     app.platform.files.onCommand(command => {
       if (command === 'close') void this.close();
       else if (command === 'open') void this.open();
@@ -148,7 +151,7 @@ export class DocumentSession {
   }
   selectionSnapshot(objects:readonly Obj[]):DocumentData {
     const data=this.snapshot(objects),bounds=objects.map(o=>o.bbox).reduce(bboxUnion);
-    return {...data,view:{...data.view,x:(bounds.minX+bounds.maxX)/2,y:(bounds.minY+bounds.maxY)/2}};
+    return {...data,standalonePages:!!data.pdf,view:{...data.view,x:(bounds.minX+bounds.maxX)/2,y:(bounds.minY+bounds.maxY)/2}};
   }
   export():Promise<boolean> {
     return this.run(async()=>{
@@ -156,19 +159,20 @@ export class DocumentSession {
       return this.exportData(data,selected.length);
     });
   }
-  private async rememberSvgVersion(svgVersion:SvgVersion):Promise<void> {
-    this.app.settings.svgVersion=svgVersion;
-    try { await this.app.flushSettings({svgVersion}); }
-    catch (error) { console.error(error); }
-  }
   private async rememberExport({svgVersion,...choice}:ExportChoice,svgOnly:boolean):Promise<void> {
     const format=svgOnly?this.app.settings.export.format:choice.format;
     this.app.settings.export={...choice,format};this.app.settingsChanged();
-    if(choice.format==='svg')await this.rememberSvgVersion(svgVersion);
+    if(!svgOnly && choice.format==='svg'){
+      this.app.settings.svgVersion=svgVersion;
+      try { await this.app.flushSettings({svgVersion}); }
+      catch (error) { console.error(error); }
+    }
   }
   private async exportData(data:DocumentData,selected:number,svgOnly=false):Promise<boolean> {
     const scope = selected ? 'selection' : 'drawing';
-    const initial={...this.app.settings.export,svgVersion:this.app.settings.svgVersion,format:this.exportFormats[scope] ?? preferredExport(this.file?.name,this.app.settings.export.format)};
+    const {settings}=this.app;
+    const initial={...settings.export,svgVersion:svgOnly?settings.saveSvgVersion:settings.svgVersion,
+      format:this.exportFormats[scope] ?? preferredExport(this.file?.name,settings.export.format)};
     const pdfPages=data.pdf&&this.app.platform.files.annotatedPdf?data.objects.filter(isPdfPage).length:0;
     const withoutGrid=exportSize({...data,grid:{...data.grid,save:false}}),withGrid=exportSize({...data,grid:{...data.grid,save:true}});
     const choice=await chooseExport(withoutGrid.width,withoutGrid.height,selected,initial,svgOnly,{visible:data.grid.enabled,...withGrid},pdfPages);
@@ -220,27 +224,33 @@ export class DocumentSession {
   }
 
   private async pdfRequest(data:DocumentData,layout:'pages'|'sheet',op:FileProcessing):Promise<PdfExportRequest> {
-    const pages=data.objects.filter(isPdfPage);
-    const objects=data.objects.filter(o=>!isPdfPage(o)),bounds=exportSize(data);
-    const request:PdfExportRequest={source:data.pdf!,layout,bounds,pages:pages.map(o=>({page:o.pdfPage!,x:o.ox,y:o.oy,width:o.width,height:o.height}))};
-    const annotations={...data,pdf:undefined,objects,grid:{...data.grid,enabled:false,save:false}};
-    const layers=async(objects:Obj[],exportBounds:import('../core/geom.ts').BBox):Promise<PdfLayer[]>=>{
-      const groups:Array<{objects:Obj[];multiply:boolean}>=[];
-      for(const o of [...objects].sort((a,b)=>a.z-b.z)){
-        const multiply=usesMultiply(o),last=groups.at(-1);
-        if(!multiply&&last&&!last.multiply)last.objects.push(o);
-        else groups.push({objects:[o],multiply});
+    const ordered=[...data.objects].sort((a,b)=>a.z-b.z);
+    const pages=ordered.filter(isPdfPage).sort((a,b)=>a.pdfPage.index-b.pdfPage.index);
+    const bounds=exportSize(data);
+    const request:PdfExportRequest={source:data.pdf!,layout,bounds,pages:pages.map(o=>({
+      page:o.pdfPage,x:o.ox,y:o.oy,width:o.width,height:o.height,matrix:objectMatrix(o),z:o.z,
+      area:matBBox(objectMatrix(o),localBounds(o)),clip:o.clip,erasures:o.erasures,
+    }))};
+    const annotations={...data,pdf:undefined,grid:{...data.grid,enabled:false,save:false}};
+    const layers=async(objects:Obj[],exportBounds:BBox):Promise<PdfLayer[]>=>{
+      const groups:Obj[][]=[];let ordinary:Obj[]|null=null;
+      for(const o of objects){
+        if(isPdfPage(o)){ordinary=null;continue;}
+        if(usesMultiply(o)){groups.push([o]);ordinary=null;continue;}
+        if(!ordinary){ordinary=[];groups.push(ordinary);}
+        ordinary.push(o);
       }
       const result:PdfLayer[]=[];
-      for(const group of groups)result.push({multiply:group.multiply,svg:await op.worker.run<string>('visual',{...annotations,objects:group.objects,exportBounds},op.signal)});
+      for(const group of groups)result.push({z:group[0].z,multiply:usesMultiply(group[0]),svg:await op.worker.run<string>('visual',{...annotations,objects:group,exportBounds},op.signal)});
       return result;
     };
     if(layout==='sheet'){
       request.grid=data.grid.enabled&&data.grid.save?{step:data.grid.step}:undefined;
-      request.layers=await layers(objects,{minX:bounds.x,minY:bounds.y,maxX:bounds.x+bounds.width,maxY:bounds.y+bounds.height});
-    }else for(let i=0;i<pages.length;i++){
-      const page=pages[i],inside=objects.filter(o=>bboxIntersects(o.bbox,page.bbox));
-      if(inside.length)request.pages[i].layers=await layers(inside,page.bbox);
+      request.layers=await layers(ordered,{minX:bounds.x,minY:bounds.y,maxX:bounds.x+bounds.width,maxY:bounds.y+bounds.height});
+    }else for(const p of request.pages){
+      const area=p.area!;
+      const inside=ordered.filter(o=>(!isPdfPage(o)||o.pdfPage.index===p.page.index)&&bboxIntersects(o.bbox,area));
+      p.layers=await layers(inside,area);
     }
     return request;
   }
@@ -249,13 +259,11 @@ export class DocumentSession {
   }
   private async saveCore(saveAs: boolean): Promise<boolean> {
     this.app.input.finishCurrent();
-    const target = await this.app.platform.files.chooseSave(this.file, saveAs, false, this.app.settings.svgVersion);
-    if (!target) return false;
-    const {svgVersion,...file}=target;
+    const file = await this.app.platform.files.chooseSave(this.file, saveAs);
+    if (!file) return false;
     const state = this.app.history.state, grid = this.gridKey();
-    const data = {...this.snapshot(),svgVersion:svgVersion ?? this.app.settings.svgVersion};
+    const data = {...this.snapshot(),svgVersion:this.app.settings.saveSvgVersion};
     const stats=await this.process(t('file.saving'), op=>this.write(file,data,op));
-    if(svgVersion)await this.rememberSvgVersion(svgVersion);
     this.lastWrite={...stats,name:file.name,action:'save'};
     if (!this.file) {
       for (const scope of ['drawing', 'selection'] as const) {
@@ -270,7 +278,7 @@ export class DocumentSession {
     this.savedState = state; this.savedGrid = grid;
     if (!this.dirty) await this.clearRecovery();
     this.changed();
-    await this.rememberFile(file);
+    await this.rememberFile(file,'save');
     this.app.hud.toast(this.dirty ? t('file.savedWithNewChanges') : t('file.saved', {name:file.name}));
     return true;
   }
@@ -303,9 +311,9 @@ export class DocumentSession {
     catch (error) { console.warn(t('debug.exportPath'), error); }
   }
 
-  private async rememberFile(file:FileRef):Promise<void> {
+  private async rememberFile(file:FileRef,action:'open'|'save'):Promise<void> {
     // Ошибка вспомогательной истории не превращает удачное сохранение в неудачное.
-    try{await this.app.platform.files.remember?.({handle:file.handle,name:file.name});}catch(error){console.warn(t('debug.recentFile',{error:String(error)}));}
+    try{await this.app.platform.files.remember?.({handle:file.handle,name:file.name},action);}catch(error){console.warn(t('debug.recentFile',{error:String(error)}));}
   }
 
   open(recent=false): Promise<boolean> {
@@ -336,8 +344,9 @@ export class DocumentSession {
       await this.clearRecovery();
       const ref = {handle:file.handle,name:file.name};
       this.replace(data, ref, false);
+      if(file.type==='svg'&&data.objects.length>1)this.app.renderer.presentTogether();
       this.exportFormats = await this.readExportFormats(ref);
-      await this.rememberFile(file);
+      await this.rememberFile(file,'open');
       return true;
     }, true);
   }
@@ -454,12 +463,8 @@ export class DocumentSession {
         if (await this.app.platform.files.confirmRecovery(recovery)) {
           const data = await this.process(t('file.restoringDrawing'), async op => {
             const data=await op.worker.run<DocumentData>('decode',recovery.data,op.signal);
-            const objects:Obj[]=[];
-            for(const o of data.objects){
-              if(o.kind==='svg'){await cancellationPoint(op.signal);objects.push({...o,source:sanitizeSvg(o.source).source});}
-              else objects.push(o);
-            }
-            data.objects=objects;await prepareObjects(data.objects,op.signal);return data;
+            await sanitizeSvgObjects(data.objects,op.signal);
+            await prepareObjects(data.objects,op.signal);return data;
           });
           this.replace(data, null, true);
           this.app.hud.toast(t('file.restoredDrawing'));

@@ -30,7 +30,20 @@ assert(!/[а-яё]/i.test(labels.textContent),'Все команды и пояс
 assert(dialog.querySelector('[data-shortcut-id="tool.pen"] .shortcut-title').textContent==='Pen','Переведено название действия');
 assert(!/\b(?:action|help|panel|menu|settings)\.[a-z]/.test(dialog.innerText),'Видимые подписи не содержат ключей каталога');
 await test.frames(4);await test.shot('settings-en');
-choose('ru');dialog.querySelector('.shortcut-close').click();
+dialog.querySelector('[data-section="keyboard"]').click();
+const sheet=dialog.querySelector('.keyboard-sheet img');
+const zeroCaption=async()=>{
+  const svg=new DOMParser().parseFromString(await (await fetch(sheet.src)).text(),'image/svg+xml');
+  return [...svg.querySelectorAll('text')].find(el=>el.textContent==='0')?.nextElementSibling?.textContent;
+};
+await sheet.decode();assert(sheet.src.endsWith('/keyboard.svg')&&sheet.naturalWidth>1000,'Английская схема входит в приложение');
+assert(await zeroCaption()==='100%','Краткая подпись около 0 на английской схеме');
+await test.frames();await test.shot('keyboard-map-en');
+choose('ru');await sheet.decode();assert(sheet.src.endsWith('/keyboard.ru.svg'),'Предпросмотр следует выбранному языку');
+assert(await zeroCaption()==='100%','Краткая подпись около 0 на русской схеме');
+await test.frames();await test.shot('keyboard-map-ru');
+sheet.parentElement.click();assert(sheet.clientWidth>=sheet.naturalWidth,'Подписи можно увеличить');
+dialog.querySelector('.shortcut-close').click();
 assert((await saved()).language==='en'&&(await menu()).includes('File'),'Отмена сохранила английское меню');
 const second=await native.testWindows('new');
 await native.testWindows('eval',{id:second,code:"await window.__phaint.app.applyShortcuts({'file.save':['Cmd+KeyU']});"});

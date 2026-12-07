@@ -16,14 +16,16 @@ export async function renderAnnotatedPdf(request:PdfExportRequest,signal?:AbortS
   if(![r.bounds.x,r.bounds.y,r.bounds.width,r.bounds.height].every(Number.isFinite)||r.bounds.width<=0||r.bounds.height<=0)throw new Error(t('error.pdfSize'));
   if(r.grid&&(!Number.isFinite(r.grid.step)||r.grid.step<=0))throw new Error(t('error.pdfGridStep'));
   for(const p of r.pages){
-    const m=p.page?.transform;
+    const m=p.page?.transform,pose=p.matrix;
+    if(pose&&(![pose.a,pose.b,pose.c,pose.d,pose.e,pose.f].every(Number.isFinite)||pose.a*pose.d===pose.b*pose.c))throw new Error(t('error.pdfPage'));
+    if(p.area&&(!Object.values(p.area).every(Number.isFinite)||p.area.maxX<=p.area.minX||p.area.maxY<=p.area.minY))throw new Error(t('error.pdfPage'));
     if(!m||!Number.isInteger(p.page.index)||p.page.index<0||![p.x,p.y,p.width,p.height,...Object.values(m)].every(Number.isFinite)||p.width<=0||p.height<=0||Math.abs(m.a*m.d-m.b*m.c)<1e-12)throw new Error(t('error.pdfPage'));
   }
   const overlays:Array<Uint8Array|null>=[];
   if(r.layout==='sheet')overlays.push(r.layers?.length?await renderPdfLayers(r.layers.map(l=>l.svg),r.bounds.width,r.bounds.height,true,signal):null);
-  else for(const p of r.pages)overlays.push(p.layers?.length?await renderPdfLayers(p.layers.map(l=>l.svg),p.width,p.height,true,signal):null);
+  else for(const p of r.pages)overlays.push(p.layers?.length?await renderPdfLayers(p.layers.map(l=>l.svg),p.area?p.area.maxX-p.area.minX:p.width,p.area?p.area.maxY-p.area.minY:p.height,true,signal):null);
   // Текстовые SVG уже использованы и не нужны второму потоку.
-  const layers=(values:PdfExportRequest['layers'])=>values?.map(l=>({svg:'',multiply:l.multiply}));
+  const layers=(values:PdfExportRequest['layers'])=>values?.map(l=>({svg:'',multiply:l.multiply,z:l.z}));
   const data={request:{...r,layers:layers(r.layers),pages:r.pages.map(p=>({...p,layers:layers(p.layers)}))},overlays};
   return runWorker('pdf-compose-worker.cjs',data,overlays.filter((v):v is Uint8Array=>!!v).map(v=>v.buffer as ArrayBuffer),signal);
 }

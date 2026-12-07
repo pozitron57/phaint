@@ -1,136 +1,134 @@
-// Регрессия точек над буквами: дрожь при касании не превращается в тонкий штрих.
+// Касание, короткие движения, огибающая круглой кисти и совпадение штриха до и после отрыва.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { widthFactor, type PenSettings } from '../src/core/brush.ts';
+import { discLoop, penOutline } from '../src/core/outline.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 
-const settings:PenSettings={width:3.75,color:'#315ca8',pressure:.7,curve:.7,smoothing:.3,taper:.11,speed:.61};
-const identity=(x:number,y:number)=>({x,y});
+const pen: PenSettings = {width: 4, color: '#315ca8', pressure: .7, curve: .7, smoothing: .3, taper: 0, speed: .61};
+const identity = (x: number, y: number) => ({x, y});
 
-test('точка: настройки пользователя и дрожь при отрыве',()=>{
-  for(const dx of [0,.5,1.3,1.8,2.5,3.8]){
-    const b=new StrokeBuilder(settings,identity,1,100,100);
-    b.add(100,100,.09,0);b.add(100+dx,100,.15,16);b.add(100+dx,100,.15,24);
-    const pts=b.finish()!;
-    assert.equal(pts.length,3,`касание со смещением ${dx} px остаётся точкой`);
-    assert.deepEqual(Array.from(pts),[0,0,3.75],'полная толщина, центр в месте касания');
+test('лёгкое и сильное касания используют обычную кривую нажима', () => {
+  for (const width of [1, 4, 100]) for (const p of [.09, .5, 1]) {
+    const b = new StrokeBuilder({...pen, width}, identity, 1, 50, 25);
+    b.add(50, 25, p, 0);
+    const live = b.previewPoints();
+    assert.deepEqual(live, Float32Array.of(0, 0, width * widthFactor(pen, p, 0)));
+    b.releaseAt(50, 25);
+    assert.deepEqual(b.finish(), live);
   }
 });
 
-test('точка: долгая дрожь на месте и сильное сужение не уменьшают диаметр',()=>{
-  for(const smoothing of [0,.3,1]){
-    const b=new StrokeBuilder({...settings,smoothing,taper:1,speed:1},identity,1,0,0);
-    b.add(0,0,.09,0);
-    for(let i=1;i<=80;i++)b.add(i%2?2.5:-2.5,Math.sin(i)*.5,.12,i*8);
-    assert.deepEqual(Array.from(b.finish()!),[0,0,3.75]);
+test('первое движение любой длины сразу продолжает касание при любом масштабе', () => {
+  for (const scale of [.25, 1, 4]) for (const dx of [.01, .4, 1.8, 3.8]) {
+    const b = new StrokeBuilder(pen, (x, y) => ({x: y/scale, y: -x/scale}), scale, 0, 0);
+    b.add(0, 0, .09, 0);
+    b.add(dx, 0, .09, 16);
+    const live = b.previewPoints();
+    assert.ok(live.length >= 6);
+    assert.equal(live.at(-2), Math.fround(-dx / scale));
+    assert.deepEqual(b.finish(), live);
   }
 });
 
-test('точка: короткий пик нажима учитывается без усреднения и сужения',()=>{
-  const b=new StrokeBuilder(settings,identity,1,0,0);
-  b.add(0,0,.09,0);b.add(.7,.4,1,8);b.add(.1,.1,.09,16);
-  const pts=b.finish()!;
-  assert.equal(pts.length,3);
-  assert.ok(Math.abs(pts[2]-settings.width*widthFactor(settings,1,0))<1e-6);
-  assert.ok(pts[2]>settings.width,'сильным нажимом можно увеличить точку');
-});
-
-test('точка: диаметр в единицах холста при разном масштабе и отключённом нажиме',()=>{
-  for(const scale of [.25,1,4])for(const pressure of [0,.7,1]){
-    const b=new StrokeBuilder({...settings,pressure},(x,y)=>({x:x/scale,y:y/scale}),scale,0,0);
-    b.add(0,0,.09,0);b.add(.6,.3,.09,8);
-    assert.deepEqual(Array.from(b.finish()!),[0,0,3.75]);
-  }
-});
-
-test('обычный штрих: выход из области касания окончателен, даже если перо вернулось',()=>{
-  for(const smoothing of [0,.3,1]){
-    const b=new StrokeBuilder({...settings,smoothing},identity,1,0,0);
-    b.add(0,0,.1,0);b.add(20,0,.4,16);b.add(0,0,.1,32);
-    assert.ok(b.finish()!.length>3,'петля не стала точкой');
-  }
-  const wide=new StrokeBuilder({...settings,width:60},identity,1,0,0);
-  wide.add(0,0,.2,0);wide.add(10,0,.7,16);
-  assert.ok(wide.finish()!.length>3,'широкая кисть не превращает явное движение в точку');
-});
-
-test('обычный штрих: сужение концов сохраняется, предпросмотр не портит геометрию',()=>{
-  const b=new StrokeBuilder({...settings,smoothing:0,pressure:0,speed:0},identity,1,0,0);
-  for(let i=0;i<=100;i++){b.add(i,0,.5,i*8);b.previewPoints();b.previewLoops();}
-  const pts=b.finish()!;
-  assert.equal(pts[2],settings.width*.25);
-  assert.equal(pts.at(-1),settings.width*.25);
-  assert.equal(Math.max(...Array.from(pts).filter((_,i)=>i%3===2)),settings.width);
-  assert.equal(pts.at(-3),100);
-});
-
-test('маленький оборот сохраняет реальную траекторию и полную ширину при слабом нажиме', () => {
-  for (const scale of [.5, 1, 4]) for (const direction of [-1, 1]) for (const steps of [4, 48]) {
-    const radius = 1.25;
-    // Масштаб и поворот вида на 90°. При частом вводе соседние отсчёты ближе шага прореживания.
-    const b = new StrokeBuilder({...settings, smoothing:1, taper:1}, (x,y) => ({x:y/scale, y:-x/scale}), scale, 100, 200);
-    for (let i=0; i<=2*steps; i++) {
-      const a = direction * i * 2*Math.PI/steps;
-      b.add(100 + radius*(Math.cos(a)-1), 200 + radius*Math.sin(a), .12, i*9);
-      if (i===steps) {
-        const live = b.previewPoints();
-        assert.ok(live.length >= 12 && live[2] === settings.width, 'Один оборот уже виден полной кистью');
-      }
+test('маленький оборот в обе стороны и его продолжение рисуются с нажимом', () => {
+  for (const direction of [-1, 1]) {
+    const settings = {...pen, smoothing: 0, speed: 0};
+    const b = new StrokeBuilder(settings, identity, 1, 0, 0);
+    for (let i = 0; i <= 32; i++) {
+      const a = direction * i * Math.PI / 16;
+      b.add(Math.cos(a) - 1, Math.sin(a), .09, i * 8);
     }
-    const pts = b.finish()!;
-    const xs = pts.filter((_,i) => i%3===0), ys = pts.filter((_,i) => i%3===1);
-    for (const axis of [xs,ys]) assert.ok((Math.max(...axis)-Math.min(...axis))*scale > 2*radius-.25);
-    assert.ok(pts.filter((_,i) => i%3===2).every(w => w===settings.width));
+    const circle = b.previewPoints();
+    assert.ok(circle.length > 9);
+    assert.ok(circle.some((v, i) => i%3 === 1 && v > .9));
+    assert.ok(circle.some((v, i) => i%3 === 1 && v < -.9));
+    b.add(20, 0, .09, 280);
+    const line = b.finish()!;
+    assert.equal(line.at(-3), 20);
+    assert.ok(line.every((v, i) => i%3 !== 2 || v === Math.fround(pen.width * widthFactor(pen, .09, 0))));
   }
 });
 
-test('плотно снятый неровный оборот из центра не схлопывается даже целиком внутри допуска тапа', () => {
-  const b = new StrokeBuilder(settings,identity,1,0,0);
-  b.add(0,0,.12,0);
-  for (let i=0; i<=192; i++) {
-    const angle=i*2*Math.PI/192, radius=3.78+.12*Math.cos(3*angle);
-    b.add(radius*Math.cos(angle),radius*Math.sin(angle),.12,8+i*4);
-  }
-  const pts=b.finish()!;
-  assert.ok(pts.length>12 && pts[2]===settings.width);
-  assert.ok(Math.max(...pts.filter((_,i)=>i%3===1))>3.5);
+test('снятие нажима на месте сохраняет уже нанесённую толщину', () => {
+  const b = new StrokeBuilder({...pen, width: 90, pressure: 1, smoothing: 0}, identity, 1, 0, 0);
+  b.add(0, 0, .09, 0);
+  for (let i = 1; i <= 12; i++) b.add(i, 0, .95, i*16);
+  const thick = b.previewPoints();
+  for (let i = 1; i <= 12; i++) b.add(12, 0, .09, 200 + i*16);
+  b.releaseAt(12, 0);
+  assert.deepEqual(penOutline(b.finish()!), penOutline(thick));
 });
 
-test('долгая дрожь и отрыв по диагонали остаются тапом, после удержания всё ещё можно нарисовать круг', () => {
-  const build = () => {
-    const b = new StrokeBuilder(settings,identity,1,0,0);
-    b.add(0,0,.1,0);
-    for (let i=1; i<=400; i++) b.add(Math.sin(i*7)*.43 + (i%2?1.3:-1.3), Math.sin(i*5)*.42, .12, i*8);
-    return b;
-  };
-  const tap = build();
-  tap.add(2.7,2.2,.12,3300);
-  assert.deepEqual(Array.from(tap.finish()!),[0,0,settings.width]);
-  const b = build();
-  for (let i=0; i<=32; i++) {
-    const a=i*Math.PI/8;
-    b.add(1.6*Math.cos(a),1.2*Math.sin(a),i===28?1:.12,3300+i*16);
-  }
+test('остановка с сильным нажимом сохраняет тонкий подход и отход', () => {
+  const b = new StrokeBuilder({...pen, width: 25, pressure: 1, speed: 0, smoothing: 0}, identity, 1, 0, 0);
+  b.add(0, 0, .1, 0);
+  b.add(100, 0, .1, 16);
+  for (let i = 1; i <= 24; i++) b.add(100, 0, i < 10 ? 1 : .1, 16 + 8*i);
+  b.add(200, 0, .1, 220);
   const pts = b.finish()!;
-  assert.ok(pts.length>3 && Math.max(...pts.filter((_,i)=>i%3===2))>settings.width);
+  const stop = [];
+  for (let i = 0; i < pts.length; i += 3) if (pts[i] === 100) stop.push(pts[i+2]);
+  assert.ok(stop[0] <= 5.01 && Math.max(...stop) > 49 && stop.at(-1)! < 5.01);
 });
 
-test('короткая прямая остаётся обычным штрихом, а закрашенный кружок можно продолжить линией', () => {
-  const pen = {...settings,smoothing:0,pressure:0,speed:0,taper:1};
-  const line = new StrokeBuilder(pen,identity,1,0,0);
-  line.add(0,0,.2,0); line.add(5,0,.2,16); line.add(0,0,.2,32);
-  const ordinary = line.finish()!;
-  assert.ok(ordinary.length>3 && ordinary[2]<pen.width && ordinary.at(-1)!<pen.width);
-  const b = new StrokeBuilder(pen,identity,1,0,0);
-  // Диаметр 5 px пересекает допуск тапа до завершения оборота.
-  for (let i=0; i<=24; i++) {
-    const a=i*Math.PI/12;
-    b.add(2.5*(Math.cos(a)-1),2.5*Math.sin(a),.2,i*8);
+test('сужение видно до отрыва, прогноз не меняет записанный конец', () => {
+  const b = new StrokeBuilder({...pen, width: 20, taper: .2, smoothing: 0, pressure: 0, speed: 0}, identity, 1, 0, 0);
+  for (let i = 0; i <= 120; i++) b.add(i, 0, .5, 8*i);
+  const pts = b.previewPoints();
+  assert.equal(pts[2], 5);
+  assert.equal(pts.at(-1), 5);
+  assert.equal(Math.max(...pts.filter((_, i) => i%3 === 2)), 20);
+  const forecast = b.previewPoints([132, 0, 20]);
+  assert.deepEqual(forecast.slice(0, -3), pts);
+  assert.deepEqual(forecast.slice(-3), Float32Array.of(132, 0, 5));
+  b.releaseAt(120, 0);
+  assert.deepEqual(b.finish(), pts);
+});
+
+test('отрыв в новой позиции продлевает видимый след с последней контактной толщиной', () => {
+  const b = new StrokeBuilder({...pen, width: 100}, identity, 1, 0, 0);
+  b.add(0, 0, .1, 0);
+  b.add(15, 2, .8, 16);
+  const contact = b.previewPoints();
+  b.releaseAt(18, 12);
+  const pts = b.finish()!;
+  assert.deepEqual(pts.slice(-6, -3), contact.slice(-3));
+  assert.deepEqual(pts.slice(-3), Float32Array.of(18, 12, contact.at(-1)!));
+});
+
+test('короткий след внутри широкого отпечатка даёт один круг без выступов', () => {
+  const pts = Float32Array.of(0, 0, 10, 2, 0, 32, 4, 0, 80, 5, 0, 50, 7, 0, 20);
+  assert.deepEqual(penOutline(pts), [discLoop(4, 0, 40)]);
+});
+
+// Экстремум проекции квадратичного сплайна Canvas/SVG на выбранное направление.
+function support(loop: Float32Array, nx: number, ny: number): number {
+  const project = (i: number) => nx*loop[i] + ny*loop[i+1];
+  let far = -Infinity;
+  for (let i = 0; i < loop.length; i += 2) {
+    const c = project(i);
+    const a = (project((i + loop.length - 2) % loop.length) + c)/2;
+    const b = (project((i + 2) % loop.length) + c)/2;
+    far = Math.max(far, a, b);
+    const t = (a - c)/(a - 2*c + b);
+    if (t > 0 && t < 1) far = Math.max(far, (1-t)**2*a + 2*t*(1-t)*c + t*t*b);
   }
-  const circle = b.previewPoints();
-  assert.ok(circle.length>3 && circle[2]===pen.width);
-  b.add(12,0,.2,216); b.add(27,0,.2,232);
-  const stroke = b.finish()!;
-  assert.ok(stroke[2]===pen.width && stroke.at(-3)===27 && stroke.at(-1)===pen.width*.25);
-  assert.ok(stroke.filter((_,i)=>i%3===1).some(y=>y>2), 'Сохранён обвод перед линией');
+  return far;
+}
+
+test('боковые стороны широкого следа касаются отпечатков при редком и частом вводе', () => {
+  for (const pts of [
+    [0,0,10, 65,12,100], [0,0,100, 65,12,10], [0,0,80, 65,12,80],
+    [0,0,2, 500,0,50, 1000,0,2], [0,0,15, 2,0,60, 12,0,45, 50,0,70],
+  ]) {
+    const loops = penOutline(Float32Array.from(pts));
+    for (let k = 0; k < 120; k++) {
+      const a = k*Math.PI/60, nx = Math.cos(a), ny = Math.sin(a);
+      const actual = Math.max(...loops.map(loop => support(loop, nx, ny)));
+      let expected = -Infinity;
+      for (let i = 0; i < pts.length; i += 3) expected = Math.max(expected, pts[i]*nx + pts[i+1]*ny + pts[i+2]/2);
+      assert.ok(Math.abs(actual-expected) < .25, `угол ${k*3}°, край ${actual}, ожидается ${expected}`);
+    }
+  }
 });

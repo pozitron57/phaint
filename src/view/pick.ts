@@ -15,7 +15,7 @@ export class ObjectPicker {
     let found:Obj|null=null,best=Infinity;
     // При равном расстоянии, в том числе при прямом попадании, выбираем верхний слой.
     for(const o of objects.sort((a,b)=>b.z-a.z)){
-      if(isLocked(o)||(o.kind==='vector'&&o.background))continue;
+      if(isLocked(o))continue;
       const b=o.bbox,lower=Math.hypot(Math.max(b.minX-point.x,0,point.x-b.maxX),Math.max(b.minY-point.y,0,point.y-b.maxY));
       if(lower>Math.min(radius,best))continue;
       const distance=this.distance(o,point,scale);
@@ -29,7 +29,7 @@ export class ObjectPicker {
     // У собственных штрихов измеряем готовый контур с толщиной, точками и головками.
     // Преобразуем сам путь: растяжение маркера не должно растягивать допуск клика.
     let source:Path2D|undefined;
-    if(!o.clip&&!(o.kind!=='image'&&o.erasures?.length)){
+    if(!o.clip&&!o.erasures?.length){
       if(o.kind==='stroke')source=objPath(o);
       else if(o.kind==='vector'&&o.fill!=='none'&&(o.stroke==='none'||o.strokeWidth===0))source=vectorPath(o);
       else if(o.kind==='image'){source=new Path2D();source.rect(0,0,o.width,o.height);}
@@ -55,12 +55,7 @@ export class ObjectPicker {
     const density=2,size=2*PICK_RADIUS*density+1,center=size/2,k=scale*density,ctx=this.ctx,canvas=ctx.canvas;
     if(canvas.width!==size||canvas.height!==size)canvas.width=canvas.height=size;
     else{ctx.resetTransform();ctx.clearRect(0,0,size,size);}
-    if(o.kind==='image'){
-      // PNG выбирается как целая картинка, включая её прозрачные поля.
-      const m=objectMatrix(o);ctx.setTransform(k*m.a,k*m.b,k*m.c,k*m.d,center+k*(m.e-p.x),center+k*(m.f-p.y));ctx.save();
-      if(o.clip){ctx.beginPath();o.clip.forEach((q,i)=>i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.clip();}
-      ctx.fillStyle='#000';ctx.fillRect(0,0,o.width,o.height);ctx.restore();
-    }else drawObj(ctx,o,{a:k,b:0,c:0,d:k,e:0,f:0},center-p.x*k,center-p.y*k);
+    drawObj(ctx,o,{a:k,b:0,c:0,d:k,e:0,f:0},center-p.x*k,center-p.y*k,true);
     const pixels=ctx.getImageData(0,0,size,size).data;ctx.resetTransform();
     let best=Infinity;
     for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(pixels[(y*size+x)*4+3]){

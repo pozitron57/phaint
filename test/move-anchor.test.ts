@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shapeData, rebuildShape, type ShapeKind } from '../src/core/shapes.ts';
 import { rotation, transformObject } from '../src/core/transform.ts';
-import { makeImage, makeStroke } from '../src/core/types.ts';
+import { makeImage, makeStroke, makeSvg } from '../src/core/types.ts';
 import { selectionMoveAnchor } from '../src/view/move-anchor.ts';
 
 const shape=(kind:ShapeKind)=>rebuildShape(makeStroke(1,1,17,31,Float32Array.of(0,0,3),'black'),
@@ -40,7 +40,10 @@ test('у повёрнутого эллипса можно захватить ц�
 
 test('смешанная группа выбирает ближайшую опору независимо от порядка объектов',()=>{
   const arrow=shape('arrow'),image=makeImage(2,2,350,280,60,50,'png');
-  for(const objects of [[arrow,image],[image,arrow]]){
+  const path=makeSvg(3,3,99,70,307,248,'<svg/>');
+  assert.equal(selectionMoveAnchor([path],{x:100,y:70}),null);
+  assert.deepEqual(selectionMoveAnchor([path],{x:100,y:70},true),{x:99,y:70});
+  for(const objects of [[path,arrow,image],[image,arrow,path]]){
     assert.deepEqual(selectionMoveAnchor(objects,{x:406,y:318}),{x:410,y:330});
     assert.deepEqual(selectionMoveAnchor(objects,{x:99,y:70}),{x:117,y:81});
   }

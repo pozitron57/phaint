@@ -10,7 +10,7 @@ import { abortable, checkCancelled } from './core/cancel.ts';
 
 export interface ClipboardImage { dataURL: string; width: number; height: number }
 /** Обрезка в долях исходного изображения, пары x/y с началом сверху слева. */
-export interface ImageTextSource { source:string; clip?:number[] }
+export interface ImageTextSource { source:string; clip?:number[]; erasures?:Float64Array }
 export type ImageTextResult = 'copied'|'empty'|'superseded'|'cancelled';
 
 export interface Platform {
@@ -25,6 +25,8 @@ export interface Platform {
   clipboardImage(): Promise<ClipboardImage | null>;
   copyImageText(image:ImageTextSource,signal:AbortSignal):Promise<ImageTextResult>;
   readonly files: FileApi;
+  /** Обновить системный курсор в его текущей позиции после ухода пера. */
+  refreshCursor():void;
   tabletStats(): Promise<Record<string, number> | null>;
   /** true — работаем внутри Electron. */
   readonly native: boolean;
@@ -51,6 +53,7 @@ interface NativeApi {
   copyImageText(job:number,image:ImageTextSource):Promise<ImageTextResult>;
   cancelImageText(job:number):void;
   files: FileApi;
+  refreshCursor():void;
   tabletStats(): Promise<Record<string, number> | null>;
   loadSettings(): Promise<unknown>;
   onSharedSettings(cb:(value:SharedSettings)=>void):void;
@@ -89,6 +92,7 @@ export function getPlatform(): Platform {
         finally{signal.removeEventListener('abort',cancel);}
       },
       files: native.files,
+      refreshCursor: () => native.refreshCursor(),
       tabletStats: () => native.tabletStats(),
       loadSettings: () => native.loadSettings(),
       onSharedSettings: cb => native.onSharedSettings(cb),
@@ -120,6 +124,7 @@ export function getPlatform(): Platform {
       return null;
     },
     files: browserFiles(),
+    refreshCursor: () => {},
     tabletStats: async () => null,
     loadSettings: async () => browserSettings(),
     onSharedSettings: cb => window.addEventListener('storage', e => {
@@ -128,7 +133,8 @@ export function getPlatform(): Platform {
     saveSettings: async (data, choice) => {
       try {
         const shared={...sharedSettings(browserSettings()),...choice};
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({...data as object, language:shared.language ?? null, svgVersion:shared.svgVersion ?? DEFAULT_SVG_VERSION}));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({...data as object, language:shared.language ?? null,
+          saveSvgVersion:shared.saveSvgVersion ?? DEFAULT_SVG_VERSION, svgVersion:shared.svgVersion ?? DEFAULT_SVG_VERSION}));
       } catch {
         // Хранилище недоступно — настройки просто не сохранятся.
       }

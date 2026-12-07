@@ -49,14 +49,14 @@ app.platform.clipboardImage=async()=>({dataURL:c.toDataURL(),width:100,height:10
 const image=last();app.doc.replace([image,...vectors.map(o=>({...o,z:o.z+10}))]);app.history.clear();await test.idle();
 const scene=document.getElementById('scene'),ctx=scene.getContext('2d'),d=app.view.dpr;
 const pixel=(x,y)=>Array.from(ctx.getImageData(Math.round(x*importedScale*d),Math.round(y*importedScale*d),1,1).data);
-assert(pixel(405,305)[0]===0,'SVG лежит над защищённой картинкой');const outside=pixel(445,345);
+assert(pixel(405,305)[0]===0,'SVG лежит над растровой картинкой');const outside=pixel(445,345);
 tool('eraser');app.settings.eraser.original=true;app.settings.eraser.width=24;
 const start=performance.now();pointer('pointerdown',...importedPoint(405,305));pointer('pointermove',...importedPoint(405,305));await test.frames(2);
-const latency=performance.now()-start;assert(pixel(405,305)[0]===207&&pixel(405,305)[1]===145,'SVG исчезает до отрыва, под ним видна картинка');
-for(let i=0;i<8;i++){pointer('pointermove',...importedPoint(405,305));await test.frames();assert(pixel(405,305)[0]===207,'следующие отсчёты не возвращают старые пиксели');}
+const latency=performance.now()-start;assert(pixel(405,305)[0]===255,'SVG и картинка под ним стёрты до отрыва');
+for(let i=0;i<8;i++){pointer('pointermove',...importedPoint(405,305));await test.frames();assert(pixel(405,305)[0]===255,'следующие отсчёты не возвращают старые пиксели');}
 pointer('pointerup',...importedPoint(405,305));await test.idle();assert(String(pixel(445,345))===String(outside),'область вне ластика не меняется');
 test.key('KeyZ');await test.idle();assert(pixel(405,305)[0]===0,'Undo восстанавливает исходный контур поверх картинки');
-test.key('KeyY');await test.idle();assert(pixel(405,305)[0]===207,'Redo снова показывает защищённую картинку');
+test.key('KeyY');await test.idle();assert(pixel(405,305)[0]===255,'Redo повторяет стирание обоих слоёв');
 await test.shot('svg-eraser');
 // Сложный SVG, оставшийся единым объектом, использует тот же быстрый путь.
 await native.testFiles('prepare',{name:'градиент.svg',text:'<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760"><defs><linearGradient id="g"><stop stop-color="black"/><stop offset="1" stop-color="#333"/></linearGradient></defs><rect x="100" y="100" width="1000" height="600" fill="url(#g)"/></svg>'});

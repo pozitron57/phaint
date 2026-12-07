@@ -1,7 +1,6 @@
 // Общие типы файлового моста: никаких Electron-зависимостей в рендерере.
 export interface FileRef { handle: string; name: string }
 import type { PdfExportRequest } from './pdf-types.ts';
-import type { SvgVersion } from './svg-version.ts';
 export type OpenFile = FileRef & ({type?:'svg';text:string}|{type:'image';bytes:Uint8Array;mime:string}|{type:'pdf';bytes:Uint8Array;mime:string});
 export type UnsavedChoice = 'save' | 'discard' | 'cancel';
 export type ExportFormat = 'svg' | 'pdf' | 'png' | 'jpg';
@@ -12,8 +11,8 @@ export interface FileApi {
   /** Последний рабочий файл. Путь хранится в оболочке, рендерер видит только ссылку. */
   recent?():Promise<FileRef|null>;
   read?(file:FileRef):Promise<OpenFile>;
-  remember?(file:FileRef):Promise<void>;
-  chooseSave(current: FileRef | null, saveAs: boolean, selection?:boolean, svgVersion?:SvgVersion): Promise<(FileRef & {svgVersion?:SvgVersion}) | null>;
+  remember?(file:FileRef, action:'open'|'save'):Promise<void>;
+  chooseSave(current: FileRef | null, saveAs: boolean, selection?:boolean): Promise<FileRef | null>;
   chooseExport(current: FileRef | null, format: ExportFormat, selection: boolean, previous?: FileRef): Promise<FileRef | null>;
   exportFormats?(current: FileRef): Promise<ExportFormats>;
   rememberExport?(current: FileRef, selected: boolean, target: FileRef): Promise<void>;

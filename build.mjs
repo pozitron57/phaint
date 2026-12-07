@@ -1,6 +1,7 @@
 // Сборка в dist/: главный процесс и preload (CommonJS для Electron), рендерер (один бандл)
 // и нативный модуль. `node build.mjs` — один раз, `node build.mjs --watch` — пересобирать при правках.
 import * as esbuild from 'esbuild';
+import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { readCatalogs } from './src/locales/read.ts';
@@ -38,6 +39,7 @@ const configs = [
 
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/renderer', { recursive: true });
+execFileSync(process.execPath, ['scripts/keyboard.mjs', 'dist/renderer']);
 await cp('src/index.html', 'dist/renderer/index.html');
 await cp('src/styles.css', 'dist/renderer/styles.css');
 await cp('node_modules/svgo/LICENSE', 'dist/SVGO-LICENSE.txt');

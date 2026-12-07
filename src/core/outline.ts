@@ -9,10 +9,11 @@
 //   2. Внутри куска осевая линия на поворотах уплотняется точками гладкой кривой, проходящей
 //      через исходные точки (центростремительный сплайн Катмулла — Рома): контур не зависит от
 //      того, как редко перо отдавало отсчёты.
-//   3. По уплотнённой линии строится «лента»: левая сторона вперёд, правая назад, полукруглые концы.
-//   4. Там, где линия закручена круче собственной толщины, добавляются диски.
+//   3. Для пера огибающая соединяет круглые отпечатки общими касательными.
+//      Для фигур и маркера строится лента с заданными торцами и дисками на тесных завитках.
 // Все петли одной ориентации, поэтому при заливке nonzero их объединение никогда не даёт дыр.
 
+import { LEGACY_NIB_ASPECT } from './fountain-nib.ts';
 import type { Pt } from './geom.ts';
 
 export type Loops = Float32Array[];
@@ -62,8 +63,33 @@ export function segmentOutline(pts:Float32Array,roundStart:boolean,roundEnd:bool
 
 export function strokeOutline(pts: ArrayLike<number>, count: number = Math.floor(pts.length / 3),
   startCap:StrokeCap=true, endCap:StrokeCap=true): Loops {
+  return outline(pts, count, piece, startCap, endCap);
+}
+
+export function penOutline(pts: Float32Array): Loops {
+  return outline(pts, pts.length / 3, brushSweep, true, true);
+}
+
+/** В координатах площадки след пера — огибающая кругов. Прямые между
+ * последовательными отпечатками сохраняют нанесённые чернила при продлении оси. */
+export function fountainOutline(pts: Float32Array, angle: number, aspect = LEGACY_NIB_ASPECT): Loops {
+  const c = Math.cos(angle), s = Math.sin(angle), axis: number[] = [];
+  for (let i = 0; i < pts.length; i += 3) {
+    const x = pts[i], y = pts[i + 1];
+    axis.push(c*x + s*y, (c*y - s*x) / aspect, pts[i + 2]);
+  }
   const loops: Loops = [];
-  const n = count;
+  brushSweep(loops, axis);
+  for (const loop of loops) for (let i = 0; i < loop.length; i += 2) {
+    const x = loop[i], y = loop[i + 1] * aspect;
+    loop[i] = c*x - s*y;
+    loop[i + 1] = s*x + c*y;
+  }
+  return loops;
+}
+
+function outline(pts: ArrayLike<number>, n: number, drawPiece: typeof piece, startCap: StrokeCap, endCap: StrokeCap): Loops {
+  const loops: Loops = [];
   if (n <= 0) return loops;
   if (n === 1) {
     loops.push(discLoop(pts[0], pts[1], Math.max(pts[2], MIN_W) / 2));
@@ -91,11 +117,11 @@ export function strokeOutline(pts: ArrayLike<number>, count: number = Math.floor
   let start = 0;
   for (let i = 1; i < m; i++) {
     if (turn[i] > SHARP) {
-      piece(loops, densify(pts, start, i, turn), start===0 ? startCap : true);
+      drawPiece(loops, densify(pts, start, i, turn), start===0 ? startCap : true);
       start = i;
     }
   }
-  piece(loops, densify(pts, start, m, turn), start===0 ? startCap : true, endCap);
+  drawPiece(loops, densify(pts, start, m, turn), start===0 ? startCap : true, endCap);
   return loops;
 }
 
@@ -189,6 +215,84 @@ function densify(pts: ArrayLike<number>, a: number, b: number, turn: Float64Arra
   }
   out.push(pts[3 * b], pts[3 * b + 1], pts[3 * b + 2]);
   return out;
+}
+
+/** Дуга между точками касания. Контрольные точки лежат на пересечениях касательных:
+ * квадратичный сплайн касается окружности в серединах соседних рёбер. */
+function brushArc(out: number[], x: number, y: number, r: number, angle: number, sweep: number, span: number): void {
+  if (sweep === 0) {
+    out.push(x + r * Math.cos(angle), y + r * Math.sin(angle));
+    return;
+  }
+  const steps = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 12)));
+  const step = sweep / steps;
+  const radius = r / Math.cos(step / 2);
+  // На коротком плавном стыке хватает одной контрольной точки. На длинной
+  // касательной сплайн может скруглить слишком далеко от отпечатка: фиксируем оба касания.
+  const anchors = steps > 1 || span * Math.abs(sweep) / 4 > Math.min(0.1, r * 0.04);
+  if (anchors) out.push(x + r * Math.cos(angle), y + r * Math.sin(angle));
+  for (let j = 0; j < steps; j++) {
+    const a = angle + (j + 0.5) * step;
+    out.push(x + radius * Math.cos(a), y + radius * Math.sin(a));
+  }
+  if (anchors) out.push(x + r * Math.cos(angle + sweep), y + r * Math.sin(angle + sweep));
+}
+
+/** След круглой кисти с линейным изменением радиуса между соседними отсчётами.
+ * Нормаль к общей касательной составляет с осью угол acos((r0-r1)/расстояние).
+ * Если один диск целиком внутри другого, весь переход уже покрыт большим диском. */
+function brushSweep(loops: Loops, d: number[]): void {
+  const last = d.length / 3 - 1;
+  const radius = (i: number) => Math.max(MIN_W, d[3 * i + 2]) / 2;
+  const heading: number[] = [], spread: number[] = [], lengths: number[] = [];
+  let first = 0;
+  for (let i = 0; i <= last; i++) {
+    const r = radius(i);
+    if (i < last) {
+      const dx = d[3*i+3] - d[3*i], dy = d[3*i+4] - d[3*i+1];
+      const length = Math.hypot(dx, dy), dr = radius(i + 1) - r;
+      if (Math.abs(dr) < length) {
+        heading[i] = Math.atan2(dy, dx);
+        spread[i] = Math.acos(-dr / length);
+        lengths[i] = length;
+        continue;
+      }
+    }
+    if (first === i) {
+      // Одиночный отпечаток между разрывами нужен, только если его не покрыл сосед.
+      if ((i === 0 || radius(i - 1) < r) && (i === last || radius(i + 1) <= r)) {
+        loops.push(discLoop(d[3*i], d[3*i+1], r));
+      }
+    } else {
+      const edge: number[] = [];
+      const arc = (at: number, a: number, sweep: number, span = Infinity) =>
+        brushArc(edge, d[3*at], d[3*at+1], radius(at), a, sweep, span);
+      const side = (at: number, left: boolean) => {
+        let turn = heading[at] - heading[at - 1];
+        if (turn > Math.PI) turn -= 2 * Math.PI;
+        if (turn < -Math.PI) turn += 2 * Math.PI;
+        const change = spread[at] - spread[at - 1];
+        const span = Math.max(lengths[at - 1], lengths[at]);
+        if (left) {
+          // На тесном изгибе оси или при резкой смене нажима огибающая складывается
+          // внутрь отпечатка. Заполняем его, чтобы сглаживание складок не оставляло просветов.
+          const r = radius(at);
+          if (r * (Math.abs(turn) + Math.abs(change)) > Math.min(lengths[at - 1], lengths[at])) {
+            loops.push(discLoop(d[3*at], d[3*at+1], r));
+          }
+          arc(at, heading[at - 1] + spread[at - 1], turn + change, span);
+        } else {
+          arc(at, heading[at] - spread[at], change - turn, span);
+        }
+      };
+      arc(first, heading[first] - spread[first], 2 * (spread[first] - Math.PI));
+      for (let j = first + 1; j < i; j++) side(j, true);
+      arc(i, heading[i - 1] + spread[i - 1], -2 * spread[i - 1]);
+      for (let j = i - 1; j > first; j--) side(j, false);
+      loops.push(Float32Array.from(edge));
+    }
+    first = i + 1;
+  }
 }
 
 /** Пересечение обеих сторон ленты с основанием головки. На развороте линии

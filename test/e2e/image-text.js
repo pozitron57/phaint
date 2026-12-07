@@ -44,6 +44,10 @@ const cropped={...image,clip:[{x:0,y:75},{x:800,y:75},{x:800,y:135},{x:0,y:135}]
 app.history.commit({added:[cropped],removed:[image]});app.selection.show(cropped);
 const croppedText=await copy();assert(croppedText.includes('Найдите расстояние.')&&!croppedText.includes('Условие')&&!croppedText.includes('Distance'),'учтена обрезка: '+croppedText);
 app.undo();app.selection.show(image);
+const erased={...image,erasures:[[0,0,790,0,24,1,0,0,1,0,100]]};
+app.history.commit({added:[erased],removed:[image]});app.selection.show(erased);
+const erasedText=await copy();assert(erasedText.includes('Условие')&&erasedText.includes('Distance')&&!erasedText.includes('Найдите'),'стёртая строка не попала в буфер');
+app.undo();app.selection.show(image);
 // Пустая картинка и ошибка декодирования не стирают предыдущий буфер.
 g.fillStyle='white';g.fillRect(0,0,1600,480);
 const blank=await insert(canvas.toDataURL()),beforeBlank=(await state()).text;

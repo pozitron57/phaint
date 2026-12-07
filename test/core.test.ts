@@ -7,7 +7,7 @@ import { type PenSettings, stepWidth, widthFactor } from '../src/core/brush.ts';
 import { Doc } from '../src/core/doc.ts';
 import { PointFilter } from '../src/core/filter.ts';
 import { History } from '../src/core/history.ts';
-import { loopArea, strokeOutline } from '../src/core/outline.ts';
+import { loopArea, penOutline, strokeOutline } from '../src/core/outline.ts';
 import { defaultSettings, mergeSettings } from '../src/core/settings.ts';
 import { simplify } from '../src/core/simplify.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
@@ -84,13 +84,26 @@ test('толщина: нажатие и скорость', () => {
   assert.equal(widthFactor(pen({ pressure: 0 }), 0.9, 0), 1);
   assert.ok(widthFactor(pen({ speed: 1 }), 0.5, 3000) < 1);
   assert.ok(stepWidth(2.6, 1) > 2.6 && stepWidth(2.6, -1) < 2.6);
+  assert.equal(stepWidth(2.8, 1), 3.1);
+  assert.equal(stepWidth(2.85, 1), 3.15);
+  assert.equal(stepWidth(2.8, -1), 2.55);
+  assert.equal(stepWidth(2.85, -1), 2.6);
   assert.ok(stepWidth(0.3, -1) >= 0.3 && stepWidth(60, 1) <= 60);
+});
+
+test('толщина: прежние диапазоны, дробные и целые настройки профиля', () => {
+  assert.equal(defaultSettings().pen.width, 2.6);
+  const settings = mergeSettings({line: {width: 2.8}, arrow: {width: 2.85}, pen: {width: .3},
+    eraser: {width: 119.5}, marker: {width: 240}, ellipse: {width: 75.5}, sine: {width: 3}});
+  assert.deepEqual([settings.line, settings.arrow, settings.pen, settings.eraser, settings.marker, settings.ellipse, settings.sine]
+    .map(tool => tool.width), [2.8, 2.85, .3, 119.5, 240, 60, 3]);
+  assert.deepEqual(mergeSettings(settings), settings);
 });
 
 test('сборка штриха: волна, точка, нажим', () => {
   const b = new StrokeBuilder(pen(), identity, 1, 100, 100);
   for (let i = 0; i <= 80; i++) b.add(100 + i * 4, 100 + Math.sin(i / 6) * 30, 0.2 + 0.6 * Math.abs(Math.sin(i / 10)), i * 7.5);
-  assert.ok(b.previewLoops().length >= 1);
+  assert.ok(penOutline(b.previewPoints()).length >= 1);
   const pts = b.finish();
   assert.ok(pts && pts.length % 3 === 0 && pts.length / 3 > 10);
   const last = pts.length - 3;
@@ -99,9 +112,8 @@ test('сборка штриха: волна, точка, нажим', () => {
 
   const dot = new StrokeBuilder(pen(), identity, 1, 5, 5);
   dot.add(5, 5, 0.05, 0);
-  dot.add(5.1, 5, 0.6, 8);
   const d = dot.finish();
-  assert.ok(d && d.length === 3 && d[2] >= pen().width-1e-6, 'точка не тоньше выбранной толщины');
+  assert.ok(d && d.length === 3 && d[2] < pen().width, 'лёгкое касание даёт тонкую точку');
 
   const light = new StrokeBuilder(pen(), identity, 1, 0, 0);
   const hard = new StrokeBuilder(pen(), identity, 1, 0, 0);
@@ -209,10 +221,29 @@ test('настройки: слияние отбрасывает мусор', () 
   assert.equal(s.pen.width, 5);
   assert.equal(s.pen.color, d.pen.color);
   assert.equal(s.pen.smoothing, d.pen.smoothing);
+  assert.equal(s.writingTool, 'pen');
   assert.equal(s.grid.step, 40);
   assert.deepEqual(s.palette, d.palette);
   assert.deepEqual(s.keys, { 'tool.pen': ['KeyP'] });
   assert.deepEqual(mergeSettings(null), d);
+});
+
+test('прежний флажок и назначение I переходят в отдельный пресет пера один раз', () => {
+  const keys = {'pen.fountain': ['KeyJ']};
+  const pen = {fountain: true, width: 3.15, pressure: .53, curve: .70, taper: .07, speed: .60, color: '#743151'};
+  const s = mergeSettings({version: 14, pen, keys});
+  assert.equal(s.writingTool, 'fountain');
+  assert.deepEqual(s.fountain, {...defaultSettings().fountain, width: 3.15, pressure: .53, color: '#743151'});
+  assert.equal(s.pen.taper, .07);
+  assert.deepEqual(s.keys, {'tool.fountain': ['KeyJ']});
+  s.pen.width = 12;
+  s.fountain.slant = -32;
+  s.fountain.contrast = .91;
+  assert.deepEqual(mergeSettings(s), s);
+  const explicit = mergeSettings({version: 14, keys: {...keys, 'tool.fountain': []}});
+  assert.deepEqual(explicit.keys, {'tool.fountain': []});
+  const bounded = mergeSettings({fountain: {width: .01, contrast: 4, slant: -90, pressure: -1}});
+  assert.deepEqual(bounded.fountain, {...defaultSettings().fountain, width: .3, contrast: 1, slant: -45, pressure: 0});
 });
 
 test('цвет и штрих: перенос старых пресетов и независимое сохранение обоих режимов', () => {

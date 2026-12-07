@@ -1,8 +1,11 @@
 // Раздвижение: фиксируем горизонталь документа и состав нижних объектов при касании.
 // Перенос вдоль Y учитывает прокрутку; локальная геометрия и порядок слоёв неизменны.
 import type { App } from '../app.ts';
-import { isLocked, type Obj } from '../core/types.ts';
+import type { Obj } from '../core/types.ts';
+import { enclosedObjects } from '../core/groups.ts';
 import { transformObject } from '../core/transform.ts';
+import { BULK_TRANSFORM_COUNT, TransformPreview } from '../view/transform-preview.ts';
+import { identity } from '../core/shapes.ts';
 import { inheritImage } from '../view/draw.ts';
 import type { PenSample, Tool } from './tool.ts';
 
@@ -16,12 +19,13 @@ export class SpaceTool implements Tool {
   private last={x:0,y:0};
   private originals:Obj[]=[];
   private current:Obj[]=[];
+  private preview:TransformPreview|null=null;
 
   constructor(app:App){this.app=app;}
 
   begin(s:PenSample):void {
     this.startY=this.app.view.toWorld(s.x,s.y).y;this.last={x:s.x,y:s.y};
-    this.originals=[...this.app.doc.values()].filter(o=>!isLocked(o)&&!(o.kind==='vector'&&o.background)&&o.bbox.minY>=this.startY);
+    this.originals=enclosedObjects(this.app.doc.values(),o=>o.bbox.minY>=this.startY);
     this.current=this.originals;this.offset=0;this.active=true;
     this.app.renderer.setLive(this.draw);
   }
@@ -36,30 +40,41 @@ export class SpaceTool implements Tool {
     const dy=this.app.view.toWorld(this.last.x,this.last.y).y-this.startY;
     if(Math.abs(dy-this.offset)<1e-9)return;
     this.offset=Math.abs(dy)<1e-9?0:dy;
-    const next=this.offset===0?this.originals:this.originals.map(o=>{
+    if(this.originals.length>=BULK_TRANSFORM_COUNT){
+      const matrix={...identity(),f:this.offset};
+      this.preview??=new TransformPreview(this.app.doc,this.app.view,this.originals,matrix,false);
+      this.preview.matrix=matrix;this.app.renderer.setTransformPreview(this.preview);
+    }else{
+      const next=this.translated();
+      if(next.length)this.app.doc.apply(next,this.current);
+      this.current=next;
+    }
+    this.app.renderer.invalidateLive();
+  }
+
+  private translated():Obj[] {
+    return this.offset===0?this.originals:this.originals.map(o=>{
       const n=transformObject(o,{a:1,b:0,c:0,d:1,e:0,f:this.offset},true);
       inheritImage(o,n);return n;
     });
-    // Предпросмотр не пересчитывает память истории для тысяч объектов на каждом отсчёте.
-    // Сохранение/смена инструмента сначала завершают контакт; резервная копия ждёт отрыва.
-    if(next.length)this.app.doc.apply(next,this.current);
-    this.current=next;this.app.renderer.invalidateLive();
   }
 
   end():void {
     if(!this.active)return;
     // Doc заменяет объекты по id, поэтому окончательный снимок можно записать поверх
     // предпросмотра. Возврат к исходной линии сохраняет историю и прежний Redo.
-    if(this.offset!==0&&this.current.length)this.app.history.commit({added:this.current,removed:this.originals});
+    if(this.offset!==0&&this.current.length)this.app.history.commit({added:this.preview?this.translated():this.current,removed:this.originals});
     this.clear();
   }
 
   cancel():void {
-    if(this.active&&this.offset!==0&&this.current.length)this.app.doc.apply(this.originals,this.current);
+    if(this.preview)this.preview.matrix=identity();
+    else if(this.active&&this.offset!==0&&this.current.length)this.app.doc.apply(this.originals,this.current);
     this.clear();
   }
 
   private clear():void {
+    if(this.preview){this.preview=null;this.app.renderer.finishTransformPreview();}
     this.active=false;this.originals=[];this.current=[];this.app.renderer.setLive(null);
   }
 

@@ -1,12 +1,14 @@
 // Параметрические фигуры и штриховой рисунок. Геометрия общая для Canvas, SVG и ластика.
-import { bboxUnion, matApply, matBBox, type Mat, type Pt } from './geom.ts';
-import { segmentOutline, strokeOutline, type Loops, type StrokeCap } from './outline.ts';
+import { bboxPad, bboxUnion, matApply, matBBox, type Mat, type Pt } from './geom.ts';
+import { fountainOutline, penOutline, segmentOutline, strokeOutline, type Loops, type StrokeCap } from './outline.ts';
 import { bezierPoints, bezierTangent, headArc, pathLength, trimPath } from './bezier.ts';
 import { makeStroke, strokeBBox, type StrokeObj } from './types.ts';
 import { withClipBounds } from './clip.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
+import { pvPoints, type PvArc } from './pv.ts';
+import { rectangleLoops, rectanglePoints } from './rectangle.ts';
 
-export type ShapeKind = 'line' | 'arrow' | 'coordinates' | 'ellipse' | 'sine' | 'parabola' | 'hyperbola' | 'adiabat';
+export type ShapeKind = 'line' | 'arrow' | 'coordinates' | 'ellipse' | 'rectangle' | 'sine' | 'parabola' | 'hyperbola' | 'adiabat';
 export const DEFAULT_GAMMA=5/3, MIN_GAMMA=1, MAX_GAMMA=3;
 export interface ArrowHeadStyle {
   headLength: number;
@@ -20,6 +22,11 @@ export interface ShapeData extends ArrowHeadStyle {
   frame: Mat;
   length: number;
   height: number;
+  /** Скругление в долях половины короткой стороны и заливка цветом линии. */
+  cornerRound?: number;
+  filled?: boolean;
+  /** Длины полуосей без стрелок в локальных единицах, обе неотрицательны. */
+  negativeAxes?: Pt;
   bend: number;
   amplitude: number;
   period: number;
@@ -35,6 +42,10 @@ export interface ShapeData extends ArrowHeadStyle {
   otherHead?: ArrowHeadStyle;
   /** Показатель в p·V^γ = const; только у адиабаты. */
   gamma?: number;
+  /** Фрагмент изотермы или адиабаты. Начало frame совпадает с нулём графика. */
+  pv?: PvArc;
+  /** Правая граница свободной ветви при движении вниз вправо внутри квадратной рамки. */
+  xLimit?: number;
   /** Одна точка — квадратичная Безье, две — кубическая; в локальной системе frame. */
   controls?: readonly Pt[];
 }
@@ -48,6 +59,7 @@ export function shapeData(kind: ShapeKind, gridStep = DEFAULT_GRID_STEP): ShapeD
   const shape:ShapeData={kind,frame:identity(),length:1,height:0,bend:0,amplitude:72,period:192,cycles:1,...DEFAULT_ARROW_HEAD,both:false};
   if(kind==='arrow'||kind==='coordinates')shape.headGridStep=gridStep;
   if(kind==='adiabat')shape.gamma=DEFAULT_GAMMA;
+  if(kind==='rectangle'){shape.cornerRound=0;shape.filled=false;}
   return shape;
 }
 export function arrowHeadStyle({headLength, headWidth, headRound, headType}: ArrowHeadStyle): ArrowHeadStyle {
@@ -66,13 +78,25 @@ export function withArrowHeadCount(shape: ShapeData, both: boolean, preset: Arro
   delete next.savedHeadStyle;
   return next;
 }
+/** Направление продолжения противоположно наконечнику даже у зеркальных осей C. */
+export function negativeAxisSign(s: ShapeData, axis: 'x'|'y'): number {
+  return axis==='x' ? (s.length<0 ? 1 : -1) : (s.height>0 ? -1 : 1);
+}
+function coordinateEnds(s: ShapeData): Pt[] {
+  const ends=[{x:s.length,y:0},{x:0,y:s.height}];
+  if(s.negativeAxes?.x)ends.push({x:negativeAxisSign(s,'x')*s.negativeAxes.x,y:0});
+  if(s.negativeAxes?.y)ends.push({x:0,y:negativeAxisSign(s,'y')*s.negativeAxes.y});
+  return ends;
+}
 export function shapePoints(s: ShapeData, width: number): Float32Array {
+  if(s.kind==='rectangle')return rectanglePoints(s,width);
+  if(s.pv)return pvPoints(s.pv,s.gamma??1,s.frame,width);
   if((s.kind==='line'||s.kind==='arrow')&&s.controls?.length)return bezierPoints({x:s.length,y:s.height},s.controls,s.frame,width);
   const points:number[]=[];
   const add=(x:number,y:number)=>{const p=matApply(s.frame,x,y);points.push(p.x,p.y,width);};
   if(s.kind==='coordinates') {
-    // Ноль, горизонтальный и вертикальный наконечники. Между наконечниками линии нет.
-    add(0,0);add(s.length,0);add(0,s.height);
+    // Первые три точки по-прежнему задают ноль и оба наконечника.
+    add(0,0);for(const p of coordinateEnds(s))add(p.x,p.y);
   } else if(s.kind==='ellipse') {
     const n=Math.min(1024,Math.max(64,Math.ceil(Math.max(Math.abs(s.length),Math.abs(s.height))/3)));
     for(let i=0;i<=n;i++){const a=i/n*2*Math.PI;add(Math.cos(a)*s.length,Math.sin(a)*s.height);}
@@ -81,18 +105,13 @@ export function shapePoints(s: ShapeData, width: number): Float32Array {
     for(let i=0;i<=n;i++){const t=i/n;add(s.period*s.cycles*t,-s.amplitude*Math.sin(t*s.cycles*Math.PI*2));}
   } else if(s.kind==='parabola') {
     for(let i=0;i<=96;i++){const t=i/96;add(s.length*t,s.height*t+4*s.bend*t*(1-t));}
-  } else if(s.kind==='hyperbola') {
-    // Ветвь y=1/x на [1/4,4]: равные масштабы осей, верхний левый конец — (0,0).
-    // Логарифмический шаг даёт зеркальные пары отсчётов и уплотняет крутой участок.
+  } else if(s.kind==='hyperbola'||s.kind==='adiabat') {
+    // Свободная ветвь на [1/4,4]. При уменьшении видимой ширины сохраняем
+    // масштаб полной ветви и распределяем все отсчёты по оставшейся дуге.
+    const gamma=s.kind==='hyperbola'?1:s.gamma??DEFAULT_GAMMA,top=4**gamma,span=top-4**(-gamma);
+    const range=s.xLimit===undefined||!s.length?16:1+15*s.xLimit/s.length;
     for(let i=0;i<=96;i++){
-      const x=.25*16**(i/96);add(s.length*(x-.25)/3.75,s.length*(4-1/x)/3.75);
-    }
-  } else if(s.kind==='adiabat') {
-    // p=V^(-γ) на том же диапазоне V, что у гиперболы. Нормируем рамку,
-    // чтобы смена γ сохраняла оба конца, в том числе после поворота/растяжения.
-    const gamma=s.gamma??DEFAULT_GAMMA,top=4**gamma,span=top-4**(-gamma);
-    for(let i=0;i<=96;i++){
-      const x=.25*16**(i/96);add(s.length*(x-.25)/3.75,s.length*(top-x**(-gamma))/span);
+      const x=.25*range**(i/96);add(s.length*(x-.25)/3.75,s.length*(top-x**(-gamma))/span);
     }
   } else {add(0,0);add(s.length,s.height);}
   return Float32Array.from(points);
@@ -102,6 +121,12 @@ export function rebuildShape(o: StrokeObj, shape=o.shape!): StrokeObj {
   return withShapeBounds({...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color),shape});
 }
 export function withShapeBounds(o:StrokeObj):StrokeObj {
+  if(o.shape?.kind==='rectangle'&&!o.shape.cornerRound){
+    // Проекция острого угла при повороте выходит за полутолщину линии.
+    const m=o.shape.frame,scale=Math.hypot(m.a,m.b);
+    const extra=Math.max(0,(Math.abs(m.a)+Math.abs(m.b))/scale/2-.6)*o.pts[2];
+    return withClipBounds({...o,bbox:bboxPad(strokeBBox(o.ox,o.oy,o.pts),extra)});
+  }
   if(o.shape?.kind!=='arrow'&&o.shape?.kind!=='coordinates'&&!o.matrix)return withClipBounds(o);
   const b=arrowHeads(o).reduce((box,head)=>bboxUnion(box,strokeBBox(0,0,head)),strokeBBox(0,0,o.pts));
   const m=o.matrix??identity();
@@ -175,12 +200,16 @@ export function arrowHeads(o: StrokeObj): Float32Array[] {
   return [parts?.endHead,parts?.startHead].filter(h=>h!==undefined);
 }
 export function strokeLoops(o: StrokeObj): Loops {
+  if(o.shape?.kind==='rectangle')return rectangleLoops(o.shape,o.pts[2],o.dash?dashedPoints(o.pts,o.dash):undefined,o.dash?.round);
   if(o.shape?.kind==='coordinates')return coordinateAxes(o).flatMap(strokeLoops);
   const parts=arrowParts(o), body=parts?.body??o.pts;
   const dash=o.dash&&parts?.startTrim?{...o.dash,offset:(o.dash.offset??0)+parts.startTrim}:o.dash;
   const pieces=dashedPoints(body,dash);
+  const angle = o.nibAngle;
+  const outline = angle !== undefined ? (p: Float32Array) => fountainOutline(p, angle, o.nibAspect)
+    : o.brush === 'round' ? penOutline : strokeOutline;
   const loops=pieces.flatMap(p=>{
-    if(!parts||dash?.dots)return strokeOutline(p);
+    if(!parts||dash?.dots)return outline(p);
     // Внутренние концы штрихов сохраняют оформление, даже если перед головкой попал пробел.
     const round=dash?.round??true;
     const first=p[0]===body[0]&&p[1]===body[1]?parts.startHead:undefined;
@@ -197,7 +226,7 @@ export function strokeLoops(o: StrokeObj): Loops {
   if(body.length>=6&&o.dash&&!o.dash.round&&o.shape?.kind!=='arrow'){
     loops.length=0;
     for(const p of pieces){
-      const n=p.length;let polys=strokeOutline(p);
+      const n=p.length;let polys=outline(p);
       for(const [x,y,dx,dy] of [[p[0],p[1],p[3]-p[0],p[4]-p[1]],[p[n-3],p[n-2],p[n-6]-p[n-3],p[n-5]-p[n-2]]]){
         polys=polys.map(poly=>clip(poly,x,y,dx,dy));
       }
@@ -212,12 +241,14 @@ export function strokeLoops(o: StrokeObj): Loops {
   }
   return loops;
 }
-/** Два независимых пути от общего нуля: общая отрисовка, головки, штрихи и ластик. */
+/** Отдельные лучи от нуля. Продолжение не меняет размер головки даже у короткой оси. */
 export function coordinateAxes(o:StrokeObj):StrokeObj[] {
   const s=o.shape!;
-  return [0,1].map(axis=>{
-    const shape:ShapeData={...s,kind:'arrow',length:axis===0?s.length:0,height:axis===1?s.height:0,both:false,controls:undefined};
-    return {...o,shape,pts:shapePoints(shape,o.pts[2])};
+  return coordinateEnds(s).map(({x,y},i)=>{
+    const shape:ShapeData={...s,kind:i<2?'arrow':'line',length:x,height:y,both:false,controls:undefined,negativeAxes:undefined};
+    // На отрицательной полуоси отсчитываем штрихи от того же нуля в обратную сторону.
+    const dash=i<2||!o.dash?o.dash:{...o.dash,offset:(o.dash.dots?0:o.dash.length)-(o.dash.offset??0)};
+    return {...o,shape,dash,pts:shapePoints(shape,o.pts[2])};
   });
 }
 /** Оси остаются перпендикулярными и при растяжении уже повёрнутого объекта. */

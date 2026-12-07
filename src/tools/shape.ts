@@ -10,6 +10,8 @@ import type { DocChange } from '../core/doc.ts';
 import { bendable, nextControlIndex, drawBezierControls, withoutControlAt } from './bezier.ts';
 import type { PenSample, Tool } from './tool.ts';
 import { gridSnap, snapPoint, snapSegment } from '../core/snap.ts';
+import { pvAxes, type PvAxes } from '../core/pv.ts';
+import { drawPvGuide, pvEnd, pvStart } from './pv.ts';
 
 export class ShapeTool implements Tool {
   readonly id: ShapeKind;
@@ -27,8 +29,19 @@ export class ShapeTool implements Tool {
   private curveIndex=0;
   private curveGroup:object={};
   private showControls=false;
+  private intersection=false;
   constructor(app:App,id:ShapeKind){this.app=app;this.id=id;this.shape=shapeData(id);}
   get pending():boolean{return this.start!==null;}
+  get axes():PvAxes|undefined {
+    if((this.id==='hyperbola'||this.id==='adiabat')&&this.app.curveAxesId!==undefined){
+      return pvAxes(this.app.doc.get(this.app.curveAxesId));
+    }
+  }
+  hover(s:PenSample|null):void {
+    if(this.start||!this.axes)return;
+    this.readModifiers(s??undefined);
+    this.app.renderer.setLive(this.draw);
+  }
   begin(s:PenSample):void {
     const last=this.lastId===null?undefined:this.app.doc.get(this.lastId);
     if(this.app.input.held('gesture.bezier',s)&&(this.id==='line'||this.id==='arrow')&&bendable(last)){
@@ -41,10 +54,21 @@ export class ShapeTool implements Tool {
     if(this.id==='parabola'&&this.stage===1){this.stage=2;this.move([s]);return;}
     this.start=this.app.view.toWorld(s.x,s.y);this.tip=this.start;this.stage=0;this.parabolaEnd=null;
     // Начало фиксируется один раз. У кривых и окружности остальные точки свободные;
-    // у прямой/стрелки/координат поздний Alt обращает привязку только конца.
+    // у прямой/стрелки/координат/прямоугольника поздний Alt обращает привязку только конца.
     this.origin=gridSnap(this.app.settings.snapToGrid,this.alt)?snapPoint(this.start,this.app.settings.grid.step):this.start;
     if(this.id!=='line'&&this.id!=='arrow'&&this.id!=='coordinates')this.tip=this.origin;
-    this.shape=shapeData(this.id,this.app.settings.grid.step);this.app.renderer.settle();this.app.renderer.busy=true;this.update();
+    this.shape=shapeData(this.id,this.app.settings.grid.step);
+    const axes=this.axes;
+    if(axes){
+      const gamma=this.id==='adiabat'?this.app.settings.hyperbola.gamma:1;
+      const branch=pvStart(this.app,axes,this.start,gamma,this.alt);
+      if(!branch){this.cancel();this.app.hud.toast(t('tool.insideAxes'));return;}
+      this.shape.pv=branch.pv;
+      this.shape.frame=branch.frame;
+      this.origin={x:axes.frame.e,y:axes.frame.f};
+      this.tip=this.start;
+    }
+    this.app.renderer.settle();this.app.renderer.busy=true;this.update();
     this.app.renderer.setLive(this.draw);
   }
   move(samples:PenSample[]):void {
@@ -61,7 +85,7 @@ export class ShapeTool implements Tool {
     this.tip=this.app.view.toWorld(s.x,s.y);this.update();
   }
   private readModifiers(s?:PenSample):void {
-    this.ctrl=this.app.input.held(this.id==='ellipse'?'gesture.ellipse':this.id==='parabola'?'gesture.parabola':'gesture.angle',s);
+    this.ctrl=this.app.input.held(this.id==='ellipse'?'gesture.ellipse':this.id==='rectangle'?'gesture.square':this.id==='parabola'?'gesture.parabola':'gesture.angle',s);
     this.alt=this.app.input.held('gesture.grid',s);
   }
   modifiersChanged():void{this.readModifiers();this.update();}
@@ -72,7 +96,10 @@ export class ShapeTool implements Tool {
   }
   settingsChanged():void{this.update();}
   private update():void {
-    if(!this.start||!this.tip)return;
+    if(!this.start||!this.tip){
+      if(this.axes)this.app.renderer.invalidateLive();
+      return;
+    }
     const dx=this.tip.x-this.origin!.x,dy=this.tip.y-this.origin!.y,s=this.shape;
     const snap=gridSnap(this.app.settings.snapToGrid,this.alt);
     if(this.id==='parabola'&&this.stage>0){
@@ -82,15 +109,36 @@ export class ShapeTool implements Tool {
     } else if(this.id==='ellipse'){
       const x=this.tip.x-this.origin!.x,y=this.tip.y-this.origin!.y,r=Math.hypot(x,y);
       s.length=this.ctrl?Math.abs(x):r;s.height=this.ctrl?Math.abs(y):r;
+    } else if(this.id==='rectangle'){
+      const end=snap?snapPoint(this.tip,this.app.settings.grid.step):this.tip;
+      s.length=end.x-this.origin!.x;s.height=end.y-this.origin!.y;
+      if(this.ctrl){
+        const side=Math.max(Math.abs(s.length),Math.abs(s.height));
+        s.length=dx<0?-side:side;s.height=dy<0?-side:side;
+      }
+      const {cornerRound,filled}=this.app.settings.rectangle;
+      s.cornerRound=cornerRound;s.filled=filled;
     } else if(this.id==='sine'){
       s.period=this.app.settings.sine.period;s.amplitude=this.app.settings.sine.amplitude;
       s.cycles=Math.min(1000,Math.abs(dx)/s.period);s.frame.a=dx<0?-1:1;
     } else if(this.id==='parabola'){
       s.length=dx;s.height=this.ctrl?0:dy;s.bend=-Math.hypot(s.length,s.height)*.3;
     } else if(this.id==='hyperbola'||this.id==='adiabat'){
-      s.length=s.height=Math.max(Math.abs(dx),Math.abs(dy));
-      s.frame.a=dx<0?-1:1;s.frame.d=dy<0?-1:1;
       if(this.id==='adiabat')s.gamma=this.app.settings.hyperbola.gamma;
+      if(s.pv){
+        const frame={...s.frame,e:this.origin!.x,f:this.origin!.y};
+        const local=matApply(matInvert(s.frame),dx,dy);
+        const atStart=Math.hypot(this.tip.x-this.start.x,this.tip.y-this.start.y)*this.app.view.scale<.5;
+        const end=atStart?{ratio:s.pv.start,snapped:false}:pvEnd(this.app,frame,s.pv,s.gamma??1,local,this.alt);
+        s.pv={...s.pv,end:end.ratio};
+        this.intersection=end.snapped;
+      }else{
+        // При движении из верхнего левого угла правая граница идёт за пером.
+        s.length=s.height=Math.max(Math.abs(dx),Math.abs(dy));
+        if(dx>0&&dy>dx)s.xLimit=dx;
+        else delete s.xLimit;
+        s.frame.a=dx<0?-1:1;s.frame.d=dy<0?-1:1;
+      }
     } else if(this.id==='coordinates'){
       // Касание — вертикальный наконечник; движущийся конец — горизонтальный.
       // Ноль имеет x первой точки и y второй, поэтому направление жеста задаёт четверть.
@@ -120,19 +168,32 @@ export class ShapeTool implements Tool {
   }
   finishPending():void {
     if(!this.start)return;
+    if(this.id==='rectangle'&&(!this.shape.length||!this.shape.height)){this.cancel();return;}
+    if(this.shape.pv&&Math.abs(this.shape.pv.end/this.shape.pv.start-1)<1e-9){this.cancel();return;}
     const {doc,history}=this.app,o=this.object(doc.nextId(),doc.topZ());history.commit({added:[o],removed:[]});this.cancel();this.lastId=o.id;
     if(this.id==='arrow'||this.id==='coordinates')this.app.recentArrow=o;
+    if(this.id==='coordinates')this.app.curveAxesId=o.id;
   }
   cancel():void{
     if(this.curveOriginal)this.app.history.cancelGroup(this.curveGroup);
-    this.curveOriginal=null;this.showControls=false;this.start=this.tip=this.parabolaEnd=this.origin=null;this.stage=0;this.app.renderer.busy=false;this.app.renderer.setLive(null);
+    this.curveOriginal=null;this.showControls=false;this.start=this.tip=this.parabolaEnd=this.origin=null;this.stage=0;this.intersection=false;
+    this.app.renderer.busy=false;this.app.renderer.setLive(this.axes?this.draw:null);
   }
   changed(change:DocChange):void {
     if(change.reset){this.lastId=null;this.showControls=false;this.app.renderer.setLive(null);}
+    else if(!this.start&&(this.id==='hyperbola'||this.id==='adiabat'))this.app.renderer.setLive(this.axes?this.draw:null);
     else if(this.showControls)this.app.renderer.invalidateLive();
   }
   private draw=(ctx:CanvasRenderingContext2D):void=>{
     if(this.showControls&&this.lastId!==null){const o=this.app.doc.get(this.lastId);if(bendable(o))drawBezierControls(ctx,this.app,o);return;}
+    const axes=this.axes;
+    if(axes){
+      const gamma=this.id==='adiabat'?this.app.settings.hyperbola.gamma:1;
+      const hover=this.app.input.hoverPoint;
+      const point=hover&&this.app.view.toWorld(hover.x,hover.y);
+      const branch=this.start?this.shape:point?pvStart(this.app,axes,point,gamma,this.alt):undefined;
+      drawPvGuide(ctx,this.app,axes,branch,gamma,this.intersection);
+    }
     if(!this.start)return;const o=this.object(0,0);this.app.renderer.place(ctx,o.ox,o.oy);ctx.fillStyle=o.color;ctx.fill(objPath(o));
   };
 }

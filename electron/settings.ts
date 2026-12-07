@@ -45,6 +45,7 @@ export class WindowSettings {
       const next = mergeSettings(mergeWindowSettings(current, before, after));
       // Обычная запись настроек окна не отменяет последний выбор в другом окне.
       next.language = shared.language ?? current.language;
+      next.saveSvgVersion = shared.saveSvgVersion ?? current.saveSvgVersion;
       next.svgVersion = shared.svgVersion ?? current.svgVersion;
       next.startFullscreen = shared.startFullscreen ?? current.startFullscreen;
       await atomicWrite(this.file, JSON.stringify(next, null, 2));

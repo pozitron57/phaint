@@ -5,7 +5,12 @@ import type { ShapeData, DashStyle } from './shapes.ts';
 import type { BBox, Mat, Pt } from './geom.ts';
 import type { PdfPageRef } from '../files/pdf-types.ts';
 
-export interface StrokeObj {
+interface GroupMember {
+  /** Постоянные группы от внешней к внутренней. Порядок z принадлежит самим объектам. */
+  readonly groups?: readonly string[];
+}
+
+export interface StrokeObj extends GroupMember {
   readonly clip?: readonly Pt[];
   readonly kind: 'stroke';
   readonly id: number;
@@ -16,6 +21,12 @@ export interface StrokeObj {
   /** Тройки x, y, w: осевая линия и полная толщина в точке (уже с учётом нажатия). */
   readonly pts: Float32Array;
   readonly color: string;
+  /** Огибающая по общим касательным отпечатков. У прежних SVG поле отсутствует. */
+  readonly brush?: 'round';
+  /** Большая ось отпечатка перьевой ручки в локальных координатах, радианы. */
+  readonly nibAngle?: number;
+  /** Отношение малой оси отпечатка к большой. У пера из metadata v12 оно равно 0,22. */
+  readonly nibAspect?: number;
   readonly dash?: DashStyle;
   readonly shape?: ShapeData;
   readonly marker?: boolean;
@@ -28,7 +39,7 @@ export interface StrokeObj {
 }
 
 /** SVG из другого редактора или его отдельный фрагмент: сохраняем вектор, группы и эффекты. */
-export interface SvgObj {
+export interface SvgObj extends GroupMember {
   readonly multiply?: boolean;
   readonly pdfPage?: PdfPageRef;
   readonly clip?: readonly Pt[];
@@ -45,10 +56,10 @@ export interface SvgObj {
   readonly bbox: BBox;
 }
 
-export interface ImageObj extends Omit<SvgObj, 'kind' | 'erasures' | 'multiply'> { readonly kind: 'image' }
+export interface ImageObj extends Omit<SvgObj, 'kind' | 'multiply'> { readonly kind: 'image' }
 export type PdfPageObj = (SvgObj | ImageObj) & { readonly pdfPage:PdfPageRef };
 /** Простой путь внешнего SVG; отверстия остаются внутри одного d. */
-export interface VectorObj {
+export interface VectorObj extends GroupMember {
   readonly clip?: readonly Pt[];
   readonly kind: 'vector'; readonly id: number; readonly z: number;
   readonly ox: number; readonly oy: number; readonly matrix: Mat;
@@ -63,7 +74,7 @@ export interface VectorObj {
 }
 export type Obj = StrokeObj | SvgObj | ImageObj | VectorObj;
 export function isPdfPage(o:Obj):o is PdfPageObj {return (o.kind==='image'||o.kind==='svg')&&o.pdfPage!==undefined;}
-export function isLocked(o:Obj):boolean {return isPdfPage(o);}
+export function isLocked(o:Obj):boolean {return o.kind==='vector'&&o.background===true;}
 export function usesMultiply(o:Obj):boolean {
   return o.kind==='stroke'?o.marker===true:(o.kind==='vector'||o.kind==='svg')&&o.multiply===true;
 }

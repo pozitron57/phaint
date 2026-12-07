@@ -26,6 +26,7 @@ import { Toolbar } from './ui/toolbar.ts';
 import { Palette } from './ui/palette.ts';
 import { ShortcutSettings } from './ui/shortcuts.ts';
 import { Renderer } from './view/renderer.ts';
+import { svgColor } from './files/svg-edit.ts';
 import { Viewport } from './view/viewport.ts';
 import { DocumentSession } from './files/session.ts';
 import { ObjectClipboard } from './files/object-clipboard.ts';
@@ -77,6 +78,8 @@ export class App {
   private lastDrawing:DrawingTool='pen';
   editGroup:object|undefined;
   recentArrow?:StrokeObj;
+  /** Только для следующих жестов H/Shift+H. Готовые кривые хранят собственную систему координат. */
+  curveAxesId?:number;
 
   constructor(platform: Platform, settings: Settings) {
     this.platform = platform;
@@ -90,7 +93,8 @@ export class App {
     this.view = new Viewport();
     this.actions = new Actions();
     this.renderer = new Renderer(scene, this.live, this.doc, this.view, settings.grid);
-    this.tool = new PenTool(this);
+    this.lastDrawing = settings.writingTool;
+    this.tool = new PenTool(this, settings.writingTool);
     this.input = new PointerInput(this, this.live);
     this.view.onChange=()=>{this.recentArrow=undefined;this.tool.viewChanged?.();this.renderer.request();};
 
@@ -112,6 +116,7 @@ export class App {
 
     this.doc.onChange(change => {
       this.recentArrow=undefined;
+      if(change.reset)this.curveAxesId=undefined;
       this.imageText.documentChanged();
       this.toolbar.update();
       if(this.tool instanceof SelectTool)this.tool.changed(change);
@@ -154,6 +159,7 @@ export class App {
     this.updateCursor();
     this.tool.settingsChanged?.();
     this.hud.refreshInk();
+    if(this.tool.id==='fountain'&&this.panels.brush.open)this.panels.brush.sync();
   }
 
   async flushSettings(shared?:SharedSettings): Promise<void> {
@@ -180,6 +186,7 @@ export class App {
     const colorCycle=[...colors];
     await this.platform.saveSettings({...this.settings,keys:copy,colorCycle},choices);
     this.settings.colorCycle=colorCycle;
+    if(choices.saveSvgVersion)this.settings.saveSvgVersion=choices.saveSvgVersion;
     if(choices.language)this.changeLanguage(choices.language);
     this.settings.keys=copy;this.actions.setOverrides(copy);this.input.clearModifiers();
     this.toolbar.update();this.syncShortcuts();this.palette.sync();
@@ -198,7 +205,7 @@ export class App {
 
   private get inkTool():DrawingTool {
     const selected=this.selectedStroke;
-    return selected?(selected.marker?'marker':selected.shape?.kind??'pen'):this.lastDrawing;
+    return selected?(selected.marker?'marker':selected.nibAngle!==undefined?'fountain':selected.shape?.kind??'pen'):this.lastDrawing;
   }
   get widthSettings():Pick<InkSettings,'width'> {
     const id=this.inkTool;
@@ -222,7 +229,9 @@ export class App {
       const color=vector.fill==='none'?vector.stroke:vector.fill;
       const rgb=/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(color);
       return rgb?'#'+rgb.slice(1).map(n=>Number(n).toString(16).padStart(2,'0')).join(''):color;
-    }return this.inkStyle.color;
+    }
+    const fragment=this.selection?.selected;
+    return (fragment?.kind==='svg'?svgColor(fragment):null)??this.inkStyle.color;
   }
   selectTool(id: DrawingTool | 'eraser' | 'select' | 'space', toggle=true): void {
     if(this.input.blocked)return;
@@ -233,15 +242,43 @@ export class App {
     this.previousTool=this.tool.id as typeof id;
     if(id!=='eraser'&&id!=='select'&&id!=='space')this.lastDrawing=id;
     if(id==='line'||id==='arrow')this.lineMode=id;
-    if(id==='hyperbola'||id==='adiabat')this.hyperbolaMode=id;
-    this.tool=id==='pen'||id==='marker'?new PenTool(this,id):id==='eraser'?new EraserTool(this):id==='select'?new SelectTool(this):id==='space'?new SpaceTool(this):new ShapeTool(this,id);
+    if(id==='hyperbola'||id==='adiabat'){
+      this.hyperbolaMode=id;
+      // Касание стрелки может выделить целую группу с подписями и графиками.
+      const axes=this.selection?.objects.filter(o=>o.kind==='stroke'&&o.shape?.kind==='coordinates');
+      if(axes?.length===1)this.curveAxesId=axes[0].id;
+    }
+    this.tool=id==='pen'||id==='fountain'||id==='marker'?new PenTool(this,id):id==='eraser'?new EraserTool(this):id==='select'?new SelectTool(this):id==='space'?new SpaceTool(this):new ShapeTool(this,id);
+    if((id==='pen'||id==='fountain')&&this.settings.writingTool!==id){
+      this.settings.writingTool=id;
+      this.settingsChanged();
+    }
     this.live.style.mixBlendMode = id === 'marker' ? 'multiply' : 'normal';
     this.palette.hide();this.panels.brush.sync();this.toolbar.update();this.updateCursor();
     const hint=(action:string,text:string)=>this.actions.hint(action)?` · ${this.actions.hint(action)} — ${text}`:'';
     const snap=hint('gesture.grid',this.settings.snapToGrid?t('tool.noSnapping'):t('tool.grid'));
-    const names:Record<string,string>={pen:t('action.tool.pen'),line:`${t('action.tool.line')}${snap}`,arrow:`${this.settings.arrow.both?t('action.tool.arrowBoth'):t('action.tool.arrow')}${snap}`,coordinates:`${t('tool.axesHint')}${snap}`,ellipse:`${t('tool.circle')}${hint('gesture.ellipse',t('tool.ellipse'))}${snap}`,sine:`${t('action.tool.sine')}${snap}`,parabola:`${t('tool.parabolaSetTheEndpoints')}${snap}`,hyperbola:`${t('tool.hyperbolaHint')}${snap}`,adiabat:`${t('tool.adiabatHint')}${hint('ui.brush','γ')}${snap}`,marker:`${t('action.tool.marker')}${hint('gesture.marker',t('tool.straightLine'))}`,eraser:t('action.tool.eraser'),select:t('tool.selectionHint')};
+    const names:Record<string,string>={pen:t('action.tool.pen'),fountain:t('action.tool.fountain'),line:`${t('action.tool.line')}${snap}`,arrow:`${this.settings.arrow.both?t('action.tool.arrowBoth'):t('action.tool.arrow')}${snap}`,coordinates:`${t('tool.axesHint')}${snap}`,ellipse:`${t('tool.circle')}${hint('gesture.ellipse',t('tool.ellipse'))}${snap}`,sine:`${t('action.tool.sine')}${snap}`,parabola:`${t('tool.parabolaSetTheEndpoints')}${snap}`,hyperbola:`${t('tool.hyperbolaHint')}${snap}`,adiabat:`${t('tool.adiabatHint')}${hint('ui.brush','γ')}${snap}`,marker:`${t('action.tool.marker')}${hint('gesture.marker',t('tool.straightLine'))}`,eraser:t('action.tool.eraser'),select:t('tool.selectionHint')};
     names.space=t('tool.spaceHint');
+    names.rectangle=t('action.tool.rectangle')+hint('gesture.square',t('tool.square'))+snap;
+    if(this.tool instanceof ShapeTool&&this.tool.axes){
+      this.tool.hover(this.input.hoverPoint);
+      const name=id==='adiabat'?t('tool.adiabatOnAxes'):t('tool.isothermOnAxes');
+      const gridHint=hint('gesture.grid',this.settings.snapToGrid?t('tool.betweenNodes'):t('tool.grid'));
+      this.hud.drawingTool(name+hint('ui.escape',t('tool.releaseAxes'))+gridHint,2600);
+      return;
+    }
     if(id==='eraser'||id==='select'||id==='space')this.hud.toast(names[id]);else this.hud.drawingTool(names[id]);
+  }
+  escape():void {
+    if(this.files?.processingFile){this.files.cancelProcessing();return;}
+    if(this.imageText.cancel())return;
+    if(!this.input.drawing&&!this.panels.background.open&&!this.panels.brush.open&&!this.palette.open&&
+       this.tool instanceof ShapeTool&&this.tool.axes){
+      this.curveAxesId=undefined;
+      this.hud.drawingTool(this.tool.id==='adiabat'?t('tool.adiabatHint'):t('tool.hyperbolaHint'));
+    }
+    this.input.cancelCurrent();
+    this.closePanels();
   }
   /** Число наконечников задаётся явно; смена режима сохраняет последнюю стрелку для Безье. */
   selectArrow(both:boolean):void {
@@ -259,7 +296,6 @@ export class App {
     const stroke=this.selectedStroke;
     return stroke?strokePattern(stroke):this.inkStyle.dashed?(this.inkStyle.dotted?'dots':'dash'):'solid';
   }
-  toggleDash(mode:'dash'|'dots'='dash'):void {this.setLinePattern(this.linePattern===mode?'solid':mode);}
   cycleLinePattern(direction=1):void {
     const modes=['solid','dash','dots'] as const,mode=modes[(modes.indexOf(this.linePattern)+direction+3)%3];
     this.setLinePattern(mode);
@@ -383,10 +419,15 @@ export class App {
   }
 
   chooseColor(color:string):void {
+    const previousCursor = this.live.style.cursor;
     this.settings.sharedStyle.color=color;
     if(this.settings.stylePerTool)this.settings[this.inkTool].color=color;
     if(this.selection?.objects.length)this.selection.recolor(color);
     this.settingsChanged();this.toolbar.update();
+    // Наведение без нажатых кнопок допустимо только между жестами.
+    if (this.live.style.cursor !== previousCursor && !this.input.drawing && !this.input.panReady && !this.input.blocked) {
+      this.platform.refreshCursor();
+    }
   }
 
   undo(): void {

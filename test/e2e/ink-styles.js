@@ -29,6 +29,8 @@ const tools = ['pen','line','arrow','coordinates','ellipse','sine','parabola','h
 app.settings.marker.width = 10;
 for (const [index, id] of tools.entries()) {
   tool(id);
+  // Образцы кривых рисуем свободно. У гиперболы начало на продолжении вертикальной оси C.
+  if (id === 'hyperbola') test.key('Escape');
   checkInk(green, 'dots');
   const x = 180 + 210 * (index % 4), y = 235 + 150 * Math.floor(index / 4);
   const width = app.ink.width, count = app.doc.size;

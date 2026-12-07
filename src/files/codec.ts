@@ -20,6 +20,8 @@ import { DEFAULT_SVG_VERSION, SVG11_VERSION, XLINK_NAMESPACE, pdfPageSvgVersion,
 export const MAX_FILE_BYTES = 256 * 1024 * 1024;
 export interface SavedView { scale: number; rotSteps: number; x: number; y: number }
 export interface DocumentData {
+  /** Выделение в SVG/буфере: страницы становятся самостоятельными векторными объектами. */
+  standalonePages?:boolean;
   objects: Obj[]; grid: GridSettings; view: SavedView; baseScale?: number; emptyBounds?:BBox;
   pdf?:PdfSource;
   /** Версия только для текущей записи SVG, независимо от сжатия и metadata. */
@@ -56,10 +58,28 @@ function decodePoints(s: string): Float32Array {
   return pts;
 }
 
+/** Минимальная версия, которая восстановит все объекты с тем же внешним видом. */
+function dataVersion(data: DocumentData): number {
+  const {objects} = data;
+  if (objects.some(o => o.kind === 'stroke' && o.shape?.kind==='rectangle')) return 16;
+  if (objects.some(o => o.kind === 'stroke' && o.shape?.negativeAxes)) return 15;
+  if (objects.some(o => o.kind === 'stroke' && (o.shape?.pv || o.shape?.xLimit!==undefined))) return 14;
+  if (objects.some(o => o.kind === 'stroke' && o.nibAspect !== undefined)) return 13;
+  if (objects.some(o => o.kind === 'stroke' && o.nibAngle !== undefined)) return 12;
+  if (objects.some(o => o.kind === 'stroke' && o.brush === 'round')) return 11;
+  if (objects.some(o => o.groups?.length)) return 10;
+  if (objects.some(o => isPdfPage(o) && (o.matrix || o.clip || o.erasures))) return 9;
+  if (objects.some(o => o.kind === 'image' && o.erasures?.length)) return 8;
+  if (objects.some(o => (o.kind === 'svg' || o.kind === 'vector') && o.multiply)) return 7;
+  if (objects.some(o => isPdfPage(o) && o.kind === 'svg')) return 6;
+  if (data.pdf) return 5;
+  if (objects.some(o => o.kind === 'stroke' && o.dash?.dots)) return 4;
+  return objects.some(o => o.clip) ? 3 : 2;
+}
+
 /** Компактная резервная копия: не строит SVG-контуры и не дублирует изображение. */
 export function encodeData(data: DocumentData, references = false, vectorPrefix='phaint-'): string {
-  const importedMultiply=data.objects.some(o=>(o.kind==='svg'||o.kind==='vector')&&o.multiply);
-  return JSON.stringify({version:importedMultiply?7:data.objects.some(o=>isPdfPage(o)&&o.kind==='svg')?6:data.pdf?5:data.objects.some(o=>o.kind==='stroke'&&o.dash?.dots)?4:data.objects.some(o=>o.clip)?3:2,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
+  return JSON.stringify({version:dataVersion(data),grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
     vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,
     objects:data.objects.map(o=>{
       const {bbox,...fields}=o;
@@ -86,7 +106,8 @@ function readArrowHead(s: Record<string, unknown>): ArrowHeadStyle {
 export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
   const raw = object(JSON.parse(text));
-  if (typeof raw.version!=='number'||![1,2,3,4,5,6,7].includes(raw.version)) throw new Error(t('error.documentVersion'));
+  const version = raw.version;
+  if (typeof version!=='number'||![1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16].includes(version)) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   let pointBytes = 0;
@@ -98,6 +119,11 @@ export function decodeData(text: string): DocumentData {
     ids.add(id);
     const x = finite(o.ox), y = finite(o.oy);
     const clipped=<T extends Obj>(value:T):T=>{
+      if(o.groups!==undefined){
+        if(!Array.isArray(o.groups)||!o.groups.length||!o.groups.every(g=>typeof g==='string'&&g.length>0)
+          ||new Set(o.groups).size!==o.groups.length)throw new Error(t('error.object'));
+        value={...value,groups:o.groups};
+      }
       if(o.clip===undefined)return value;
       if(!Array.isArray(o.clip)||o.clip.length<3||o.clip.length>256)throw new Error(t('error.crop'));
       const clip=o.clip.map(p=>{const point=object(p);return {x:finite(point.x),y:finite(point.y)};});
@@ -109,19 +135,45 @@ export function decodeData(text: string): DocumentData {
       if (pointBytes > MAX_FILE_BYTES) throw new Error(t('error.pointLimit'));
       const stroke=makeStroke(id,z,x,y,decodePoints(o.pts),o.color);
       const extra:{-readonly [K in keyof StrokeObj]?:StrokeObj[K]}={};
+      if(o.brush==='round'&&!o.shape&&!o.marker)extra.brush='round';
+      if(version>=12&&extra.brush&&o.nibAngle!==undefined){
+        extra.nibAngle=finite(o.nibAngle,-Math.PI,Math.PI);
+        if(version>=13&&o.nibAspect!==undefined)extra.nibAspect=finite(o.nibAspect,.1,1);
+      }
       if(o.opacity!==undefined)extra.opacity=finite(o.opacity,.01,1);
       if(o.marker===true)extra.marker=true;
       if(o.matrix!==undefined&&extra.marker)extra.matrix=matrix(o.matrix);
       if(o.erasures!==undefined)extra.erasures=marks(o.erasures);
       if(o.dash!==undefined){const d=object(o.dash);extra.dash={length:finite(d.length,.001,1e6),gap:finite(d.gap,.01,1e6),round:d.round!==false,...(d.dots===true?{dots:true}:{}),...(d.offset===undefined?{}:{offset:finite(d.offset)})};}
       if(o.shape!==undefined){const s=object(o.shape);
-        if(!['line','arrow','coordinates','ellipse','sine','parabola','hyperbola','adiabat'].includes(String(s.kind)))throw new Error(t('error.shape'));
+        if(!['line','arrow','coordinates','ellipse','rectangle','sine','parabola','hyperbola','adiabat'].includes(String(s.kind)))throw new Error(t('error.shape'));
         extra.shape={kind:s.kind as ShapeData['kind'],frame:matrix(s.frame),length:finite(s.length),height:finite(s.height),bend:finite(s.bend),amplitude:finite(s.amplitude,0,1e9),period:finite(s.period,.01,1e9),cycles:finite(s.cycles,0,1000),...readArrowHead(s),both:s.both===true};
         if(s.headGridStep!==undefined&&(s.kind==='arrow'||s.kind==='line'||s.kind==='coordinates'))extra.shape.headGridStep=finite(s.headGridStep,1,10000);
         if((s.kind==='arrow'||s.kind==='line')&&s.otherHead!==undefined)extra.shape.otherHead=readArrowHead(object(s.otherHead));
         if(s.kind==='arrow'&&s.headAtStart===true)extra.shape.headAtStart=true;
         if(s.kind==='line'&&s.savedHeadStyle===true)extra.shape.savedHeadStyle=true;
         if(s.kind==='adiabat')extra.shape.gamma=finite(s.gamma,MIN_GAMMA,MAX_GAMMA);
+        if(s.kind==='rectangle'){
+          const {a,b,c,d}=extra.shape.frame;
+          if(a*d===b*c)throw new Error(t('error.shape'));
+          if(version<16||typeof s.filled!=='boolean'||!extra.shape.length||!extra.shape.height)throw new Error(t('error.shape'));
+          extra.shape.cornerRound=finite(s.cornerRound,0,1);
+          extra.shape.filled=s.filled;
+        }
+        if(version>=15&&s.negativeAxes!==undefined){
+          if(s.kind!=='coordinates')throw new Error(t('error.shape'));
+          const axes=object(s.negativeAxes);
+          extra.shape.negativeAxes={x:finite(axes.x,0),y:finite(axes.y,0)};
+        }
+        if(version>=14&&s.pv!==undefined){
+          if(s.kind!=='hyperbola'&&s.kind!=='adiabat')throw new Error(t('error.shape'));
+          const pv=object(s.pv);
+          extra.shape.pv={diagonal:finite(pv.diagonal,1e-6),start:finite(pv.start,1e-12),end:finite(pv.end,1e-12)};
+        }
+        if(version>=14&&s.xLimit!==undefined){
+          if(s.pv!==undefined||s.kind!=='hyperbola'&&s.kind!=='adiabat')throw new Error(t('error.shape'));
+          extra.shape.xLimit=finite(s.xLimit,0,extra.shape.length);
+        }
         if(s.controls!==undefined){
           if(!['line','arrow'].includes(String(s.kind))||!Array.isArray(s.controls)||s.controls.length<1||s.controls.length>2)throw new Error(t('error.bezier'));
           extra.shape.controls=s.controls.map(value=>{const p=object(value);return {x:finite(p.x),y:finite(p.y)};});
@@ -144,18 +196,16 @@ export function decodeData(text: string): DocumentData {
       const pageRef=<T extends SvgObj|ImageObj>(value:T):T=>{
         if(o.pdfPage===undefined)return value;
         const page=object(o.pdfPage),index=finite(page.index,0,9999);
-        if(!Number.isInteger(index)||o.matrix||o.clip||o.erasures)throw new Error(t('error.pdfPage'));
+        if(!Number.isInteger(index))throw new Error(t('error.pdfPage'));
         return {...value,pdfPage:{index,transform:matrix(page.transform)}};
       };
+      let media:SvgObj|ImageObj;
       if(o.kind==='image') {
         if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(o.source)) throw new Error(t('error.image'));
-        return pageRef(clipped(withMatrix(makeImage(id,z,x,y,width,height,o.source),o.matrix)));
-      }
-      const svg={...withMatrix(makeSvg(id,z,x,y,width,height,o.source),o.matrix),...blend};
-      if(o.erasures!==undefined) {
-        return pageRef(clipped({...svg,erasures:marks(o.erasures)}));
-      }
-      return pageRef(clipped(svg));
+        media=makeImage(id,z,x,y,width,height,o.source);
+      }else media={...makeSvg(id,z,x,y,width,height,o.source),...blend};
+      if(o.erasures!==undefined)media={...media,erasures:marks(o.erasures)};
+      return pageRef(clipped(withMatrix(media,o.matrix)));
     }
     throw new Error(t('error.object'));
   });
@@ -280,7 +330,17 @@ export async function svgArtwork(data:DocumentData,precision:number) {
   const closeVectors=()=>{if(vectorTransform!==null){parts.push('</g>');vectorTransform=null;}};
   const grid=data.grid.enabled&&data.grid.save
     ?`<g data-phaint-layer="grid"${areaTransform}>${gridSvg(area?.bounds??{minX:x,minY:y,maxX:x+width,maxY:y+height},data.grid.step,`${prefix}grid`,data.exportOptions?.grid==='paths')}</g>\n`:'';
+  let openGroups:readonly string[]=[];
+  const setGroups=(groups:readonly string[])=>{
+    let common=0;
+    while(common<openGroups.length&&common<groups.length&&openGroups[common]===groups[common])common++;
+    if(common===openGroups.length&&common===groups.length)return;
+    closeVectors();
+    parts.push('</g>'.repeat(openGroups.length-common),'<g>'.repeat(groups.length-common));
+    openGroups=groups;
+  };
   for (const o of [...data.objects].sort((a,b) => a.z-b.z)) {
+    if(o.groups||openGroups.length)setGroups(o.groups??[]);
     if(o.kind!=='vector')closeVectors();
     if (o.kind === 'stroke') {
       const scale=matrixScale(o.matrix)||1,digits=Math.min(8,precision+Math.max(0,Math.ceil(Math.log10(scale))));
@@ -309,11 +369,12 @@ export async function svgArtwork(data:DocumentData,precision:number) {
         ? `<image width="${o.width}" height="${o.height}" ${legacy ? 'xlink:href' : 'href'}="${o.source}"/>`
         : isPdfPage(o) ? pdfPageSvgVersion(source,version) : source;
       const asset=`<!--phaint-asset-${o.id}-->${content}<!--phaint-end-${o.id}-->`;
-      const body=o.kind==='svg' ? erase(asset,o.width,o.height,o.erasures,`${prefix}mask-${o.id}`,0,0,matrixScale(o.matrix)) : asset;
+      const body=erase(asset,o.width,o.height,o.erasures,`${prefix}mask-${o.id}`,0,0,matrixScale(o.matrix));
       parts.push(`<g${o.kind==='svg'&&o.multiply?multiplyStyle:''} transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
     }
   }
   closeVectors();
+  setGroups([]);
   if(area)parts.push('</g>');
   return {head,grid,body:parts.join('\n')+'\n</svg>\n',prefix};
 }

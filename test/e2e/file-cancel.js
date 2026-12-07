@@ -15,13 +15,13 @@ let release,chunkStarted=false;
 const gate=new Promise(r=>release=r),writeChunk=api.writeChunk;
 api.writeChunk=async(...args)=>{await writeChunk(...args);chunkStarted=true;await gate;};
 try{
-  await choices({saves:['сохранение.svg'],svgVersions:['2.0']});
+  await choices({saves:['сохранение.svg']});
   const saving=app.files.save(true);await until(()=>chunkStarted,'порция SVG');await test.sleep(450);
   const panel=document.querySelector('.file-progress');assert(panel&&panel.textContent.includes('Отмена'),'видна отмена');
   await test.shot('saving');panel.querySelector('button').click();
   assert(!await saving,'сохранение прервано');release();await test.sleep(50);
   assert(await read('сохранение.svg')===saved,'исходный SVG не заменён частичной записью');
-  assert(app.settings.svgVersion==='1.1','прерванная запись не меняет последнюю версию SVG');
+  assert(app.settings.saveSvgVersion==='1.1','прерванная запись не меняет настройку версии SVG');
   assert(app.files.dirty&&app.history.state===state&&app.files.lastWrite===lastWrite,'статус сохранения и история не изменились');
   assert(objects.every((o,i)=>[...app.doc.values()][i]===o),'объекты неизменны');
   assert(!document.querySelector('.file-progress')&&!app.files.busy,'панель убрана и команды доступны');

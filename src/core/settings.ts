@@ -1,34 +1,40 @@
 // Настройки инструментов и интерфейса. Старые файлы настроек дополняются новыми значениями.
 import { isLanguage, type Language } from './language.ts';
-import type { PenSettings } from './brush.ts';
+import { DEFAULT_NIB_SLANT, type FountainSettings, type PenSettings } from './brush.ts';
 import { DEFAULT_ARROW_HEAD, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle, type ShapeKind } from './shapes.ts';
 import { validCombo, normalizeCombo } from './actions.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
 import { defaultExportSettings, normalizeExportSettings, type ExportSettings } from '../files/export-options.ts';
 import { DEFAULT_SVG_VERSION, isSvgVersion, type SvgVersion } from '../files/svg-version.ts';
-export interface SharedSettings { language?:Language; svgVersion?:SvgVersion; startFullscreen?:boolean }
+export interface SharedSettings { language?:Language; saveSvgVersion?:SvgVersion; svgVersion?:SvgVersion; startFullscreen?:boolean }
 export function sharedSettings(raw:unknown):SharedSettings {
   const value=raw as SharedSettings|null;
   return {...(isLanguage(value?.language)?{language:value.language}:{}),
     ...(typeof value?.startFullscreen==='boolean'?{startFullscreen:value.startFullscreen}:{}),
+    ...(isSvgVersion(value?.saveSvgVersion)?{saveSvgVersion:value.saveSvgVersion}:{}),
     ...(isSvgVersion(value?.svgVersion)?{svgVersion:value.svgVersion}:{})};
 }
 export interface GridSettings { enabled:boolean; step:number; save?:boolean }
 export interface InkStyle { color:string; dashed:boolean; dotted:boolean; dotSpacing:number; dashLength:number; dashGap:number; round:boolean }
 export interface InkSettings extends InkStyle { width:number }
-export type DrawingTool = 'pen' | 'marker' | ShapeKind;
+export type DrawingTool = 'pen' | 'fountain' | 'marker' | ShapeKind;
 export interface Settings {
   version:number;
   language:Language|null;
+  saveSvgVersion:SvgVersion;
+  /** Последняя версия в экспорте. Прежние профили хранят здесь общий выбор. */
   svgVersion:SvgVersion;
   startFullscreen:boolean;
   stylePerTool:boolean;
   sharedStyle:InkStyle;
+  writingTool:'pen'|'fountain';
   pen:PenSettings & InkSettings;
+  fountain:FountainSettings & InkSettings;
   line:InkSettings;
   arrow:InkSettings & Required<ArrowHeadStyle> & {both:boolean; doubleHead:Required<ArrowHeadStyle>};
   coordinates:InkStyle & Required<ArrowHeadStyle>;
   ellipse:InkSettings;
+  rectangle:InkSettings & {cornerRound:number;filled:boolean};
   sine:InkSettings & {amplitude:number;period:number};
   parabola:InkSettings;
   hyperbola:InkSettings & {gamma:number};
@@ -54,8 +60,12 @@ export const DEFAULT_COLOR_CYCLE=PALETTE.slice(0,3);
 const style=():InkStyle=>({color:PALETTE[0],dashed:false,dotted:false,dotSpacing:3,dashLength:4,dashGap:3,round:true});
 const ink=():InkSettings=>({width:2.6,...style()});
 export function defaultSettings():Settings {
-  return {version:14,language:null,startFullscreen:false,svgVersion:DEFAULT_SVG_VERSION,stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),pen:{...ink(),pressure:.5,curve:0,smoothing:.25,taper:0,speed:0},
+  return {version:15,writingTool:'pen',language:null,startFullscreen:false,
+    saveSvgVersion:DEFAULT_SVG_VERSION,svgVersion:DEFAULT_SVG_VERSION,
+    stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),fountain:{...ink(),pressure:.5,contrast:.8,slant:DEFAULT_NIB_SLANT},
+    pen:{...ink(),pressure:.5,curve:0,smoothing:.25,taper:0,speed:0},
     line:ink(),arrow:{...ink(),...DEFAULT_ARROW_HEAD,both:false,doubleHead:{...DEFAULT_ARROW_HEAD}},ellipse:ink(),
+    rectangle:{...ink(),cornerRound:0,filled:false},
     sine:{...ink(),amplitude:72,period:192},parabola:ink(),hyperbola:{...ink(),gamma:DEFAULT_GAMMA},marker:{...ink(),width:48,color:PALETTE[1],opacity:.5},
     eraser:{width:24,original:false},selection:{keepWidth:true},palette:[...PALETTE],colorCycle:[...DEFAULT_COLOR_CYCLE],customColor:'#ffffff',
     grid:{enabled:true,step:DEFAULT_GRID_STEP,save:true},snapToGrid:true,snapToImages:true,input:{predict:false},ui:{toolbar:true,debug:false},keys:{},export:defaultExportSettings()};
@@ -66,11 +76,22 @@ export function mergeSettings(raw:unknown):Settings {
   merge(base.sharedStyle,profile?.pen);merge(base.coordinates,profile?.arrow);merge(base.adiabat,profile?.hyperbola);
   // До версии 12 у стрелок был один набор головок. Обе копии начинают с прежних значений.
   merge(base.arrow.doubleHead,profile?.arrow);
-  merge(base,raw);base.version=14;
+  // У прежнего флажка был один пресет на два инструмента. Его общие поля
+  // становятся начальными значениями пера; дальше оба пресета сохраняются отдельно.
+  if((profile?.version??0)<15){
+    merge(base.fountain,profile?.pen);
+    if((profile?.pen as {fountain?:boolean}|undefined)?.fountain===true)base.writingTool='fountain';
+  }
+  merge(base,raw);base.version=15;
+  if(base.writingTool!=='fountain')base.writingTool='pen';
+  base.fountain.contrast=Math.max(0,Math.min(1,base.fountain.contrast));
+  base.fountain.slant=Math.max(-45,Math.min(45,base.fountain.slant));
+  base.fountain.pressure=Math.max(0,Math.min(1,base.fountain.pressure));
   const cycle=Array.isArray(profile?.colorCycle)
     ?profile.colorCycle.filter(color=>typeof color==='string'&&/^#[\da-f]{6}$/i.test(color)).map(color=>color.toLowerCase()):[];
   base.colorCycle=cycle.length?cycle:[...DEFAULT_COLOR_CYCLE];
   base.language=isLanguage(profile?.language)?profile.language:null;
+  base.saveSvgVersion=isSvgVersion(profile?.saveSvgVersion)?profile.saveSvgVersion:DEFAULT_SVG_VERSION;
   base.svgVersion=isSvgVersion(profile?.svgVersion)?profile.svgVersion:DEFAULT_SVG_VERSION;
   // Новые исходные размеры один раз применяются и к прежнему профилю, в его клетках.
   if(!raw||typeof raw!=='object'||Number((raw as {version?:number}).version??0)<10){
@@ -81,7 +102,7 @@ export function mergeSettings(raw:unknown):Settings {
   if(!/^#[\da-f]{6}$/i.test(base.customColor))base.customColor='#ffffff';
   if(!raw||typeof raw!=='object'||Number((raw as {version?:number}).version??0)<8)base.input.predict=false;base.palette=[...PALETTE];
   const old:Record<string,string>={'#3f6fb5':PALETTE[0],'#4d9160':PALETTE[1],'#2f3136':'#000000'};
-  for(const id of ['sharedStyle','pen','line','arrow','coordinates','ellipse','sine','parabola','hyperbola','adiabat','marker'] as const){
+  for(const id of ['sharedStyle','pen','fountain','line','arrow','coordinates','ellipse','rectangle','sine','parabola','hyperbola','adiabat','marker'] as const){
     const b=base[id];if('width' in b)b.width=Math.min(id==='marker'?240:60,Math.max(.3,b.width));
     if((profile?.version??0)<14)b.color=old[b.color]??b.color;
     if(!/^#[\da-f]{6}$/i.test(b.color))b.color=PALETTE[0];
@@ -89,6 +110,7 @@ export function mergeSettings(raw:unknown):Settings {
     b.dotSpacing=Math.min(20,Math.max(1.25,b.dotSpacing));
   }
   base.marker.opacity=Math.min(1,Math.max(.05,base.marker.opacity));
+  base.rectangle.cornerRound=Math.min(1,Math.max(0,base.rectangle.cornerRound));
   base.sine.period=Math.min(2000,Math.max(12,base.sine.period));base.sine.amplitude=Math.min(1000,Math.max(0,base.sine.amplitude));
   base.hyperbola.gamma=Math.min(MAX_GAMMA,Math.max(MIN_GAMMA,base.hyperbola.gamma));
   for (const head of [base.arrow,base.arrow.doubleHead,base.coordinates]) {
@@ -104,6 +126,11 @@ export function mergeSettings(raw:unknown):Settings {
   if(raw&&typeof raw==='object'){
     const keys=(raw as {keys?:unknown}).keys;
     if(keys&&typeof keys==='object')for(const [id,list] of Object.entries(keys))if(/^[a-z][A-Za-z0-9.+_-]{0,100}$/.test(id)&&Array.isArray(list)&&list.every(k=>typeof k==='string'&&validCombo(k,'hold')))base.keys[id]=[...new Set(list.map(normalizeCombo))];
+    if(base.keys['pen.fountain']){
+      base.keys['tool.fountain']??=base.keys['pen.fountain'];
+      delete base.keys['pen.fountain'];
+    }
+    delete base.keys['style.dots']; // Старое пользовательское назначение удалённого переключателя.
   }return base;
 }
 function merge(obj: object, src: unknown): void {

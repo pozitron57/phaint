@@ -3,15 +3,17 @@ import type { Doc } from './doc.ts';
 import { bboxPad, bboxUnion, matBBox, type BBox, type Mat, type Pt } from './geom.ts';
 import { snapPoint } from './snap.ts';
 import { around } from './transform.ts';
-import { isLocked, type ImageObj, type Obj } from './types.ts';
+import { isPdfPage, type ImageObj, type PdfPageObj, type Obj } from './types.ts';
 
+type SnapImage=ImageObj|PdfPageObj;
+const snapImage=(o:Obj):o is SnapImage=>o.kind==='image'||isPdfPage(o);
 const CAPTURE_PX = 8;
 const RELEASE_PX = 12;
 const NEIGHBOR_PX = 48;
 const edges = { x: ['minX','maxX'], y: ['minY','maxY'] } as const;
 type Axis = keyof typeof edges;
 type Edge = keyof BBox;
-interface Match { edge: Edge; line: number; target: ImageObj }
+interface Match { edge: Edge; line: number; target: SnapImage }
 type Guide = { columnX: number } | { from: Pt; to: Pt };
 
 function translated(b: BBox, by: Pt): BBox {
@@ -21,7 +23,7 @@ function translated(b: BBox, by: Pt): BBox {
 export class ImageSnap {
   private bounds: BBox;
   private ids: Set<number>;
-  private column?: ImageObj | null;
+  private column?: SnapImage | null;
   private held: Partial<Record<Axis, Match>> = {};
   guides: Guide[] = [];
 
@@ -31,13 +33,13 @@ export class ImageSnap {
   }
 
   static forSelection(objects: readonly Obj[]): ImageSnap | null {
-    if (!objects.length || !objects.every(o => o.kind === 'image' && !isLocked(o))) return null;
+    if (!objects.length || !objects.every(snapImage)) return null;
     return new ImageSnap(objects.map(o => o.bbox).reduce(bboxUnion), objects.map(o => o.id));
   }
 
-  private neighbors(doc: Doc, box: BBox, scale: number, enabled: boolean): ImageObj[] {
+  private neighbors(doc: Doc, box: BBox, scale: number, enabled: boolean): SnapImage[] {
     if (!enabled) return [];
-    const other = (o: Obj): o is ImageObj => o.kind === 'image' && !isLocked(o) && !this.ids.has(o.id);
+    const other = (o: Obj): o is SnapImage => snapImage(o) && !this.ids.has(o.id);
     // Левое поле ищем один раз на жест, включая картинки за пределами экрана.
     if (this.column === undefined) {
       this.column = null;
@@ -48,12 +50,12 @@ export class ImageSnap {
     return doc.query(bboxPad(box, NEIGHBOR_PX / scale)).filter(other);
   }
 
-  private align(axis: Axis, box: BBox, neighbors: ImageObj[],
+  private align(axis: Axis, box: BBox, neighbors: SnapImage[],
     scale: number, cost: (edge: Edge, line: number) => number): Match | undefined {
     const previous = this.held[axis];
     let best: Match | undefined;
     let bestCost = Infinity, bestHeld = false;
-    const consider = (edge: Edge, line: number, target: ImageObj) => {
+    const consider = (edge: Edge, line: number, target: SnapImage) => {
       const sameColumn = edge === 'minX' && line === this.column?.bbox.minX;
       const held = previous?.edge === edge && previous.line === line && (sameColumn || previous.target === target);
       if (Math.abs(box[edge] - line) * scale > (held ? RELEASE_PX : CAPTURE_PX)) return;

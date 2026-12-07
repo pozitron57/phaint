@@ -55,7 +55,7 @@ export function generateStrokes(app: App, count: number, seed = 1): void {
       }
     }
     const color = rnd() < 0.85 ? palette[0] : palette[1 + Math.floor(rnd() * 3)];
-    objs.push(makeStroke(app.doc.nextId(), z++, ox, oy, pts, color));
+    objs.push({...makeStroke(app.doc.nextId(), z++, ox, oy, pts, color), brush: 'round'});
   }
   app.history.commit({ added: objs, removed: [] });
 }

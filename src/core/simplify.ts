@@ -4,6 +4,16 @@
 /** Возвращает новые тройки; tol — допустимое отклонение в единицах холста. */
 export function simplify(pts: ArrayLike<number>, tol: number): Float32Array {
   const n = Math.floor(pts.length / 3);
+  // Полностью совпадающие центры описывают один диск. Между разными центрами
+  // сохраняем и приход, и уход с их нажимом, даже когда перо постояло между ними.
+  if (n > 1) {
+    let i = 1, w = pts[2];
+    while (i < n && pts[3*i] === pts[0] && pts[3*i+1] === pts[1]) {
+      w = Math.max(w, pts[3*i+2]);
+      i++;
+    }
+    if (i === n) return Float32Array.of(pts[0], pts[1], w);
+  }
   if (n <= 2 || !(tol > 0)) return Float32Array.from(pts as ArrayLike<number>);
   const keep = new Uint8Array(n);
   keep[0] = keep[n - 1] = 1;
@@ -38,6 +48,9 @@ export function simplify(pts: ArrayLike<number>, tol: number): Float32Array {
       }
     }
     if (worst >= 0) {
+      // На частой дрожи максимум может каждый раз приходиться на первый отсчёт.
+      // Ограничиваем глубину разбиения длинного штриха при подготовке живого кадра.
+      if (b - a > 128 && Math.min(worst - a, b - worst) < (b - a) / 4) worst = Math.floor((a + b) / 2);
       keep[worst] = 1;
       stack.push(a, worst, worst, b);
     }

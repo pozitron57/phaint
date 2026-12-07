@@ -1,9 +1,11 @@
 // Исходные PDF-потоки не переписываются: поверх страниц добавляется прозрачная
 // векторная форма. В длинном листе оригиналы вложены как PDF-формы, без растеризации.
 import { t } from '../core/language.ts';
-import { PDFDocument, PDFDict, PDFRawStream, PDFName, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState, setGraphicsState, rgb, type PDFPage, type PDFEmbeddedPage } from 'pdf-lib';
+import { PDFDocument, PDFDict, PDFRawStream, PDFName, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState, setGraphicsState, moveTo, lineTo, closePath, clipEvenOdd, endPath, rgb, type PDFPage, type PDFEmbeddedPage } from 'pdf-lib';
 import { matInvert, matMul, type Mat } from '../core/geom.ts';
-import type { PdfExportRequest, PdfLayer } from './pdf-types.ts';
+import type { PdfExportRequest, PdfLayer, PdfPagePlacement } from './pdf-types.ts';
+import { eraserClipPolygons } from './eraser-clip.ts';
+import { matrixScale } from './export-options.ts';
 import { fromBase64 } from './binary.ts';
 
 export interface PdfComposition { request:PdfExportRequest; overlays:Array<Uint8Array|null> }
@@ -27,33 +29,73 @@ function multiplyStates(doc:PDFDocument):void {
     if(object instanceof PDFDict)visit(object);else if(object instanceof PDFRawStream)visit(object.dict);
   }
 }
-async function embedOverlays(doc:PDFDocument,bytes:Uint8Array|null|undefined,layers?:PdfLayer[]):Promise<Array<{form:PDFEmbeddedPage;multiply:boolean}>> {
+async function embedOverlays(doc:PDFDocument,bytes:Uint8Array|null|undefined,layers?:PdfLayer[]):Promise<Array<{form:PDFEmbeddedPage;multiply:boolean;z:number}>> {
   if(!bytes)return [];
   const overlay=await PDFDocument.load(bytes);
   if(layers&&overlay.getPageCount()!==layers.length)throw new Error(t('error.pdfOverlay'));
-  const result:Array<{form:PDFEmbeddedPage;multiply:boolean}>=[];
+  const result:Array<{form:PDFEmbeddedPage;multiply:boolean;z:number}>=[];
   for(let i=0;i<overlay.getPageCount();i++){
     const multiply=layers?.[i]?.multiply===true;
     let page=overlay.getPage(i);
     if(multiply){const isolated=await PDFDocument.create();[page]=await isolated.copyPages(overlay,[i]);isolated.addPage(page);multiplyStates(isolated);}
-    result.push({form:await doc.embedPage(page),multiply});
+    result.push({form:await doc.embedPage(page),multiply,z:layers?.[i]?.z??Infinity});
   }
   return result;
 }
+function pagePose(p:PdfPagePlacement):Mat {
+  return p.matrix??{a:1,b:0,c:0,d:1,e:p.x,f:p.y};
+}
+
+function clipPolygons(page:PDFPage,polygons:readonly number[][]):void {
+  for(const points of polygons){
+    page.pushOperators(moveTo(points[0],points[1]));
+    for(let i=2;i<points.length;i+=2)page.pushOperators(lineTo(points[i],points[i+1]));
+    page.pushOperators(closePath());
+  }
+  page.pushOperators(clipEvenOdd(),endPath());
+}
+
+/** Бумага и исходные потоки получают одну матрицу и одну маску в локальных координатах. */
+async function drawOriginal(doc:PDFDocument,target:PDFPage,original:PDFPage,p:PdfPagePlacement,local:Mat):Promise<void> {
+  const cut=p.erasures?.length?eraserClipPolygons({minX:0,minY:0,maxX:p.width,maxY:p.height},p.erasures,matrixScale(pagePose(p))):undefined;
+  if(cut&&!cut.length)return;
+  target.pushOperators(pushGraphicsState(),concatTransformationMatrix(local.a,local.b,local.c,local.d,local.e,local.f));
+  if(p.clip)clipPolygons(target,[p.clip.flatMap(v=>[v.x,v.y])]);
+  if(cut)clipPolygons(target,cut);
+  target.drawRectangle({x:0,y:0,width:p.width,height:p.height,color:rgb(1,1,1)});
+  if(original.node.Contents()){
+    const crop=original.getCropBox();
+    const form=await doc.embedPage(original,{left:crop.x,bottom:crop.y,right:crop.x+crop.width,top:crop.y+crop.height},identity);
+    drawForm(target,form,p.page.transform);
+  }
+  target.pushOperators(popGraphicsState());
+}
+
 export async function composePdf({request:r,overlays}:PdfComposition):Promise<Uint8Array> {
-  const source=await PDFDocument.load(fromBase64(r.source.data));
+  const bytes=fromBase64(r.source.data),source=await PDFDocument.load(bytes);
   if(r.layout==='pages'){
-    // Работаем с копией байтов в памяти: формы, ссылки и прочие данные оригинала
-    // остаются в документе; исходный файл никогда не перезаписывается экспортом.
-    for(let i=0;i<r.pages.length;i++){
-      const placement=r.pages[i],bytes=overlays[i];if(!bytes)continue;
-      const page=source.getPage(placement.page.index);
-      for(const {form,multiply} of await embedOverlays(source,bytes,placement.layers)){
-        const local:Mat={a:placement.width/form.width,b:0,c:0,d:-placement.height/form.height,e:0,f:placement.height};
-        drawForm(page,form,matMul(matInvert(placement.page.transform),local),multiply);
+    const whole=r.pages.length===source.getPageCount()&&r.pages.every((p,i)=>p.page.index===i);
+    const doc=whole?source:await PDFDocument.create();
+    const targets=whole?doc.getPages():await doc.copyPages(source,r.pages.map(p=>p.page.index));
+    if(!whole)for(const page of targets)doc.addPage(page);
+    let original=source;
+    for(const [i,p] of r.pages.entries()){
+      const page=targets[i],z=p.z??-Infinity,forms=await embedOverlays(doc,overlays[i],p.layers);
+      const local=matInvert(p.page.transform),world=matMul(local,matInvert(pagePose(p)));
+      const area=p.area??{minX:p.x,minY:p.y,maxX:p.x+p.width,maxY:p.y+p.height};
+      const overlay=(f:typeof forms[number])=>drawForm(page,f.form,matMul(world,{
+        a:(area.maxX-area.minX)/f.form.width,b:0,c:0,d:-(area.maxY-area.minY)/f.form.height,e:area.minX,f:area.maxY,
+      }),f.multiply);
+      if(p.erasures?.length||p.clip||forms.some(f=>f.z<z)){
+        // Остальные страницы сохраняют исходные потоки, размеры, CropBox и поворот.
+        if(original===doc)original=await PDFDocument.load(bytes);
+        page.node.delete(PDFName.of('Contents'));
+        for(const f of forms)if(f.z<z)overlay(f);
+        await drawOriginal(doc,page,original.getPage(p.page.index),p,local);
       }
+      for(const f of forms)if(f.z>=z)overlay(f);
     }
-    return source.save({useObjectStreams:true});
+    return doc.save({useObjectStreams:true});
   }
   const doc=await PDFDocument.create();doc.setTitle(r.source.name.replace(/\.pdf$/i,''));doc.setCreator('Phaint');
   const factor=Math.min(1,14400/Math.max(r.bounds.width,r.bounds.height));
@@ -70,14 +112,12 @@ export async function composePdf({request:r,overlays}:PdfComposition):Promise<Ui
     for(let y=Math.ceil(r.bounds.y/step)*step;y<=r.bounds.y+r.bounds.height;y+=step){const py=(r.bounds.y+r.bounds.height-y)*sy;page.drawLine({start:{x:0,y:py},end:{x:width,y:py},thickness,color});}
     page.drawRectangle({x:0,y:0,width,height,borderColor:rgb(158/255,175/255,201/255),borderWidth:1.5*Math.min(sx,sy)});
   }
-  for(const placement of r.pages){
-    const original=source.getPage(placement.page.index),crop=original.getCropBox();
-    page.drawRectangle({x:(placement.x-r.bounds.x)*sx,y:(r.bounds.y+r.bounds.height-placement.y-placement.height)*sy,width:placement.width*sx,height:placement.height*sy,color:rgb(1,1,1)});
-    if(!original.node.Contents())continue;
-    const embedded=await doc.embedPage(original,{left:crop.x,bottom:crop.y,right:crop.x+crop.width,top:crop.y+crop.height},identity);
-    const position:Mat={a:1,b:0,c:0,d:1,e:placement.x,f:placement.y};
-    drawForm(page,embedded,matMul(world,matMul(position,placement.page.transform)));
+  const layers=[...r.pages.map(p=>({z:p.z??-Infinity,page:p})),...forms].sort((a,b)=>a.z-b.z);
+  for(const layer of layers){
+    if('page' in layer){
+      const p=layer.page;
+      await drawOriginal(doc,page,source.getPage(p.page.index),p,matMul(world,pagePose(p)));
+    }else drawForm(page,layer.form,{a:1,b:0,c:0,d:1,e:0,f:0},layer.multiply);
   }
-  for(const {form,multiply} of forms)drawForm(page,form,{a:1,b:0,c:0,d:1,e:0,f:0},multiply);
   return doc.save({useObjectStreams:true});
 }

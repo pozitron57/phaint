@@ -6,45 +6,79 @@ import { matMul, type Mat } from '../core/geom.ts';
 import { type Loops } from '../core/outline.ts';
 import { strokeLoops } from '../core/shapes.ts';
 import { objectMatrix } from '../core/transform.ts';
-import { isPdfPage, usesMultiply, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
+import type { PdfPageRef } from '../files/pdf-types.ts';
+import { isPdfPage, usesMultiply, type ImageObj, type Obj, type StrokeObj, type SvgObj, type VectorObj } from '../core/types.ts';
 
 let scratch: HTMLCanvasElement | null = null;
 export function inheritImage(from: Obj, to: Obj): void {
-  const image=images.get(from);if(image)images.set(to,image);
+  const image=images.get(from);
+  if(image&&'source' in from&&'source' in to&&from.source===to.source)images.set(to,image);
   // Маска и перенос не меняют сам путь. Не разбираем заново длинный d при каждом отсчёте ластика.
   const samePath=from.kind==='vector'&&to.kind==='vector'&&from.d===to.d
-    ||from.kind==='stroke'&&to.kind==='stroke'&&from.pts===to.pts&&from.shape===to.shape&&from.dash===to.dash;
+    ||from.kind==='stroke'&&to.kind==='stroke'&&from.pts===to.pts&&from.shape===to.shape&&from.dash===to.dash
+      &&from.brush===to.brush&&from.nibAngle===to.nibAngle&&from.nibAspect===to.nibAspect;
   const path=paths.get(from);if(samePath&&path)paths.set(to,path);
 }
 const paths = new WeakMap<Obj, Path2D>();
-const images = new WeakMap<Obj, HTMLImageElement|ImageBitmap>();
-const pdfImages=new WeakMap<Obj,ImageBitmap>();
-export function setPdfImage(o:Obj,image:ImageBitmap|null):void {if(image)pdfImages.set(o,image);else pdfImages.delete(o);}
+// До окончания decode перенос и Undo/Redo разделяют тот же ресурс со всеми версиями объекта.
+type ImageResource={image?:HTMLImageElement|ImageBitmap};
+const images = new WeakMap<Obj, ImageResource>();
+const pdfImages=new WeakMap<PdfPageRef,ImageBitmap>();
+export function setPdfImage(page:PdfPageRef,image:ImageBitmap|null):void {if(image)pdfImages.set(page,image);else pdfImages.delete(page);}
 
-/** Декодируем импортированные SVG до замены документа; в кадре никогда не ждём загрузку. */
+async function decodeImage(o: SvgObj | ImageObj, density: number, signal?: AbortSignal): Promise<void> {
+  let source=o.source;
+  if(o.kind==='svg'&&isPdfPage(o)){
+    // SVG остаётся в документе векторным; миниатюра для плиток ограничена как при открытии PDF.
+    const scale=Math.min(density,Math.sqrt(1000000/(o.width*o.height)));
+    source=source.replace(/<svg\b([^>]*)>/,(_,a:string)=>`<svg${a.replace(/\s(?:width|height)="[^"]*"/g,'')} width="${Math.max(1,Math.ceil(o.width*scale))}" height="${Math.max(1,Math.ceil(o.height*scale))}">`);
+  }
+  // У короткой подписи или значка встроенный URL обходится без отдельного запроса к хранилищу Blob.
+  const url = o.kind==='image' ? source : source.length<=8192
+    ? 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(source)
+    : URL.createObjectURL(new Blob([source], { type: 'image/svg+xml' }));
+  const img = new Image();
+  try {
+    img.src=url;await abortable(img.decode(),signal);
+    const image=o.kind==='svg'&&isPdfPage(o)?await createImageBitmap(img):img;
+    if(signal?.aborted&&image instanceof ImageBitmap)image.close();
+    checkCancelled(signal);
+    const resource=images.get(o)??{};
+    resource.image=image;images.set(o,resource);
+  } finally { if(signal?.aborted)img.src='';if(url.startsWith('blob:')) URL.revokeObjectURL(url); }
+}
+
+/** Мелкие SVG-фрагменты декодируем совместно до показа документа. Растры и страницы PDF — по одному. */
 export async function prepareObjects(objects: readonly Obj[], signal?: AbortSignal): Promise<void> {
   const area=objects.filter(isPdfPage).reduce((sum,o)=>sum+o.width*o.height,0);
   const density=Math.min(1,Math.sqrt(16000000/area));
-  let count=0;
-  for (const o of objects) {
-    if(count++%256===0)await cancellationPoint(signal);
-    if (o.kind === 'stroke' || o.kind === 'vector' || images.has(o)) continue;
-    let source=o.source;
-    if(o.kind==='svg'&&isPdfPage(o)){
-      // SVG остаётся в документе векторным; миниатюра для плиток ограничена как при
-      // открытии PDF. Браузер не держит растры сотен страниц в полном размере.
-      const scale=Math.min(density,Math.sqrt(1000000/(o.width*o.height)));
-      source=source.replace(/<svg\b([^>]*)>/,(_,a:string)=>`<svg${a.replace(/\s(?:width|height)="[^"]*"/g,'')} width="${Math.max(1,Math.ceil(o.width*scale))}" height="${Math.max(1,Math.ceil(o.height*scale))}">`);
-    }
-    const url = o.kind==='image' ? source : URL.createObjectURL(new Blob([source], { type: 'image/svg+xml' }));
-    const img = new Image();
-    try {
-      img.src = url;await abortable(img.decode(),signal);
-      const image=o.kind==='svg'&&isPdfPage(o)?await createImageBitmap(img):img;
-      if(signal?.aborted&&image instanceof ImageBitmap)image.close();
-      checkCancelled(signal);images.set(o,image);
-    } finally { if(signal?.aborted)img.src='';if(o.kind==='svg') URL.revokeObjectURL(url); }
+  const batch: (SvgObj | ImageObj)[] = [];
+  const maxPixels=4_000_000;
+  let pixels=0;
+  const decodeBatch=async()=>{
+    checkCancelled(signal);
+    const results=await Promise.allSettled(batch.map(o=>decodeImage(o,density,signal)));
+    for(const result of results)if(result.status==='rejected')throw result.reason;
+    batch.length=0;pixels=0;
+  };
+  for(let i=0;i<objects.length;i++){
+    if(i%256===0)await cancellationPoint(signal);
+    const o=objects[i];
+    if(o.kind==='stroke'||o.kind==='vector'||images.get(o)?.image)continue;
+    const size=o.kind==='svg'&&!o.pdfPage?o.width*o.height:maxPixels;
+    if(batch.length&&(batch.length>=8||pixels+size>maxPixels))await decodeBatch();
+    batch.push(o);pixels+=size;
   }
+  if(batch.length)await decodeBatch();
+}
+
+/** Открытие и вставка готовят картинки заранее. После правки SVG документ меняется синхронно. */
+export function newSvgResources(objects:readonly Obj[]):SvgObj[] {
+  const missing:SvgObj[]=[];
+  for(const o of objects)if(o.kind==='svg'&&!o.pdfPage&&!images.has(o)){
+    images.set(o,{});missing.push(o);
+  }
+  return missing;
 }
 
 /** Петли контура → путь. Кривая идёт через середины рёбер, вершины — контрольные точки. */
@@ -85,7 +119,7 @@ export function objPath(o: StrokeObj): Path2D {
 export function vectorPath(o: VectorObj):Path2D {
   let path=paths.get(o);if(!path){path=new Path2D(o.d);paths.set(o,path);}return path;
 }
-export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, D: Mat, ex: number, ey: number): void {
+export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, D: Mat, ex: number, ey: number, pickImageBounds=false): void {
   const m=matMul({...D,e:ex,f:ey},objectMatrix(o));
   ctx.setTransform(m.a,m.b,m.c,m.d,m.e,m.f);
   ctx.save();
@@ -99,9 +133,12 @@ export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, D: Mat, ex: numbe
       if(o.fill!=='none'){g.fillStyle=o.fill;g.fill(path,o.fillRule);}
       if(o.stroke!=='none'&&o.strokeWidth>0){g.strokeStyle=o.stroke;g.lineWidth=o.strokeWidth;g.lineCap=o.linecap;g.lineJoin=o.linejoin;g.stroke(path);}
       g.restore();
-    } else {const img=pdfImages.get(o)??images.get(o);if(img)g.drawImage(img,0,0,o.width,o.height);}
+    } else if(pickImageBounds&&(o.kind==='image'||isPdfPage(o))){
+      // В X выбираются и прозрачные поля PNG. Маска ластика и обрезка действуют как на холсте.
+      g.fillStyle='#000';g.fillRect(0,0,o.width,o.height);
+    } else {const img=(isPdfPage(o)?pdfImages.get(o.pdfPage):undefined)??images.get(o)?.image;if(img)g.drawImage(img,0,0,o.width,o.height);}
   };
-  if(o.kind!=='image'&&o.erasures?.length){
+  if(o.erasures?.length){
     const c=scratch??=document.createElement('canvas');
     if(c.width!==ctx.canvas.width||c.height!==ctx.canvas.height){c.width=ctx.canvas.width;c.height=ctx.canvas.height;}
     const g=c.getContext('2d',{willReadFrequently:true})!;

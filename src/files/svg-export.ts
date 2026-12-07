@@ -10,6 +10,10 @@ export async function serializeSvg(data:DocumentData,editable:boolean):Promise<S
   // editable обозначает запись SVG-файла, даже если флажок metadata затем снят.
   // Растровый экспорт/печать используют visual и сохраняют свой путь подготовки.
   if(editable&&data.pdf&&data.objects.some(o=>isPdfPage(o)&&o.kind==='image'))data=(await import('./pdf-svg.ts')).pdfVectorPages(data);
+  if(editable&&data.pdf&&data.standalonePages){
+    // Копирование одной страницы не вкладывает в буфер или SVG исходник со всеми страницами.
+    data={...data,pdf:undefined,objects:data.objects.map(o=>isPdfPage(o)?{...o,pdfPage:undefined}:o)};
+  }
   const options=data.exportOptions,minify=options?.svgo===true,precision=vectorOptions(options).precision;
   if(options)data=await prepareExportImages(data);
   if(!minify&&(!editable||options?.editable!==false))return {text:await encodeSvg(data,editable,precision)};
