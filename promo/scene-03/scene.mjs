@@ -2,8 +2,10 @@ import { check } from '../input.mjs';
 import { handwriting } from './handwriting.mjs';
 
 // Одна клетка исходного SVG занимает 30 единиц, одна клетка съёмочного холста — 40.
-const scale = 40 / 30;
-const origin = [400, 640];
+const cell = 40, scale = cell / 30;
+const origin = [320, 640], width = 12*cell, height = 11*cell;
+const at = (volume,pressure) => [origin[0]+volume,origin[1]-pressure];
+const finalDiagonal = 218.85421246*scale; // Жёлтая ручка красной изотермы в phaint-pv2.svg.
 const blue = '#315ca8', green = '#79ad65', red = '#c9514e';
 
 function bounds(objects) {
@@ -28,48 +30,66 @@ export async function sceneThree(take) {
     graphIds.add(o.id);
     return o;
   };
-  async function write(name,durations,approach) {
+  async function write(name,durations,approach,dx=0,dy=0) {
     movements[name]=[];
     for(const [i,{at,points}] of handwriting[name].entries()) {
-      // Метка V следует за правым наконечником: в образце горизонтальная ось длиннее на клетку.
-      const offset=[origin[0]+(at[0]-240-(name==='volume'?30:0))*scale,origin[1]+(at[1]+240)*scale];
+      const offset=[origin[0]+at[0]*scale+dx,origin[1]+at[1]*scale+dy];
       await take.travel([offset[0]+points[0][0]*scale,offset[1]+points[0][1]*scale],i?6:approach);
       const o=await take.writeStroke(points,offset,scale,durations[i],scale);
       check(o.kind==='stroke' && !o.shape && o.nibAngle===undefined && o.color===app.currentColor,'Ручка для '+name);
       movements[name].push(o.id); graphIds.add(o.id);
     }
   }
-  async function isotherm(near,expectedColor) {
-    const far=8*40, gap=near*40;
-    const start=[origin[0]+gap,origin[1]-far], end=[origin[0]+far,origin[1]-gap];
-    await take.gesture(start,end,24,52,8);
-    const o=addFigure();
-    check(o.color===expectedColor && o.shape.kind==='hyperbola' && o.ox===start[0] && o.oy===start[1] &&
-      o.shape.length===far-gap && o.shape.height===far-gap,'Изотерма по узлам образца');
-    for(let i=0;i<o.pts.length;i+=3) {
-      const reflected=o.pts.length-3-i;
-      check(Math.abs(o.ox+o.pts[i]-origin[0]-(origin[1]-o.oy-o.pts[reflected+1]))<.001,
-        'Зеркальные точки ветви относительно биссектрисы');
+  // Ведём перо по обеим ветвям навстречу друг другу. Равномерное движение вдоль
+  // V − p позволяет пройти и крутой, и пологий участок без скачка у асимптоты.
+  async function isotherm(color,frames) {
+    check(app.tool.axes && app.curveAxesId===axes.id,'H использует созданные оси C');
+    const fromTop=color===green, k=fromTop?2*cell*height:cell*width;
+    const top=k/height-height, right=width-k/width;
+    const start=fromTop?at(2*cell,height):at(width,cell);
+    await take.travel(start,fromTop?23:17);
+    await take.mark(fromTop?'green-preview':'red-preview'); await take.frame(13);
+    take.pointer('pointerdown',start); await take.frame(6);
+    for(let i=1;i<=frames;i++) {
+      const t=i/frames, u=t*t*(3-2*t);
+      const s=top+(right-top)*(fromTop?u:1-u), r=Math.sqrt(s*s+4*k);
+      take.pointer('pointermove',at((r+s)/2,(r-s)/2));
+      if(i===Math.round(frames/2))await take.mark(fromTop?'green-arc':'red-arc');
+      await take.frame();
     }
-    await take.frame(14);
+    take.pointer('pointerup',take.position);
+    const o=addFigure();
+    check(o.color===color && o.shape?.kind==='hyperbola' && o.shape.pv &&
+      o.ox===axes.ox && o.oy===axes.oy && Math.abs(o.shape.pv.diagonal**2-k)<.01 &&
+      Math.abs(o.pts[2]-axes.pts[2])<.001,'Изотерма на общих осях с заданным pV');
+    checkLimits(o);
     return o;
+  }
+  function checkLimits(o) {
+    const {diagonal,start,end}=o.shape.pv;
+    check(Math.abs(diagonal/Math.min(start,end)-height)<.01 &&
+      Math.abs(diagonal*Math.max(start,end)-width)<.01,'Фиксированы высота и правая граница изотермы');
+  }
+  async function clear() {
+    take.key('Escape','Esc','Снять выделение');
+    check(!app.selection.objects.length,'Выделение снято'); await take.frame(8);
   }
 
   await take.mark('start'); await take.frame(12);
   tool('C','coordinates','Координаты'); await take.frame(25);
   take.color('Q','Синий цвет'); await take.frame(17);
-  await take.gesture([403,283],[758,642],25,43,8);
+  await take.gesture(at(3,height-3),at(width-2,-2),25,43,8);
   const axes=addFigure();
   check(axes.shape.kind==='coordinates' && axes.ox===origin[0] && axes.oy===origin[1] &&
-    axes.shape.length===360 && axes.shape.height===-360 && axes.shape.headType==='filled','Оси по девять клеток');
-  await take.mark('square'); await take.frame(18);
+    axes.shape.length===width && axes.shape.height===-height && axes.shape.headType==='filled','Оси 12 × 11 клеток');
+  await take.mark('axes'); await take.frame(14);
 
   tool('X','select','Выделение'); await take.frame(19);
   const grip=[349,195];
   await take.tap(grip,32,6);
   check(app.selection.objects.length===2 && letter.every(o=>app.selection.objects.includes(o)),'Выбрана исходная P');
   await take.mark('pick-p'); await take.frame(10);
-  const b=bounds(letter), cx=375, cy=274;
+  const b=bounds(letter), cx=263, cy=212;
   const dx=cx-(b.left+b.right)/2, dy=cy-(b.top+b.bottom)/2;
   await take.gesture(grip,[grip[0]+dx,grip[1]+dy],0,43);
   check(letter.every(o=>Math.abs(app.doc.get(o.id).ox-o.ox-dx)<.1 &&
@@ -87,34 +107,86 @@ export async function sceneThree(take) {
   tool('D','pen','Ручка'); await take.frame(19);
   await write('volume',[27],24); await write('zero',[26],20);
 
-  tool('H','hyperbola','Гипербола'); await take.frame(18);
+  await take.travel(at(3*cell,height-cell),23);
+  tool('H','hyperbola','Изотерма по осям'); await take.frame(18);
   take.color('W','Зелёный цвет'); await take.frame(17);
   take.cue('F2','Увеличить толщину');
   for(let i=0;i<5;i++){take.keyEvent('keydown','F2',{},i>0);await take.frame(i?3:7);}
   take.keyEvent('keyup','F2');
-  const low=await isotherm(1,green);
-  tool('D','pen','Ручка'); await take.frame(17);
-  await write('greenLabel',[16,18,19],14);
-  await take.mark('green-labeled'); await take.frame(27);
-
-  tool('H','hyperbola','Гипербола'); await take.frame(19);
+  const t2=await isotherm(green,72);
+  await take.mark('green'); await take.frame(9);
   take.color('E','Красный цвет'); await take.frame(19);
-  const high=await isotherm(3,red);
-  check(low.pts[2]===high.pts[2] && high.ox>low.ox && high.oy===low.oy,'Одинаковая толщина, красная ветвь выше зелёной');
+  const t1=await isotherm(red,75);
+  check(t1.shape.pv.diagonal<t2.shape.pv.diagonal,'Красная T₁ изначально ниже зелёной T₂');
   tool('D','pen','Ручка'); await take.frame(17);
-  await write('redLabel',[16,17,25],14);
-  await take.mark('red-labeled'); await take.frame(24);
-
+  const rise=(finalDiagonal**2-t1.shape.pv.diagonal**2)/width;
+  // Разводим индексы по высоте и до, и после исправления.
+  const lift=rise+16;
+  await write('redLabel',[16,17,21],25,0,rise+6);
+  take.color('W','Зелёный цвет'); await take.frame(14);
+  // Чуть правее конца ветви, чтобы жёлтая ручка и красная линия не закрывали T₂.
+  await write('greenLabel',[16,17,24],13,64,20);
+  await take.mark('labels'); await take.frame(11);
+  take.color('E','Красный цвет'); await take.frame(14);
   await write('greaterLeft',[17,19,23],23);
   take.color('Q','Синий цвет'); await take.frame(12);
   await write('sign',[20],9);
   take.color('W','Зелёный цвет'); await take.frame(14);
-  await write('greaterRight',[16,17,19],8);
-  await take.travel([1070,525],20); take.hud.hidden=true;
-  const graph=await take.snapshot();
-  await take.mark('drawing'); await take.frame(167);
+  await write('greaterRight',[16,17,24],8);
+  await take.travel([1080,422],18); take.hud.hidden=true;
+  await take.mark('mistake'); await take.frame(60);
 
-  const before=[...app.doc.values()], guideY=194, endY=704, shiftY=endY-guideY;
+  // Сохраняем знак и обе части неравенства. Меняем только параметр красной
+  // кривой стандартной ручкой X, затем переносим три штриха её подписи рамкой.
+  tool('X','select','Выделение'); await take.frame(16);
+  await take.tap(at(6*cell,2*cell),31,6);
+  check(app.selection.selected===t1,'Выбрана нижняя красная изотерма');
+  const handle=app.selection.handles().find(h=>h.name==='pvScale').point;
+  await take.mark('pick-isotherm'); await take.frame(12);
+  await take.travel([handle.x,handle.y],18);
+  take.pointer('pointerdown',take.position); await take.frame(10);
+  const fixed=[...app.doc.values()].filter(o=>o!==t1);
+  const d0=t1.shape.pv.diagonal;
+  for(let i=1;i<=78;i++) {
+    const t=i/78, d=d0+(finalDiagonal-d0)*t*t*(3-2*t);
+    take.pointer('pointermove',at(d,d));
+    const current=app.doc.get(t1.id);
+    checkLimits(current);
+    check(Math.abs(current.shape.pv.diagonal-d)<.01,'Квадрат на биссектрисе следует за пером');
+    if(i===45)await take.mark('raising');
+    await take.frame();
+  }
+  await take.mark('raised'); await take.frame(10); take.pointer('pointerup',take.position);
+  const corrected=app.doc.get(t1.id);
+  check(corrected.shape.pv.diagonal>t2.shape.pv.diagonal && fixed.every(o=>app.doc.get(o.id)===o),
+    'Выше зелёной стала та же T₁, остальные объекты не изменились');
+  await take.frame(9); await clear();
+  const label=movements.redLabel.map(id=>app.doc.get(id)), box=bounds(label);
+  await take.travel([box.right+32,box.bottom+17],22);
+  take.pointer('pointerdown',take.position); await take.frame(5);
+  await take.travel([box.left-10,box.top-8],21,true); await take.mark('label-box'); await take.frame(8);
+  take.pointer('pointerup',take.position);
+  check(app.selection.objects.length===3 && label.every(o=>app.selection.objects.includes(o)),'Только подпись T₁');
+  const penGrip=[label[0].ox,label[0].oy+7];
+  await take.travel(penGrip,14); take.pointer('pointerdown',penGrip); await take.frame(7);
+  // Обносим T₁ вокруг T₂ одним непрерывным движением.
+  for(let i=1;i<=50;i++) {
+    const t=i/50, angle=Math.PI*t*t*(3-2*t);
+    take.pointer('pointermove',[penGrip[0]+90*Math.sin(angle),penGrip[1]-lift*(1-Math.cos(angle))/2]);
+    if(i===25)await take.mark('label-passing');
+    await take.frame();
+  }
+  take.pointer('pointerup',take.position); await take.frame(3);
+  check(label.every(o=>{
+    const after=app.doc.get(o.id);
+    return after.ox===o.ox && after.pts===o.pts && Math.abs(after.oy-o.oy+lift)<.01;
+  }) && fixed.every(o=>label.includes(o)||app.doc.get(o.id)===o),'Подпись перенесена к концу T₁, неравенство сохранено');
+  await take.mark('label-moved'); await take.frame(9); await clear();
+  await take.travel([1070,525],22); take.hud.hidden=true;
+  const graph=await take.snapshot();
+  await take.mark('drawing'); await take.frame(75);
+
+  const before=[...app.doc.values()], guideY=140, endY=704, shiftY=endY-guideY;
   const units=before.filter(o=>graphIds.has(o.id));
   check(units.length===20 && units.every(o=>o.bbox.minY>=guideY) &&
     units.filter(o=>o.color===green).length===7 && units.filter(o=>o.color===red).length===7 &&

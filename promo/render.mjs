@@ -115,8 +115,14 @@ async function verifyDocuments(take) {
     const pv=graph.objects.filter(o=>!rest.some(n=>n.id===o.id));
     const axes=pv.find(o=>o.shape?.kind==='coordinates');
     const curves=pv.filter(o=>o.shape?.kind==='hyperbola');
-    if(letter.length!==2 || pv.length!==take.graphObjects || !axes || axes.shape.length!==-axes.shape.height ||
-      curves.length!==2 || curves[0].color!=='#79ad65' || curves[1].color!=='#c9514e' ||
+    const t1=curves.find(o=>o.color==='#c9514e'), t2=curves.find(o=>o.color==='#79ad65');
+    const cell=graph.grid.step;
+    if(letter.length!==2 || pv.length!==take.graphObjects || !axes ||
+      axes.shape.length!==12*cell || axes.shape.height!==-11*cell || curves.length!==2 ||
+      !t1?.shape.pv || !t2?.shape.pv || t1.shape.pv.diagonal<=t2.shape.pv.diagonal ||
+      !curves.every(o=>o.ox===axes.ox && o.oy===axes.oy && o.pts[2]===axes.pts[2] &&
+        Math.abs(Math.max(o.pts[0],o.pts.at(-3))-axes.shape.length)<.01 &&
+        Math.abs(Math.min(o.pts[1],o.pts.at(-2))-axes.shape.height)<.01) ||
       !letter.every(p=>pv.some(o=>o.id===p.id&&o.groups?.includes('letter-P'))) ||
       end.objects.length!==graph.objects.length || !same(end.view,title.view))
       throw Error('Состав или положение объектов PV-графика');
