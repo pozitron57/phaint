@@ -4,7 +4,7 @@
 
 [Русская версия](README.ru.md) · [Download for macOS](https://github.com/pozitron57/phaint/releases/latest)
 
-Phaint (physical paint) is a vector whiteboard for online teaching. Inspired by MyPaint and Xournal++, it includes drawing tools for physics teachers.
+Phaint (Paint for physics) is a vector whiteboard for online teaching. Inspired by MyPaint and Xournal++, it includes drawing tools for physics teachers.
 
 https://github.com/user-attachments/assets/7017a1b9-11e9-455e-ad0d-e97039950ad6
 
