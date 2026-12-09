@@ -75,7 +75,7 @@ const controls = [...panel.querySelectorAll('fieldset:not([hidden]) > label.row'
 if (controls.length !== 4 || app.tool.id !== 'fountain' || !button.classList.contains('active')) {
   throw new Error('У пера должны быть свои четыре ползунка и подсветка кнопки');
 }
-const sample = panel.querySelector('canvas'), before = sample.toDataURL();
+const sample = panel.querySelector('.nib-sample'), before = sample.toDataURL();
 const contrast = controls[1].querySelector('input'), initial = contrast.value;
 contrast.value = '0';
 contrast.dispatchEvent(new Event('input'));

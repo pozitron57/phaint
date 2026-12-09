@@ -1,6 +1,6 @@
 // Отсчёты пера → ось штриха. Касание, движение и обороты используют одну кисть.
 // Предпросмотр и готовый объект получают один профиль нажима и сужения.
-import { type FountainSettings, type PenSettings, widthFactor } from './brush.ts';
+import { type FountainSettings, type PenSettings, penRange, penWidth } from './brush.ts';
 import { PointFilter } from './filter.ts';
 import { FountainNib } from './fountain-nib.ts';
 import type { Pt } from './geom.ts';
@@ -18,7 +18,7 @@ function append(points: number[], x: number, y: number, w: number): void {
   if (x !== points[i] || y !== points[i + 1] || w !== points[i + 2]) points.push(x, y, w);
 }
 
-function taper(points: number[], length: number): void {
+function taper(points: number[], length: number, minWidth: number): void {
   let total = 0;
   for (let i = 3; i < points.length; i += 3) {
     total += Math.hypot(points[i] - points[i - 3], points[i + 1] - points[i - 2]);
@@ -27,7 +27,7 @@ function taper(points: number[], length: number): void {
   for (let i = 0; i < points.length; i += 3) {
     if (i) dist += Math.hypot(points[i] - points[i - 3], points[i + 1] - points[i - 2]);
     const progress = Math.min(dist, total - dist) / length;
-    if (progress < 1) points[i + 2] *= TIP_SCALE + (1 - TIP_SCALE) * Math.sqrt(progress);
+    if (progress < 1) points[i + 2] = minWidth + (points[i + 2] - minWidth) * (TIP_SCALE + (1 - TIP_SCALE) * Math.sqrt(progress));
   }
 }
 
@@ -37,6 +37,7 @@ export class StrokeBuilder {
   private points: number[] = [];
   private readonly widthAt: (pressure: number, speed: number) => number;
   private readonly taperLength: number;
+  private readonly minWidth: number;
   private toWorld: (sx: number, sy: number) => Pt;
   private scale: number;
   private filter = new PointFilter();
@@ -58,10 +59,13 @@ export class StrokeBuilder {
       this.widthAt = pressure => brush.width * Math.max(.12, 1 + brush.pressure*(2*pressure**1.2 - 1));
       this.brush = {brush:'round', nibAngle:this.nib.angle, nibAspect:this.nib.aspect};
       this.taperLength = 0;
+      this.minWidth = 0;
     } else {
       this.brush = {brush:'round'};
       this.filter.configure(brush.smoothing);
-      this.widthAt = (pressure, speed) => brush.width * widthFactor(brush, pressure, speed);
+      const range = penRange(brush);
+      this.minWidth = range.min;
+      this.widthAt = (pressure, speed) => penWidth(range, brush.curve, pressure, brush.speed, speed);
       this.taperLength = brush.taper * TAPER_LEN * brush.width;
     }
   }
@@ -99,12 +103,12 @@ export class StrokeBuilder {
     if (this.nib) return simplify(this.points, 0);
     const points = this.points.slice();
     if (points.length) append(points, this.tipX, this.tipY, this.tipWidth);
-    if (this.taperLength > 0) taper(points, this.taperLength);
+    if (this.taperLength > 0) taper(points, this.taperLength, this.minWidth);
     const contact = simplify(points, SIMPLIFY_TOL / this.scale);
     if (!extra?.length || !contact.length) return contact;
     const forecast = Float32Array.from(extra);
     if (this.taperLength > 0) {
-      for (let i = 2; i < forecast.length; i += 3) forecast[i] *= TIP_SCALE;
+      for (let i = 2; i < forecast.length; i += 3) forecast[i] = this.minWidth + (forecast[i] - this.minWidth) * TIP_SCALE;
     }
     const preview = new Float32Array(contact.length + forecast.length);
     preview.set(contact);

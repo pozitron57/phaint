@@ -1,7 +1,7 @@
 // Касание, короткие движения, огибающая круглой кисти и совпадение штриха до и после отрыва.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { widthFactor, type PenSettings } from '../src/core/brush.ts';
+import { penRange, penWidth, setPenRange, type PenSettings } from '../src/core/brush.ts';
 import { discLoop, penOutline } from '../src/core/outline.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 
@@ -13,7 +13,7 @@ test('лёгкое и сильное касания используют обы�
     const b = new StrokeBuilder({...pen, width}, identity, 1, 50, 25);
     b.add(50, 25, p, 0);
     const live = b.previewPoints();
-    assert.deepEqual(live, Float32Array.of(0, 0, width * widthFactor(pen, p, 0)));
+    assert.deepEqual(live, Float32Array.of(0, 0, penWidth(penRange({...pen, width}), pen.curve, p)));
     b.releaseAt(50, 25);
     assert.deepEqual(b.finish(), live);
   }
@@ -46,7 +46,7 @@ test('маленький оборот в обе стороны и его про�
     b.add(20, 0, .09, 280);
     const line = b.finish()!;
     assert.equal(line.at(-3), 20);
-    assert.ok(line.every((v, i) => i%3 !== 2 || v === Math.fround(pen.width * widthFactor(pen, .09, 0))));
+    assert.ok(line.every((v, i) => i%3 !== 2 || v === Math.fround(penWidth(penRange(pen), pen.curve, .09))));
   }
 });
 
@@ -73,17 +73,31 @@ test('остановка с сильным нажимом сохраняет т�
 });
 
 test('сужение видно до отрыва, прогноз не меняет записанный конец', () => {
-  const b = new StrokeBuilder({...pen, width: 20, taper: .2, smoothing: 0, pressure: 0, speed: 0}, identity, 1, 0, 0);
+  const b = new StrokeBuilder({...pen, width: 20, taper: .2, smoothing: 0, pressure: .8, curve: 0, speed: 0}, identity, 1, 0, 0);
   for (let i = 0; i <= 120; i++) b.add(i, 0, .5, 8*i);
   const pts = b.previewPoints();
-  assert.equal(pts[2], 5);
-  assert.equal(pts.at(-1), 5);
+  assert.equal(pts[2], 8);
+  assert.equal(pts.at(-1), 8);
   assert.equal(Math.max(...pts.filter((_, i) => i%3 === 2)), 20);
   const forecast = b.previewPoints([132, 0, 20]);
   assert.deepEqual(forecast.slice(0, -3), pts);
-  assert.deepEqual(forecast.slice(-3), Float32Array.of(132, 0, 5));
+  assert.deepEqual(forecast.slice(-3), Float32Array.of(132, 0, 8));
   b.releaseAt(120, 0);
   assert.deepEqual(b.finish(), pts);
+});
+
+test('скорость, сужение, прогноз и отрыв сохраняют границы, включая фиксированную толщину', () => {
+  for (const max of [3, 3.5, 14]) {
+    const settings = {...pen, speed: 1, taper: 1, smoothing: 0};
+    setPenRange(settings, 3, max);
+    const b = new StrokeBuilder(settings, identity, 1, 0, 0);
+    for (let i = 0; i < 10; i++) b.add(i*100, 0, i < 5 ? .01 : 1, i*4);
+    const preview = b.previewPoints([910, 0, b.tipWidth]);
+    b.releaseAt(905, 0);
+    for (const pts of [preview, b.finish()!]) {
+      assert.ok(pts.every((v,i) => i%3 !== 2 || (v >= 3 && v <= max)));
+    }
+  }
 });
 
 test('отрыв в новой позиции продлевает видимый след с последней контактной толщиной', () => {

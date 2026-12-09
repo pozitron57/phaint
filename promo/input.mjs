@@ -144,11 +144,13 @@ export class Take {
     for(let i=1;i<points.length;i++)length.push(length[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
     const begin=this.total, steps=duration*4;
     const brush=this.app.settings.pen;
-    check(brush.pressure===1 && brush.curve===0 && brush.speed===0 && brush.smoothing===0,'Пресет ручки для воспроизведения нажима');
+    check(brush.pressure>0 && brush.curve===0 && brush.speed===0 && brush.smoothing===0,'Пресет ручки для воспроизведения нажима');
+    // У перенесённого профиля слабое касание уже имеет ненулевую толщину.
+    const min=brush.width*(1-brush.pressure), span=2*brush.width*brush.pressure;
     let segment=1, previousPressure, p, lastDistance=0;
     const emit=(x,y,w,t)=>{
       p=[origin[0]+scale*x,origin[1]+scale*y];
-      const desired=w*widthScale/(2*this.app.ink.width);
+      const desired=(w*widthScale-min)/span;
       // StrokeBuilder усредняет текущий и предыдущий нажим планшета.
       const input=Math.max(.005,Math.min(1,previousPressure===undefined?desired:2*desired-previousPressure));
       this.pointer(previousPressure===undefined?'pointerdown':'pointermove',p,input,(begin+t*duration)*1000/60);

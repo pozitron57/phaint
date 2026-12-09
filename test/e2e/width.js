@@ -11,7 +11,8 @@ const setWidth = width => {
   input.dispatchEvent(new Event('input', {bubbles:true}));
 };
 test.key('KeyB');
-for (const id of ['pen','line','arrow','coordinates','ellipse','sine','parabola','hyperbola','adiabat','marker']) {
+// Две границы ручки проверяются отдельно в pen-range.
+for (const id of ['line','arrow','coordinates','ellipse','sine','parabola','hyperbola','adiabat','marker']) {
   app.selectTool(id, false);
   const input = slider();
   const max = id === 'marker' ? '240' : '60';

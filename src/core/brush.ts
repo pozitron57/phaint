@@ -1,12 +1,12 @@
 // Настройки ручки и перевод нажатия в толщину линии.
 
 export interface PenSettings {
-  /** Базовая толщина в единицах холста (пиксели при масштабе 100 %). */
+  /** Середина диапазона в единицах холста. По ней считаются курсор и шаг штрихов. */
   width: number;
   color: string;
-  /** 0..1 — насколько нажатие меняет толщину. При 0 нажим не влияет на штрих. */
+  /** Половина размаха в долях width. Вместе с width задаёт обе границы. */
   pressure: number;
-  /** -1..1 — отклик на нажатие: меньше нуля мягче (толще при слабом нажиме), больше — жёстче. */
+  /** -1..1 — жёсткость ручки. При нуле толщина линейно зависит от нажима. */
   curve: number;
   /** 0..1 — сглаживание траектории. */
   smoothing: number;
@@ -28,13 +28,37 @@ export const DEFAULT_NIB_SLANT = 12;
 export const WIDTH_MIN = 0.3;
 export const WIDTH_MAX = 60;
 
-/** Множитель толщины от нажатия p (0..1) и скорости v (экранные px/с). При среднем нажатии равен 1. */
-export function widthFactor(s: PenSettings, p: number, v: number): number {
-  const gamma = Math.pow(3, s.curve);
-  const pc = Math.pow(Math.min(1, Math.max(0, p)), gamma);
-  let f = 1 - s.pressure + 2 * s.pressure * pc;
-  if (s.speed > 0) f *= 1 - 0.6 * s.speed * Math.min(1, v / 1500);
-  return Math.max(0.12, f);
+// Прежняя ручка могла дать двойную толщину. Нижний предел совпадает с контуром пера.
+export const PEN_MIN = .05;
+export const PEN_MAX = 2 * WIDTH_MAX;
+export interface PenRange { min: number; max: number }
+
+/** В профиле остаётся одна пара чисел. Убираем погрешность обратного пересчёта
+ * границ, чтобы при перетаскивании одной ручки не плыла другая. */
+export function penRange(s: PenSettings): PenRange {
+  const bound = (w: number) => Math.round(w * 1e9) / 1e9;
+  return {min: bound(s.width * (1 - s.pressure)), max: bound(s.width * (1 + s.pressure))};
+}
+
+export function setPenRange(s: PenSettings, min: number, max: number): void {
+  min = Math.max(PEN_MIN, Math.min(PEN_MAX, min));
+  max = Math.max(min, Math.min(PEN_MAX, max));
+  s.width = (min + max) / 2;
+  s.pressure = (max - min) / (max + min);
+}
+
+/** Скорость в экранных пикселях в секунду уменьшает только прибавку к минимуму. */
+export function penWidth(range: PenRange, curve: number, p: number, speedEffect = 0, speed = 0): number {
+  const response = Math.min(1, Math.max(0, p)) ** (3 ** curve);
+  const factor = 1 - .6 * speedEffect * Math.min(1, Math.max(0, speed / 1500));
+  return range.min + (range.max - range.min) * response * factor;
+}
+
+/** У края шкалы одна ручка останавливается, вторая продолжает двигаться. */
+export function stepPenRange(s: PenSettings, dir: 1 | -1): void {
+  const {min, max} = penRange(s);
+  const factor = dir > 0 ? 1.1 : 1 / 1.1;
+  setPenRange(s, min * factor, max * factor);
 }
 
 /** Следующая толщина для клавиш «тоньше» / «толще»: шаг около 10 %. */

@@ -6,6 +6,7 @@ import { makeStroke } from '../core/types.ts';
 import { rebuildShape, withShapeBounds, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
 import { h, icon } from './dom.ts';
 import { drawFountainSample } from './fountain-sample.ts';
+import { penRangeControl } from './pen-range.ts';
 
 export class Panel {
   readonly el: HTMLElement;
@@ -51,10 +52,19 @@ export class Panel {
     for (const fn of this.syncs) fn();
   }
 
-  slider(label:LabelKey, min: number, max: number, step: number, get: () => number, set: (v: number) => void, text: (v: number) => string,disabled=()=>false): void {
+  control(control:{el:HTMLElement; sync:()=>void}, active:()=>boolean):void {
+    this.container.append(control.el);
+    this.syncs.push(()=>{if(this.open && active())control.sync();});
+  }
+
+  slider(label:LabelKey, min: number, max: number, step: number, get: () => number, set: (v: number) => void, text: (v: number) => string,disabled=()=>false,ends?:[LabelKey,LabelKey]): void {
     const value = h('span');
     const input = h('input', { type: 'range', min: String(min), max: String(max), step: String(step) });
     const row=h('label', { class: 'row' }, h('div', { class: 'row-label' }, h('span', null, this.label(label)), value), input);
+    if(ends){
+      this.attribute(input,'aria-label',label);
+      row.append(h('div',{class:'scale-labels'},h('span',null,this.label(ends[0])),h('span',null,this.label(ends[1]))));
+    }
     const sync = (): void => {
       input.value = String(get());
       value.textContent = text(get());
@@ -192,15 +202,15 @@ export function brushPanel(app:App):Panel {
     p.choice('panel.presets',{'1.4':'panel.gammaSevenFifths',[String(DEFAULT_GAMMA)]:'panel.gammaFiveThirds'},()=>String(gamma()),v=>app.changeGamma(Number(v)));
   },()=>active('adiabat'));
   p.section('action.tool.space',()=>app.tool.id==='space',()=>p.note('panel.spaceHint'));
-  p.section('panel.width',()=>app.tool.id!=='eraser'&&app.tool.id!=='space'&&app.tool.id!=='fountain'&&!active('marker'),()=>widthControls(60));
+  p.section('panel.width',()=>app.tool.id!=='pen'&&app.tool.id!=='eraser'&&app.tool.id!=='space'&&app.tool.id!=='fountain'&&!active('marker'),()=>widthControls(60));
   p.section('panel.highlighterWidth',()=>active('marker'),()=>widthControls(240));
   p.section('action.tool.pen',()=>app.tool.id==='pen',()=>{
-    const pen=app.settings.pen;
-    p.slider('panel.pressureSensitivity',0,1,.01,()=>pen.pressure,v=>{pen.pressure=v;changed();},percent);
-    p.slider('panel.pressureResponse',-1,1,.02,()=>pen.curve,v=>{pen.curve=v;changed();},v=>v.toFixed(2));
+    const pen=app.settings.pen, fixed=()=>pen.pressure===0;
+    p.control(penRangeControl(pen,()=>app.ink.color,changed),()=>app.tool.id==='pen');
+    p.slider('panel.penHardness',-1,1,.02,()=>pen.curve,v=>{pen.curve=v;changed();},()=>'',fixed,['panel.soft','panel.hard']);
     p.slider('panel.smoothing',0,1,.01,()=>pen.smoothing,v=>{pen.smoothing=v;changed();},percent);
-    p.slider('panel.endTaper',0,1,.01,()=>pen.taper,v=>{pen.taper=v;changed();},percent);
-    p.slider('panel.thinFastStrokes',0,1,.01,()=>pen.speed,v=>{pen.speed=v;changed();},percent);
+    p.slider('panel.endTaper',0,1,.01,()=>pen.taper,v=>{pen.taper=v;changed();},percent,fixed);
+    p.slider('panel.thinFastStrokes',0,1,.01,()=>pen.speed,v=>{pen.speed=v;changed();},percent,fixed);
     p.checkbox('panel.predictStrokeTip',()=>app.settings.input.predict,v=>{app.settings.input.predict=v;changed();});
   });
   p.section('action.tool.fountain',()=>app.tool.id==='fountain',()=>{
