@@ -1,11 +1,12 @@
 // Выдвижные панели настроек рядом с панелью инструментов: «Кисть» и «Фон и сетка».
 // Панель не закрывается при рисовании: можно крутить ползунок и сразу пробовать штрих.
 import { t, type LabelKey } from '../core/language.ts';
+import { NIB_MIN_RATIO, thinRatio, setThinRatio } from '../core/brush.ts';
 import type { App } from '../app.ts';
 import { makeStroke } from '../core/types.ts';
 import { rebuildShape, withShapeBounds, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
 import { h, icon } from './dom.ts';
-import { drawFountainSample } from './fountain-sample.ts';
+import { fountainSamples, nibDirection } from './fountain-sample.ts';
 import { penRangeControl } from './pen-range.ts';
 
 export class Panel {
@@ -52,12 +53,12 @@ export class Panel {
     for (const fn of this.syncs) fn();
   }
 
-  control(control:{el:HTMLElement; sync:()=>void}, active:()=>boolean):void {
-    this.container.append(control.el);
+  control(control:{el:HTMLElement; sync:()=>void}, active:()=>boolean, parent=this.container):void {
+    parent.append(control.el);
     this.syncs.push(()=>{if(this.open && active())control.sync();});
   }
 
-  slider(label:LabelKey, min: number, max: number, step: number, get: () => number, set: (v: number) => void, text: (v: number) => string,disabled=()=>false,ends?:[LabelKey,LabelKey]): void {
+  slider(label:LabelKey, min: number, max: number, step: number, get: () => number, set: (v: number) => void, text: (v: number) => string,disabled=()=>false,ends?:[LabelKey,LabelKey]): HTMLLabelElement {
     const value = h('span');
     const input = h('input', { type: 'range', min: String(min), max: String(max), step: String(step) });
     const row=h('label', { class: 'row' }, h('div', { class: 'row-label' }, h('span', null, this.label(label)), value), input);
@@ -90,6 +91,7 @@ export class Panel {
     window.addEventListener('blur',stop);
     this.syncs.push(sync);
     this.container.append(row);
+    return row;
   }
 
   checkbox(label:LabelKey, get: () => boolean, set: (v: boolean) => void, disabled=()=>false): void {
@@ -145,12 +147,6 @@ export class Panel {
         fold.hidden=!compact || group.hidden;
       }
     });
-  }
-  sample(label:LabelKey,draw:(canvas:HTMLCanvasElement)=>void):void {
-    const canvas=h('canvas',{class:'nib-sample',role:'img'});
-    this.attribute(canvas,'aria-label',label);
-    this.container.append(canvas);
-    this.syncs.push(()=>{if(this.open)draw(canvas);});
   }
   row(build:()=>void):void {
     const parent=this.container,group=h('div',{class:'checks-row'});parent.append(group);this.container=group;
@@ -213,13 +209,21 @@ export function brushPanel(app:App):Panel {
     p.slider('panel.thinFastStrokes',0,1,.01,()=>pen.speed,v=>{pen.speed=v;changed();},percent,fixed);
     p.checkbox('panel.predictStrokeTip',()=>app.settings.input.predict,v=>{app.settings.input.predict=v;changed();});
   });
-  p.section('action.tool.fountain',()=>app.tool.id==='fountain',()=>{
+  const isFountain=()=>app.tool.id==='fountain';
+  p.section('action.tool.fountain',isFountain,()=>{
     const nib=app.settings.fountain;
-    p.sample('panel.handwritingSample',canvas=>{if(app.tool.id==='fountain')drawFountainSample(canvas,nib,app.ink);});
-    widthControls(60);
-    p.slider('panel.nibContrast',0,1,.01,()=>nib.contrast,v=>{nib.contrast=v;changed();},percent);
-    p.slider('panel.nibSlant',-45,45,1,()=>nib.slant,v=>{nib.slant=v;changed();},v=>v+'°');
-    p.slider('panel.pressureSensitivity',0,1,.01,()=>nib.pressure,v=>{nib.pressure=v;changed();},percent);
+    p.control(penRangeControl(nib,()=>app.ink.color,changed),isFountain);
+    p.slider('panel.thinStroke',Math.ceil(NIB_MIN_RATIO*100)/100,1,.01,()=>thinRatio(nib),v=>{setThinRatio(nib,v);changed();},
+      v=>t('panel.ofBroad',{percent:percent(v)}));
+    p.slider('panel.nibHardness',-1,1,.02,()=>nib.curve,v=>{nib.curve=v;changed();},()=>'',
+      ()=>nib.pressure===0,['panel.softNib','panel.hardNib']);
+    // Угол пера отсчитывается по часовой стрелке от направления вниз.
+    // На шкале движение вправо должно отклонять стрелку вправо.
+    const slant=p.slider('panel.nibSlant',-45,45,1,()=>-nib.slant,v=>{nib.slant=-v;changed();},
+      v=>v===0?'0°':t(v<0?'panel.nibLeft':'panel.nibRight',{degrees:Math.abs(v)}),()=>nib.contrast===0);
+    slant.classList.add('nib-slant');
+    p.control(nibDirection(nib),isFountain,slant);
+    p.control(fountainSamples(nib,()=>app.ink),isFountain);
   });
   p.section('panel.stroke',()=>app.tool.id!=='eraser'&&app.tool.id!=='space',()=>{
     p.checkbox('action.style.perTool',()=>app.settings.stylePerTool,v=>app.setStylePerTool(v));

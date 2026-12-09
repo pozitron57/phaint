@@ -14,6 +14,7 @@
 // Все петли одной ориентации, поэтому при заливке nonzero их объединение никогда не даёт дыр.
 
 import { LEGACY_NIB_ASPECT } from './fountain-nib.ts';
+import { NIB_MIN_RATIO, PEN_MIN } from './brush.ts';
 import type { Pt } from './geom.ts';
 
 export type Loops = Float32Array[];
@@ -31,7 +32,7 @@ const SHARP = (100 * Math.PI) / 180;
 /** После уплотнения поворот между соседними точками не больше этого (около 14°). */
 const SUB_ANGLE = 0.25;
 const MAX_SUB = 8;
-const MIN_W = 0.05;
+const MIN_W = PEN_MIN;
 
 /** Круг радиуса r как петля. Обход в ту же сторону, что и у ленты. */
 export function discLoop(cx: number, cy: number, r: number): Float32Array {
@@ -67,7 +68,7 @@ export function strokeOutline(pts: ArrayLike<number>, count: number = Math.floor
 }
 
 export function penOutline(pts: Float32Array): Loops {
-  return outline(pts, pts.length / 3, brushSweep, true, true);
+  return outline(pts, pts.length / 3, (loops, d) => brushSweep(loops, d, MIN_W), true, true);
 }
 
 /** В координатах площадки след пера — огибающая кругов. Прямые между
@@ -79,7 +80,8 @@ export function fountainOutline(pts: Float32Array, angle: number, aspect = LEGAC
     axis.push(c*x + s*y, (c*y - s*x) / aspect, pts[i + 2]);
   }
   const loops: Loops = [];
-  brushSweep(loops, axis);
+  // Минимум на шкале относится к широкому ходу. Поперечный может быть тоньше.
+  brushSweep(loops, axis, MIN_W * NIB_MIN_RATIO);
   for (const loop of loops) for (let i = 0; i < loop.length; i += 2) {
     const x = loop[i], y = loop[i + 1] * aspect;
     loop[i] = c*x - s*y;
@@ -241,9 +243,9 @@ function brushArc(out: number[], x: number, y: number, r: number, angle: number,
 /** След круглой кисти с линейным изменением радиуса между соседними отсчётами.
  * Нормаль к общей касательной составляет с осью угол acos((r0-r1)/расстояние).
  * Если один диск целиком внутри другого, весь переход уже покрыт большим диском. */
-function brushSweep(loops: Loops, d: number[]): void {
+function brushSweep(loops: Loops, d: number[], minWidth: number): void {
   const last = d.length / 3 - 1;
-  const radius = (i: number) => Math.max(MIN_W, d[3 * i + 2]) / 2;
+  const radius = (i: number) => Math.max(minWidth, d[3 * i + 2]) / 2;
   const heading: number[] = [], spread: number[] = [], lengths: number[] = [];
   let first = 0;
   for (let i = 0; i <= last; i++) {

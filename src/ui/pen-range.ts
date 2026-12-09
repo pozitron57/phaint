@@ -1,14 +1,9 @@
 // Одна шкала толщины с двумя ручками. Образец показывает рост нажима слева направо.
-import { PEN_MIN, PEN_MAX, penRange, penWidth, setPenRange, type PenRange, type PenSettings } from '../core/brush.ts';
+import { PEN_MIN, penLimit, penRange, penWidth, setPenRange, type PenRange, type WritingSettings } from '../core/brush.ts';
 import { currentLanguage, t } from '../core/language.ts';
 import { h } from './dom.ts';
 
 type Edge = keyof PenRange;
-
-// Мелким толщинам для письма отдаём больше места, сохраняя весь диапазон широких штрихов.
-const span = Math.log1p(PEN_MAX - PEN_MIN);
-const position = (width: number) => Math.log1p(width - PEN_MIN) / span;
-const thickness = (x: number) => Math.round((PEN_MIN + Math.expm1(span * Math.max(0, Math.min(1, x)))) * 20) / 20;
 
 export function widthLabel(value: number): string {
   return value.toLocaleString(currentLanguage(), {maximumFractionDigits: 2});
@@ -37,9 +32,14 @@ function drawSample(canvas: HTMLCanvasElement, range: PenRange, curve: number, c
   ctx.fill();
 }
 
-export function penRangeControl(pen: PenSettings, color: () => string, changed: () => void) {
+export function penRangeControl(pen: WritingSettings, color: () => string, changed: () => void) {
+  // Мелким толщинам для письма отдаём больше места, сохраняя весь диапазон широких штрихов.
+  const limit = penLimit(pen), span = Math.log1p(limit - PEN_MIN);
+  const position = (width: number) => Math.log1p(width - PEN_MIN) / span;
+  const thickness = (x: number) => Math.round((PEN_MIN + Math.expm1(span * Math.max(0, Math.min(1, x)))) * 20) / 20;
   const title = h('span'), light = h('span'), strong = h('span');
-  const sample = h('canvas', {class:'pen-sample', role:'img'});
+  const fountain = 'contrast' in pen;
+  const sample = fountain ? null : h('canvas', {class:'pen-sample', role:'img'});
   const fill = h('div', {class:'range-fill'});
   const rail = h('div', {class:'range-rail'}, fill);
   const track = h('div', {class:'pen-range'}, rail);
@@ -68,7 +68,7 @@ export function penRangeControl(pen: PenSettings, color: () => string, changed: 
     const commit = () => {
       const text = number.value.trim().replace(',', '.');
       const value = Number(text);
-      if (text && Number.isFinite(value) && value >= PEN_MIN && value <= PEN_MAX &&
+      if (text && Number.isFinite(value) && value >= PEN_MIN && value <= limit &&
           number.value !== widthLabel(penRange(pen)[edge])) set(edge, Math.round(value * 100) / 100);
       number.value = widthLabel(penRange(pen)[edge]);
     };
@@ -78,11 +78,12 @@ export function penRangeControl(pen: PenSettings, color: () => string, changed: 
       if (e.key === 'Escape') { number.value = widthLabel(penRange(pen)[edge]); number.blur(); }
     });
     return (range: PenRange) => {
-      const name = t(edge === 'min' ? 'panel.minimumWidth' : 'panel.maximumWidth');
+      const name = fountain ? t(edge === 'min' ? 'panel.broadLight' : 'panel.broadFirm')
+        : t(edge === 'min' ? 'panel.minimumWidth' : 'panel.maximumWidth');
       input.setAttribute('aria-label', name);
       number.setAttribute('aria-label', name);
       input.min = String(edge === 'min' ? PEN_MIN : range.min);
-      input.max = String(edge === 'min' ? range.max : PEN_MAX);
+      input.max = String(edge === 'min' ? range.max : limit);
       input.value = String(range[edge]);
       if (document.activeElement !== number) number.value = widthLabel(range[edge]);
       thumb.style.left = position(range[edge]) * 100 + '%';
@@ -134,14 +135,15 @@ export function penRangeControl(pen: PenSettings, color: () => string, changed: 
   let lastSample = '';
   function sync(): void {
     const range = penRange(pen);
-    title.textContent = t('panel.widthRange');
+    title.textContent = t(fountain ? 'panel.broadStroke' : 'panel.widthRange');
     light.textContent = t('panel.lightPressure');
     strong.textContent = t('panel.strongPressure');
-    sample.setAttribute('aria-label', t('panel.pressureSample'));
     low(range);
     high(range);
     fill.style.left = position(range.min) * 100 + '%';
     fill.style.right = (1 - position(range.max)) * 100 + '%';
+    if (!sample) return;
+    sample.setAttribute('aria-label', t('panel.pressureSample'));
     const ink = color(), key = [range.min, range.max, pen.curve, ink, window.devicePixelRatio].join('/');
     if (key !== lastSample) {
       drawSample(sample, range, pen.curve, ink);

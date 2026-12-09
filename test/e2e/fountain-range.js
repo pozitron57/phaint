@@ -1,0 +1,97 @@
+// Три образца в узком окне и реальные поперечные сечения штрихов на холсте.
+const {app, test} = window.__phaint;
+const assert = (ok, message) => { if (!ok) throw new Error(message); };
+app.view.reset();
+app.selectTool('fountain', false);
+app.settings.grid.enabled = false;
+test.key('KeyB');
+const panel = app.panels.brush.el;
+const samples = [...panel.querySelectorAll('.nib-sample')];
+const section = samples[0].closest('fieldset');
+const [low, high] = section.querySelectorAll('.range-values input');
+const [ratio, hardness, slant] = section.querySelectorAll('label.row > input');
+const arrow = section.querySelector('.nib-direction g:last-child');
+const change = (el, v) => {
+  el.value = String(v);
+  el.dispatchEvent(new Event('input', {bubbles:true}));
+};
+const edit = (el, v) => {
+  el.focus();
+  el.value = String(v);
+  el.dispatchEvent(new Event('change', {bubbles:true}));
+  el.blur();
+};
+const images = () => samples.map(c => c.toDataURL());
+const shot = async name => {
+  await test.idle();
+  const {x,y,width,height} = panel.getBoundingClientRect();
+  assert(panel.scrollWidth===panel.clientWidth && panel.scrollHeight===panel.clientHeight, 'Панель не помещается в окно');
+  await test.shot(name, {x:Math.floor(x)-6,y:Math.floor(y)-6,width:Math.ceil(width)+12,height:Math.ceil(height)+12});
+};
+assert(samples.length===3 && samples.every((c,i)=>!i || c.getBoundingClientRect().top>=samples[i-1].getBoundingClientRect().bottom),
+  'Три надписи друг под другом');
+edit(low, '2,0'); edit(high, '10');
+change(ratio, .2);
+assert(Math.abs(app.ink.width-6)<1e-8, 'Курсор и шаг штрихов берут середину широкого диапазона');
+const original = images();
+assert(new Set(original).size===3 && section.textContent.includes('20 % от широкого'), 'Ожидались три разных толщины');
+change(hardness, -1);
+const soft = images();
+await shot('soft');
+change(hardness, 1);
+const hard = images();
+await shot('hard');
+for (const i of [0,2]) assert(original[i]===soft[i] && soft[i]===hard[i], 'Жёсткость сдвинула крайние образцы');
+assert(new Set([original[1],soft[1],hard[1]]).size===3, 'Жёсткость должна менять среднюю надпись');
+change(ratio, 1);
+assert(app.settings.fountain.contrast===0 && slant.disabled && images().every((url,i)=>url!==hard[i]), 'При 100 % все направления равноправны');
+assert(low.value==='2' && high.value==='10' && Math.abs(app.ink.width-6)<1e-8, 'Процент тонкого штриха сдвинул границы широкого');
+change(ratio, .2);
+change(slant, 35);
+assert(app.settings.fountain.slant===-35 && section.textContent.includes('35° вправо') &&
+  arrow.getAttribute('transform').startsWith('rotate(-35 ') && images().every((url,i)=>url!==hard[i]), 'Направление широкого хода вправо');
+app.changeLanguage('en');
+app.chooseColor('#ffffff');
+assert(section.textContent.includes('Medium pressure') && section.textContent.includes('35° right') &&
+  samples.every(c=>c.classList.contains('dark-paper')), 'Перевод и видимость белых образцов');
+await shot('white');
+app.changeLanguage('ru');
+app.chooseColor('#315ca8');
+change(slant, -25);
+assert(section.textContent.includes('25° влево') && arrow.getAttribute('transform').startsWith('rotate(25 '), 'Наклон влево');
+test.key('F2');
+assert(low.value==='2,2' && high.value==='11' && document.querySelector('.toast').textContent.includes('2,2–11'), 'F2 меняет обе границы пера');
+test.key('F1');
+assert(low.value==='2' && high.value==='10', 'F1 вернула прежний диапазон');
+edit(low, 10);
+assert(hardness.disabled && new Set(images()).size===1 && !ratio.disabled, 'При равных границах меняется только направление и пропорция');
+await shot('fixed');
+edit(low, 2);
+change(slant, 0);
+change(hardness, 0);
+assert(!hardness.disabled && section.textContent.includes('0°'), 'Вертикальное перо');
+const stroke = (p, vertical) => {
+  const x = vertical ? 424 : 375, y = 130 + p*200;
+  for (let d=0; d<=120; d+=3) test.pointer(d?'pointermove':'pointerdown',x+(vertical?0:d),y+(vertical?d:0),p);
+  test.pointer('pointerup',x+(vertical?0:120),y+(vertical?120:0),0);
+  const o = [...app.doc.values()].at(-1);
+  const angle = (vertical?Math.PI/2:0) - o.nibAngle;
+  return o.pts.at(-1) * Math.hypot(Math.sin(angle), o.nibAspect*Math.cos(angle));
+};
+const widths = [0,.5,1].map(p=>[stroke(p,true),stroke(p,false)]);
+for (const [i,[wide,thin]] of widths.entries()) {
+  assert(Math.abs(wide-(2+4*i)) < .001 && Math.abs(thin-wide*.2) < .001, 'Толщина на холсте '+[i,wide,thin]);
+}
+change(hardness, .64);
+const nib = app.settings.fountain;
+await app.flushSettings();
+const saved = await app.platform.loadSettings();
+assert(saved.fountain.curve===.64 && saved.fountain.width===nib.width && saved.fountain.contrast===nib.contrast, 'Сохранение пресета пера');
+edit(low, '0,05'); edit(high, 216); change(ratio, .06);
+const top = samples[0];
+const pixels = top.getContext('2d').getImageData(0,0,top.width,top.height).data;
+let visible = 0;
+for (let i=0; i<pixels.length; i+=4) if (pixels[i+3]>16 && pixels[i]<130) visible++;
+assert(visible>100, 'На краю шкалы верхняя надпись должна оставаться видимой');
+await shot('extreme');
+return {ok:true, widths};
