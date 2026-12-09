@@ -111,6 +111,44 @@ test('отрыв в новой позиции продлевает видимы�
   assert.deepEqual(pts.slice(-3), Float32Array.of(18, 12, contact.at(-1)!));
 });
 
+test('при ослаблении нажима ширина убывает до кончика без ступеньки на отставании фильтра', () => {
+  const settings = {...pen, curve: .6, smoothing: .39, speed: 0};
+  setPenRange(settings, .8, 7.85);
+  for (const scale of [.5, 1, 4]) {
+    const b = new StrokeBuilder(settings, (x, y) => ({x: y/scale, y: -x/scale}), scale, 0, 0);
+    const samples = [[0,0,.7], [5,-.4,.74], [10,-.7,.76], [13,-.7,.7], [14.5,-.72,.62], [17,-.65,.32]];
+    samples.forEach(([x,y,p], i) => b.add(x, y, p, 16*i));
+    const live = b.previewPoints();
+    assert.deepEqual(live.slice(-3), Float32Array.of(-.65/scale, -17/scale, b.tipWidth));
+    assert.ok(live.at(-4)! > live.at(-1)!, 'последний нажим не должен повторяться на прямом участке');
+    assert.deepEqual(b.previewPoints([0, -20/scale, b.tipWidth]).slice(0,-3), live);
+    assert.deepEqual(b.finish(), live);
+    b.releaseAt(17, -.65);
+    assert.deepEqual(b.finish(), live);
+  }
+});
+
+test('при спаде нажима сохраняются поворот при отрыве и настоящий тонкий отрезок', () => {
+  const settings = {...pen, smoothing: .39, speed: 0, curve: 0};
+  const b = new StrokeBuilder(settings, identity, 1, 0, 0);
+  b.add(0, 0, .8, 0);
+  b.add(8, 0, .8, 16);
+  b.add(16, 0, .2, 32);
+  const live = b.previewPoints();
+  assert.ok(live.at(-4)! > live.at(-1)!);
+  b.releaseAt(16, 6);
+  assert.deepEqual(b.finish(), Float32Array.of(...live, 16, 6, b.tipWidth));
+
+  const thin = new StrokeBuilder(settings, identity, 1, 0, 0);
+  thin.add(0, 0, .8, 0);
+  thin.add(8, 0, .2, 16);
+  thin.add(16, 0, .5, 32); // Сглаженный нажим держится на 0,5.
+  thin.releaseAt(16, 0);
+  const pts = thin.finish()!;
+  assert.equal(pts.at(-4), pts.at(-1));
+  assert.ok(pts.at(-3)! - pts.at(-6)! > 6);
+});
+
 test('короткий след внутри широкого отпечатка даёт один круг без выступов', () => {
   const pts = Float32Array.of(0, 0, 10, 2, 0, 32, 4, 0, 80, 5, 0, 50, 7, 0, 20);
   assert.deepEqual(penOutline(pts), [discLoop(4, 0, 40)]);
