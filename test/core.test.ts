@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Actions, comboLabel, comboOf, normalizeCombo } from '../src/core/actions.ts';
-import { type PenSettings, stepWidth, widthFactor } from '../src/core/brush.ts';
+import { type PenSettings, PEN_MIN, PEN_MAX, penRange, setPenRange, penWidth, stepPenRange, stepWidth } from '../src/core/brush.ts';
 import { Doc } from '../src/core/doc.ts';
 import { PointFilter } from '../src/core/filter.ts';
 import { History } from '../src/core/history.ts';
@@ -78,11 +78,54 @@ test('контур: острый угол рвёт ленту, совпадаю�
 });
 
 test('толщина: нажатие и скорость', () => {
-  const p = pen({ pressure: 0.5, curve: 0 });
-  assert.ok(Math.abs(widthFactor(p, 0.5, 0) - 1) < 1e-9, 'среднее нажатие — базовая толщина');
-  assert.ok(widthFactor(p, 1, 0) > widthFactor(p, 0.1, 0));
-  assert.equal(widthFactor(pen({ pressure: 0 }), 0.9, 0), 1);
-  assert.ok(widthFactor(pen({ speed: 1 }), 0.5, 3000) < 1);
+  const range = {min: 2, max: 10};
+  for (const curve of [-1, -.7, 0, .7, 1]) {
+    assert.equal(penWidth(range, curve, 0), range.min);
+    assert.equal(penWidth(range, curve, 1), range.max);
+    let previous = 0;
+    for (let i = 0; i <= 100; i++) {
+      const width = penWidth(range, curve, i/100);
+      const fast = penWidth(range, curve, i/100, 1, 3000);
+      assert.ok(width > previous && fast >= range.min && fast <= width);
+      previous = width;
+    }
+  }
+  assert.equal(penWidth(range, 0, .5), 6);
+  assert.ok(penWidth(range, -.7, .5) > 6 && penWidth(range, .7, .5) < 6);
+  assert.equal(penWidth(range, 0, .5, 1, 3000), 3.6);
+  assert.equal(penWidth({min: 4, max: 4}, 1, .9, 1, 3000), 4);
+});
+
+test('границы толщины ручки: старые настройки, независимость, одинаковые значения и крайние размеры', () => {
+  const settings = mergeSettings({version: 15, pen: {width: 4.6, pressure: .8, curve: .7, speed: .6}});
+  const p = settings.pen;
+  assert.deepEqual(penRange(p), {min: .92, max: 8.28});
+  assert.equal(p.curve, .7);
+  assert.ok(Math.abs(penWidth(penRange(p), p.curve, .5) - 2.57) < .001);
+  assert.deepEqual(penRange(mergeSettings({version: 15, pen: {width: 4, pressure: 1}}).pen), {min: .48, max: 8});
+  for (const [min,max] of [[.92, 8.28], [2, 2], [PEN_MIN, PEN_MAX], [.2, .22], [100, 110]]) {
+    setPenRange(p, min, max);
+    assert.deepEqual(penRange(p), {min, max});
+    assert.deepEqual(mergeSettings(settings), settings);
+  }
+  for (let i=0; i<1000; i++) setPenRange(p, .05 + i/100, penRange(p).max);
+  assert.equal(penRange(p).max, 110);
+  setPenRange(p, 1.5, 8);
+  stepPenRange(p, 1);
+  assert.deepEqual(penRange(p), {min: 1.65, max: 8.8});
+  stepPenRange(p, -1);
+  assert.deepEqual(penRange(p), {min: 1.5, max: 8});
+  setPenRange(p, PEN_MIN, PEN_MAX);
+  stepPenRange(p, -1);
+  assert.equal(penRange(p).min, PEN_MIN);
+  assert.ok(penRange(p).max < PEN_MAX);
+  setPenRange(p, PEN_MIN, PEN_MAX);
+  stepPenRange(p, 1);
+  assert.equal(penRange(p).max, PEN_MAX);
+  assert.ok(penRange(p).min > PEN_MIN);
+});
+
+test('шаг клавиш толщины у инструментов с одной толщиной', () => {
   assert.ok(stepWidth(2.6, 1) > 2.6 && stepWidth(2.6, -1) < 2.6);
   assert.equal(stepWidth(2.8, 1), 3.1);
   assert.equal(stepWidth(2.85, 1), 3.15);

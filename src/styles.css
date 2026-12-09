@@ -338,8 +338,31 @@ input[type='range'] {
 .panel legend { color:#626875; font-size:12px; }
 .panel fieldset[hidden] { display:none; }
 .panel fieldset:disabled { opacity:.4; }
-.nib-sample { display:block; width:100%; height:auto; background:#f7f9fc; border-radius:6px; }
-.nib-sample.dark-paper { background:#394458; }
+.nib-sample, .pen-sample { display:block; width:100%; height:auto; background:#f7f9fc; border-radius:6px; }
+.nib-sample.dark-paper, .pen-sample.dark-paper { background:#394458; }
+.pen-width { margin:4px 0 14px; }
+.pen-width .row-label { align-items:center; }
+.pen-width .row-label > span { color:var(--ui-text); }
+.range-values { display:flex; align-items:center; gap:3px; color:var(--ui-muted); }
+.range-values input {
+  width:51px; padding:2px; border:1px solid var(--ui-border); border-radius:5px;
+  background:white; color:var(--ui-text); font:inherit; font-variant-numeric:tabular-nums; text-align:center;
+}
+.range-values input:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+.pen-range { display:flex; align-items:center; height:26px; padding:0 8px; margin-bottom:6px; cursor:pointer; touch-action:none; }
+.range-rail { position:relative; flex:1; height:8px; }
+.range-rail::before { content:''; position:absolute; inset:0 -8px; background:#eee; border-radius:5px; box-shadow:inset 0 0 0 1px #0003; }
+.range-fill { position:absolute; inset:0; background:var(--accent); }
+.range-thumb {
+  position:absolute; top:50%; transform:translate(-50%,-50%); width:16px; height:16px;
+  background:var(--accent); border-radius:50%; box-shadow:0 0 0 1px white;
+}
+.range-thumb:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
+.range-thumb input { position:absolute; inset:0; opacity:0; pointer-events:none; }
+.scale-labels { display:flex; justify-content:space-between; color:var(--ui-muted); font-size:12px; }
+.pen-width .scale-labels { margin-top:3px; }
+.row:has(.scale-labels) input { display:block; }
+.row .scale-labels::before { content:''; position:absolute; left:50%; width:1px; height:5px; background:var(--ui-muted); }
 .panel-fold { border-top:1px solid #ddd; margin-top:12px; padding-top:8px; }
 .panel-fold summary { cursor:pointer; color:var(--ui-muted); font-size:12px; }
 .panel-fold fieldset { margin:0; border:0; padding:0; }

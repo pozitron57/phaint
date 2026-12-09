@@ -2,7 +2,7 @@
 import { currentLanguage, setLanguage, t, type Language } from './core/language.ts';
 import { registerActions } from './actions-list.ts';
 import { Actions, type KeyLike } from './core/actions.ts';
-import { stepWidth } from './core/brush.ts';
+import { penRange, stepPenRange, stepWidth } from './core/brush.ts';
 import { ImageSnap } from './core/image-snap.ts';
 import { Doc } from './core/doc.ts';
 import { History } from './core/history.ts';
@@ -22,6 +22,7 @@ import type { Tool } from './tools/tool.ts';
 import { brushCursor, fallbackCursor } from './ui/cursor.ts';
 import { Hud } from './ui/hud.ts';
 import { type Panel, backgroundPanel, brushPanel } from './ui/panels.ts';
+import { widthLabel } from './ui/pen-range.ts';
 import { Toolbar } from './ui/toolbar.ts';
 import { Palette } from './ui/palette.ts';
 import { ShortcutSettings } from './ui/shortcuts.ts';
@@ -159,7 +160,7 @@ export class App {
     this.updateCursor();
     this.tool.settingsChanged?.();
     this.hud.refreshInk();
-    if(this.tool.id==='fountain'&&this.panels.brush.open)this.panels.brush.sync();
+    if((this.tool.id==='pen'||this.tool.id==='fountain')&&this.panels.brush.open)this.panels.brush.sync();
   }
 
   async flushSettings(shared?:SharedSettings): Promise<void> {
@@ -196,9 +197,15 @@ export class App {
   changeWidth(dir: 1 | -1): void {
     if(this.tool instanceof SelectTool && this.tool.objects.length){this.tool.width(dir>0?1.1:1/1.1);return;}
     const brush = this.tool.id === 'eraser' ? this.settings.eraser : this.widthSettings;
-    brush.width = this.tool.id === 'eraser'
-      ? Math.max(2,Math.min(120,Math.round(brush.width*(dir>0 ? 1.1 : 1/1.1)*10)/10)) : this.tool.id==='marker'?Math.max(2,Math.min(240,Math.round(brush.width*(dir>0?1.1:1/1.1)*10)/10)):stepWidth(brush.width,dir);
-    this.hud.toast(`${this.tool.id === 'eraser' ? t('action.tool.eraser') : t('panel.width')} ${brush.width}`);
+    if(brush===this.settings.pen){
+      stepPenRange(this.settings.pen,dir);
+      const {min,max}=penRange(this.settings.pen);
+      this.hud.toast(`${t('panel.width')} ${widthLabel(min)}${min===max?'':'–'+widthLabel(max)}`);
+    }else{
+      brush.width = this.tool.id === 'eraser'
+        ? Math.max(2,Math.min(120,Math.round(brush.width*(dir>0 ? 1.1 : 1/1.1)*10)/10)) : this.tool.id==='marker'?Math.max(2,Math.min(240,Math.round(brush.width*(dir>0?1.1:1/1.1)*10)/10)):stepWidth(brush.width,dir);
+      this.hud.toast(`${this.tool.id === 'eraser' ? t('action.tool.eraser') : t('panel.width')} ${brush.width}`);
+    }
     this.panels.brush.sync();
     this.settingsChanged();
   }
@@ -561,6 +568,8 @@ export class App {
     if (t instanceof Element && t.closest('dialog')) return;
     const field=t instanceof Element?t.closest('input,textarea,select,[contenteditable="true"]'):null;
     if (field) {
+      // Tab переходит между полями и ручками шкалы. Esc в поле отменяет ввод числа.
+      if(field.closest('.pen-width') && (e.code==='Tab'||(e.code==='Escape'&&field.matches('input[type=text]'))))return;
       // Команды окна и файлов доступны из полей настроек; стандартное редактирование
       // текста сохраняется даже при переназначении команд холста на те же клавиши.
       const textCommand=e.metaKey&&!e.ctrlKey&&!e.altKey&&/^Key[ACVXZ]$/.test(e.code);
