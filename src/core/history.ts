@@ -79,6 +79,50 @@ export class History {
     }
   }
 
+  /** Заменить временное представление результата жеста, не добавляя шаг Undo.
+   * Пока Worker считал, результат мог попасть в последующие правки или в Redo.
+   * Для одного исходного объекта нужна одна и та же замена во всей цепочке. */
+  refineGroup(group:object,after:number,changes:ReadonlyMap<number,(o:Obj)=>Obj|null>):void {
+    const cache=new Map<Obj,Obj|null>();
+    const replace=(o:Obj):Obj|null=>{
+      const change=changes.get(o.id);
+      if(!change)return o;
+      if(!cache.has(o))cache.set(o,change(o));
+      return cache.get(o)??null;
+    };
+    const last=this.done.at(-1);
+    if(last?.group===group){
+      const {added,removed}=last.edit;
+      const before=new Set(removed);
+      // Проход по просвету буквы не должен ни менять документ, ни лишать Redo.
+      // Два быстрых прохода могут также полностью стереть один и тот же объект.
+      if(added.every(o=>{const next=replace(o);return !next||before.delete(next);})&&!before.size){
+        this.cancelGroup(group);return;
+      }
+    }
+    const update=(entry:Entry)=>{
+      const old=entry.edit;
+      if(!old.added.some(o=>replace(o)!==o)&&!old.removed.some(o=>replace(o)!==o))return;
+      const remap=(objects:readonly Obj[])=>objects.map(replace).filter(o=>o!==null);
+      const edit={added:remap(old.added),removed:remap(old.removed)};
+      this.memory.retain(edit);this.memory.release(old);entry.edit=edit;
+    };
+    // Номера состояний растут даже после отмены и начала новой ветви.
+    for(let i=this.done.length-1;i>=0&&this.done[i].after>=after;i--)update(this.done[i]);
+    for(const entries of [this.undone,last?.redoBefore??[]]){
+      for(const entry of entries){if(entry.after<after)break;update(entry);}
+    }
+    const added:Obj[]=[],removed:Obj[]=[];
+    for(const id of changes.keys()){
+      const o=this.doc.get(id);if(!o)continue;
+      const next=replace(o);if(next===o)continue;
+      removed.push(o);if(next)added.push(next);
+    }
+    this.endGroup(group);
+    if(!last?.group)this.trim();
+    if(removed.length)this.doc.apply(added,removed);
+  }
+
   cancelGroup(group: object): void {
     const entry = this.done.at(-1);
     if (entry?.group !== group) return;

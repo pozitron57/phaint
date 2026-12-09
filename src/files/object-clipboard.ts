@@ -12,13 +12,18 @@ export class ObjectClipboard {
   constructor(app:App){this.app=app;}
   async copy(cut=false):Promise<void>{
     if(this.busy||this.app.input.blocked)return;
-    this.app.input.finishCurrent();const objects=this.app.selection?.objects;
+    this.app.input.finishCurrent();let objects=this.app.selection?.objects;
     if(!objects?.length){this.app.hud.toast(t('file.selectBeforeCopy'));return;}
     const generation=this.app.files.generation;
     this.busy=true;
     let done!:()=>void;this.copying=new Promise(resolve=>{done=resolve;});
     try{
       this.app.platform.clipboardCopy(true);
+      if(this.app.vectorEraser.pending){
+        objects=await this.app.vectorEraser.resolveSnapshot(objects);
+        if(this.app.files.generation!==generation)return;
+        if(!objects.length)return;
+      }
       const data=this.app.files.selectionSnapshot(objects);data.grid={...data.grid,save:false};
       const svg=await this.app.files.worker.run<string>('svg',data);
       await this.app.platform.writeClipboardSvg(svg);

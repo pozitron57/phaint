@@ -32,6 +32,9 @@ const configs = [
   { ...node, entryPoints: ['electron/pdf-compose-worker.ts'], outfile: 'dist/pdf-compose-worker.cjs' },
   { ...common, entryPoints: ['src/main.ts'], outfile: 'dist/renderer/app.js', platform: 'browser', format: 'iife', target: 'es2022' },
   { ...common, entryPoints: ['src/files/worker.ts'], outfile: 'dist/renderer/document-worker.js', platform: 'browser', format: 'iife', target: 'es2022' },
+  // PathKit загружается только после стирания контура. Встроенный WASM работает и через file://.
+  { ...common, entryPoints: ['src/files/eraser-worker.ts'], outfile: 'dist/renderer/eraser-worker.js', platform: 'browser', format: 'iife', target: 'es2022',
+    loader:{'.wasm':'binary'}, define:{process:'undefined'}, minify:true },
   { ...common, plugins:[locales], entryPoints: ['src/files/svg-optimize.ts'], outfile: 'dist/renderer/svg-optimize.js', platform: 'browser', format: 'esm', target: 'es2022', minify:true },
   { ...common, plugins:[locales], entryPoints: ['src/files/pdf-render.ts'], outfile: 'dist/renderer/pdf-render.js', platform:'browser',format:'esm',target:'es2022',minify:true },
   { ...common, plugins:[locales,lazySvg,{name:'mupdf',setup(build){build.onResolve({filter:/^mupdf$/},()=>({path:'./mupdf/mupdf.js',external:true}));}}], entryPoints:['src/files/pdf-svg.ts'],outfile:'dist/renderer/pdf-svg.js',platform:'browser',format:'esm',target:'es2022',minify:true },

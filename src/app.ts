@@ -18,6 +18,7 @@ import { SpaceTool } from './tools/space.ts';
 import { makeImage } from './core/types.ts';
 import { inheritImage, prepareObjects } from './view/draw.ts';
 import { EraserTool } from './tools/eraser.ts';
+import { VectorEraser } from './tools/vector-eraser.ts';
 import type { Tool } from './tools/tool.ts';
 import { brushCursor, fallbackCursor } from './ui/cursor.ts';
 import { Hud } from './ui/hud.ts';
@@ -47,6 +48,7 @@ function byId<T extends HTMLElement>(id: string): T {
 
 export class App {
   readonly clipboard=new ObjectClipboard(this);
+  readonly vectorEraser=new VectorEraser();
   readonly imageText=new ImageText(this);
   readonly platform: Platform;
   readonly settings: Settings;
@@ -528,6 +530,7 @@ export class App {
 
   /** Вызывается вводом, когда штрих начался или закончился. */
   onDrawing(on: boolean): void {
+    this.vectorEraser.drawingChanged(on);
     this.updateCursor();
     if (!on) this.toolbar.update();
   }
