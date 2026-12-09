@@ -46,6 +46,7 @@ export class StrokeBuilder {
   private pressure = 0;
   private tipX = 0;
   private tipY = 0;
+  private lift?: Pt;
   tipWidth = 0;
 
   constructor(brush: WritingSettings, toWorld: (sx: number, sy: number) => Pt, scale: number, sx: number, sy: number) {
@@ -95,15 +96,25 @@ export class StrokeBuilder {
   /** Pointerup сообщает только положение. Продлеваем уже показанный след с его последним нажимом. */
   releaseAt(sx: number, sy: number): void {
     if (!this.points.length) return;
-    if (!this.nib) append(this.points, this.tipX, this.tipY, this.tipWidth);
+    if (!this.nib) {
+      this.lift = this.toWorld(sx, sy);
+      return;
+    }
     this.setTip(sx, sy);
-    this.nib?.release(this.points, this.tipX, this.tipY, this.tipWidth);
+    this.nib.release(this.points, this.tipX, this.tipY, this.tipWidth);
   }
 
   previewPoints(extra?: ArrayLike<number>): Float32Array {
     if (this.nib) return simplify(this.points, 0);
-    const points = this.points.slice();
-    if (points.length) append(points, this.tipX, this.tipY, this.tipWidth);
+    // Последняя точка фильтра лежит на отрезке от предыдущей к кончику.
+    // При спаде нажима ведём сужение до самого контакта. Дублирование новой
+    // толщины в отстающей точке оставляло короткую ступеньку. Саму ось храним
+    // целиком на случай, если движение продолжится.
+    const n = this.points.length;
+    const falling = n >= 6 && this.tipWidth < this.points[n - 4];
+    const points = this.points.slice(0, falling ? n - 3 : n);
+    if (n) append(points, this.tipX, this.tipY, this.tipWidth);
+    if (this.lift) append(points, this.lift.x - this.ox, this.lift.y - this.oy, this.tipWidth);
     if (this.taperLength > 0) taper(points, this.taperLength, this.minWidth);
     const contact = simplify(points, SIMPLIFY_TOL / this.scale);
     if (!extra?.length || !contact.length) return contact;

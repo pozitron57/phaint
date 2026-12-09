@@ -42,4 +42,26 @@ assert(mislabeled.pts.at(-1)>12&&mislabeled.ox+mislabeled.pts.at(-3)===520,'От
 test.key('KeyZ');assert(app.doc.size===3,'Отмена обычной мыши не сохранила остальные штрихи');
 test.key('KeyY');assert(app.doc.size===4&&same(mouse,[...app.doc.values()].at(-1)),'Повтор изменил штрих');
 await test.idle();await test.shot('pressure');
-return {ok:true,objects:app.doc.size,pressureWidth:[Math.min(...w),Math.max(...w)],mouseWidth:widths(mouse)[0]};
+
+// Короткий выход из нижней дуги цифры. Сглаженная ось отстаёт от кончика,
+// пока нажим убывает. Проверяем записанный след и вид при сильном увеличении.
+app.view.restore({x:app.view.width/(2*app.view.dpr),y:app.view.height/(2*app.view.dpr),scale:1,rotSteps:0});
+Object.assign(app.settings.pen,{width:4.325,pressure:7.05/8.65,curve:.6,smoothing:.39,taper:0,speed:0});
+app.settings.input.predict=false;
+const tail=[[0,0,.7],[5,-1,.74],[10,-1,.76],[13,-1,.7],[15,-1,.62],[17,-1,.32]];
+tail.forEach(([x,y,p],i)=>live.dispatchEvent(event(i?'pointermove':'pointerdown','pen',600+x,540+y,p,2000+16*i)));
+await test.frames(2);
+const preview=app.tool.builder.previewPoints();
+live.dispatchEvent(event('pointerup','pen',617,539,0,2100));
+await test.idle();
+const end=[...app.doc.values()].at(-1);
+assert(same(end,{pts:preview}),'При отрыве изменился кончик штриха');
+assert(end.pts.at(-3)===17&&end.pts.at(-2)===-1,'Укорочен последний участок');
+assert(end.pts.at(-4)>end.pts.at(-1),'В конце штриха повторился последний нажим');
+const svg=await app.files.worker.run('svg',app.files.snapshot());
+const restored=await app.files.worker.run('native',svg);
+assert(same(end,restored.objects.find(o=>o.id===end.id)),'При сохранении изменилось сужение штриха');
+app.view.restore({x:608.5,y:539.5,scale:20,rotSteps:0});
+await test.idle();
+await test.shot('tip',{x:Math.round(app.view.width/app.view.dpr/2)-240,y:Math.round(app.view.height/app.view.dpr/2)-85,width:480,height:170});
+return {ok:true,objects:app.doc.size,pressureWidth:[Math.min(...w),Math.max(...w)],mouseWidth:widths(mouse)[0],tip:widths(end).slice(-2)};
