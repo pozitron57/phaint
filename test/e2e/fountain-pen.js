@@ -72,16 +72,10 @@ test.key('KeyB');
 const panel = app.panels.brush.el;
 const controls = [...panel.querySelectorAll('fieldset:not([hidden]) > label.row')]
   .filter(row => !row.closest('details'));
-if (controls.length !== 4 || app.tool.id !== 'fountain' || !button.classList.contains('active')) {
-  throw new Error('У пера должны быть свои четыре ползунка и подсветка кнопки');
+if (controls.length !== 3 || !panel.querySelector('fieldset:not([hidden]) .pen-range') ||
+    app.tool.id !== 'fountain' || !button.classList.contains('active')) {
+  throw new Error('У пера должны быть диапазон, три ползунка и подсветка кнопки');
 }
-const sample = panel.querySelector('.nib-sample'), before = sample.toDataURL();
-const contrast = controls[1].querySelector('input'), initial = contrast.value;
-contrast.value = '0';
-contrast.dispatchEvent(new Event('input'));
-if (app.settings.fountain.contrast !== 0 || before === sample.toDataURL()) throw new Error('Контраст должен сразу менять образец');
-contrast.value = initial;
-contrast.dispatchEvent(new Event('input'));
 const details = panel.querySelector('details');
 if (details.hidden || details.open) throw new Error('Настройки рисунка линии у пера должны быть свёрнуты');
 details.querySelector('summary').click();

@@ -1,6 +1,6 @@
 // Настройки инструментов и интерфейса. Старые файлы настроек дополняются новыми значениями.
 import { isLanguage, type Language } from './language.ts';
-import { DEFAULT_NIB_SLANT, PEN_MIN, PEN_MAX, penRange, setPenRange, type FountainSettings, type PenSettings } from './brush.ts';
+import { DEFAULT_NIB_SLANT, PEN_MIN, broadFactor, penLimit, penRange, setPenRange, type FountainSettings, type PenSettings } from './brush.ts';
 import { DEFAULT_ARROW_HEAD, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle, type ShapeKind } from './shapes.ts';
 import { validCombo, normalizeCombo } from './actions.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
@@ -60,9 +60,9 @@ export const DEFAULT_COLOR_CYCLE=PALETTE.slice(0,3);
 const style=():InkStyle=>({color:PALETTE[0],dashed:false,dotted:false,dotSpacing:3,dashLength:4,dashGap:3,round:true});
 const ink=():InkSettings=>({width:2.6,...style()});
 export function defaultSettings():Settings {
-  return {version:16,writingTool:'pen',language:null,startFullscreen:false,
+  return {version:17,writingTool:'pen',language:null,startFullscreen:false,
     saveSvgVersion:DEFAULT_SVG_VERSION,svgVersion:DEFAULT_SVG_VERSION,
-    stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),fountain:{...ink(),pressure:.5,contrast:.8,slant:DEFAULT_NIB_SLANT},
+    stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),fountain:{...ink(),pressure:.5,curve:0,contrast:.8,slant:DEFAULT_NIB_SLANT},
     pen:{...ink(),pressure:.5,curve:0,smoothing:.25,taper:0,speed:0},
     line:ink(),arrow:{...ink(),...DEFAULT_ARROW_HEAD,both:false,doubleHead:{...DEFAULT_ARROW_HEAD}},ellipse:ink(),
     rectangle:{...ink(),cornerRound:0,filled:false},
@@ -82,22 +82,26 @@ export function mergeSettings(raw:unknown):Settings {
     merge(base.fountain,profile?.pen);
     if((profile?.pen as {fountain?:boolean}|undefined)?.fountain===true)base.writingTool='fountain';
   }
-  merge(base,raw);base.version=16;
-  const pen=base.pen;
-  pen.pressure=Math.max(0,Math.min(1,pen.pressure));
-  pen.curve=Math.max(-1,Math.min(1,pen.curve));
-  pen.speed=Math.max(0,Math.min(1,pen.speed));
-  // До v16 нижний порог составлял 12 % прежней базовой толщины даже при полном влиянии нажима.
-  if((profile?.version??0)<16){
-    pen.width=Math.max(.3,Math.min(60,pen.width));
-    if(pen.pressure>.88)setPenRange(pen,.12*pen.width,pen.width*(1+pen.pressure));
-  }
-  const {min,max}=penRange(pen);
-  if(min<PEN_MIN||max>PEN_MAX)setPenRange(pen,min,max);
+  merge(base,raw);base.version=17;
   if(base.writingTool!=='fountain')base.writingTool='pen';
+  base.pen.speed=Math.max(0,Math.min(1,base.pen.speed));
   base.fountain.contrast=Math.max(0,Math.min(1,base.fountain.contrast));
   base.fountain.slant=Math.max(-45,Math.min(45,base.fountain.slant));
-  base.fountain.pressure=Math.max(0,Math.min(1,base.fountain.pressure));
+  const version=profile?.version??0;
+  // Раньше у пера был постоянный показатель 1,2 независимо от жёсткости ручки.
+  if(version<17 && (profile?.fountain || version<15 && profile?.pen))base.fountain.curve=Math.log(1.2)/Math.log(3);
+  for(const brush of [base.pen,base.fountain]){
+    brush.pressure=Math.max(0,Math.min(1,brush.pressure));
+    brush.curve=Math.max(-1,Math.min(1,brush.curve));
+    // У старых профилей минимум был ограничен 12 % базовой толщины.
+    if(version<(brush===base.pen?16:17)){
+      brush.width=Math.max(.3,Math.min(60,brush.width));
+      const width=brush.width*broadFactor(brush);
+      if(brush.pressure>.88)setPenRange(brush,.12*width,width*(1+brush.pressure));
+    }
+    const {min,max}=penRange(brush);
+    if(min<PEN_MIN||max>penLimit(brush))setPenRange(brush,min,max);
+  }
   const cycle=Array.isArray(profile?.colorCycle)
     ?profile.colorCycle.filter(color=>typeof color==='string'&&/^#[\da-f]{6}$/i.test(color)).map(color=>color.toLowerCase()):[];
   base.colorCycle=cycle.length?cycle:[...DEFAULT_COLOR_CYCLE];
@@ -114,7 +118,7 @@ export function mergeSettings(raw:unknown):Settings {
   if(!raw||typeof raw!=='object'||Number((raw as {version?:number}).version??0)<8)base.input.predict=false;base.palette=[...PALETTE];
   const old:Record<string,string>={'#3f6fb5':PALETTE[0],'#4d9160':PALETTE[1],'#2f3136':'#000000'};
   for(const id of ['sharedStyle','pen','fountain','line','arrow','coordinates','ellipse','rectangle','sine','parabola','hyperbola','adiabat','marker'] as const){
-    const b=base[id];if('width' in b&&id!=='pen')b.width=Math.min(id==='marker'?240:60,Math.max(.3,b.width));
+    const b=base[id];if('width' in b&&id!=='pen'&&id!=='fountain')b.width=Math.min(id==='marker'?240:60,Math.max(.3,b.width));
     if((profile?.version??0)<14)b.color=old[b.color]??b.color;
     if(!/^#[\da-f]{6}$/i.test(b.color))b.color=PALETTE[0];
     b.dashLength=Math.min(40,Math.max(.5,b.dashLength));b.dashGap=Math.min(40,Math.max(.5,b.dashGap));

@@ -1,4 +1,4 @@
-// Настройки ручки и перевод нажатия в толщину линии.
+// Настройки ручки и пера, перевод нажима в толщину линии.
 
 export interface PenSettings {
   /** Середина диапазона в единицах холста. По ней считаются курсор и шаг штрихов. */
@@ -18,11 +18,15 @@ export interface PenSettings {
 
 /** Параметры письма пером. Наклон задаёт направление широкого хода на планшете. */
 export interface FountainSettings {
+  /** Базовая ширина отпечатка. Раскрывшееся перо оставляет более широкий след. */
   width: number;
   pressure: number;
+  curve: number;
   contrast: number;
   slant: number;
 }
+
+export type WritingSettings = PenSettings | FountainSettings;
 
 export const DEFAULT_NIB_SLANT = 12;
 export const WIDTH_MIN = 0.3;
@@ -33,17 +37,43 @@ export const PEN_MIN = .05;
 export const PEN_MAX = 2 * WIDTH_MAX;
 export interface PenRange { min: number; max: number }
 
-/** В профиле остаётся одна пара чисел. Убираем погрешность обратного пересчёта
- * границ, чтобы при перетаскивании одной ручки не плыла другая. */
-export function penRange(s: PenSettings): PenRange {
-  const bound = (w: number) => Math.round(w * 1e9) / 1e9;
-  return {min: bound(s.width * (1 - s.pressure)), max: bound(s.width * (1 + s.pressure))};
+// Толщина прямого хода поперёк пера и вдоль направления раскрытия
+// при полном контрасте, в долях базовой ширины отпечатка.
+export const NIB_ACROSS = .1, NIB_DOWN = 1.8;
+export const NIB_MIN_RATIO = NIB_ACROSS / NIB_DOWN;
+
+export function broadFactor(s: WritingSettings): number {
+  return 'contrast' in s ? 1 + (NIB_DOWN - 1) * s.contrast : 1;
 }
 
-export function setPenRange(s: PenSettings, min: number, max: number): void {
-  min = Math.max(PEN_MIN, Math.min(PEN_MAX, min));
-  max = Math.max(min, Math.min(PEN_MAX, max));
-  s.width = (min + max) / 2;
+export function thinRatio(s: FountainSettings): number {
+  return (1 - (1 - NIB_ACROSS) * s.contrast) / broadFactor(s);
+}
+
+export function setThinRatio(s: FountainSettings, ratio: number): void {
+  const broad = s.width * broadFactor(s);
+  ratio = Math.min(1, Math.max(NIB_MIN_RATIO, ratio));
+  s.contrast = (1 - ratio) / (1 - NIB_ACROSS + (NIB_DOWN - 1) * ratio);
+  s.width = broad / broadFactor(s);
+}
+
+export function penLimit(s: WritingSettings): number {
+  return 'contrast' in s ? PEN_MAX * NIB_DOWN : PEN_MAX;
+}
+
+/** В профиле остаётся одна пара чисел. Убираем погрешность обратного пересчёта
+ * границ, чтобы при перетаскивании одной ручки не плыла другая. */
+export function penRange(s: WritingSettings): PenRange {
+  const bound = (w: number) => Math.round(w * 1e9) / 1e9;
+  const width = s.width * broadFactor(s);
+  return {min: bound(width * (1 - s.pressure)), max: bound(width * (1 + s.pressure))};
+}
+
+export function setPenRange(s: WritingSettings, min: number, max: number): void {
+  const limit = penLimit(s);
+  min = Math.max(PEN_MIN, Math.min(limit, min));
+  max = Math.max(min, Math.min(limit, max));
+  s.width = (min + max) / (2 * broadFactor(s));
   s.pressure = (max - min) / (max + min);
 }
 
@@ -55,7 +85,7 @@ export function penWidth(range: PenRange, curve: number, p: number, speedEffect 
 }
 
 /** У края шкалы одна ручка останавливается, вторая продолжает двигаться. */
-export function stepPenRange(s: PenSettings, dir: 1 | -1): void {
+export function stepPenRange(s: WritingSettings, dir: 1 | -1): void {
   const {min, max} = penRange(s);
   const factor = dir > 0 ? 1.1 : 1 / 1.1;
   setPenRange(s, min * factor, max * factor);

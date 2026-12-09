@@ -1,11 +1,12 @@
 // Упругое перо. Ход вниз раскрывает перо, обратный ход оставляет тонкую линию.
 // В документ попадают обычные тройки x, y, w с уже рассчитанной толщиной.
-import { DEFAULT_NIB_SLANT, type FountainSettings } from './brush.ts';
+import { DEFAULT_NIB_SLANT, NIB_ACROSS, NIB_DOWN, type FountainSettings } from './brush.ts';
 import { PointFilter } from './filter.ts';
 import type { Pt } from './geom.ts';
 
 /** Отпечаток из SVG версии 12, в которой сохранялся только угол площадки. */
 export const LEGACY_NIB_ASPECT = .22;
+const NIB_UP = .2;
 
 /** Направление последнего реального шага и касательная в его конце. */
 interface NibMotion {
@@ -52,7 +53,7 @@ export class FountainNib {
     this.aspect = 1 - .35 * this.contrast;
     this.fineOpening = 1 - .75*this.contrast;
     // Радиус вписанного круга самого тонкого отпечатка на единицу ширины.
-    this.contactRadius = this.aspect*(1 - .90*this.contrast)/2;
+    this.contactRadius = this.aspect*(1 - (1 - NIB_ACROSS)*this.contrast)/2;
     this.filter.configure(.34);
     this.opening = this.fineOpening;
     this.bias = Math.min(this.aspect, .78*this.contrast);
@@ -148,7 +149,7 @@ export class FountainNib {
     // Величины задают видимую толщину поперёк движения. Деление на проекцию
     // площадки сохраняет тонкий росчерк и на горизонтали, и на подъёме.
     const down = Math.max(0, Math.min(pull, meanPull + .12));
-    const flex = .10 + .10*pull*pull + 1.60*spread*down*down;
+    const flex = NIB_ACROSS + (NIB_UP - NIB_ACROSS)*pull*pull + (NIB_DOWN - NIB_UP)*spread*down*down;
     const target = (1 + this.contrast*(flex - 1)) / footprint;
     const response = this.response * (target < opening ? .65 : 1);
     const openingAt = (d: number) => target + (opening - target) * Math.exp(-d / response);

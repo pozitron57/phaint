@@ -276,7 +276,8 @@ test('прежний флажок и назначение I переходят �
   const pen = {fountain: true, width: 3.15, pressure: .53, curve: .70, taper: .07, speed: .60, color: '#743151'};
   const s = mergeSettings({version: 14, pen, keys});
   assert.equal(s.writingTool, 'fountain');
-  assert.deepEqual(s.fountain, {...defaultSettings().fountain, width: 3.15, pressure: .53, color: '#743151'});
+  const curve = Math.log(1.2)/Math.log(3);
+  assert.deepEqual(s.fountain, {...defaultSettings().fountain, width: 3.15, pressure: .53, curve, color: '#743151'});
   assert.equal(s.pen.taper, .07);
   assert.deepEqual(s.keys, {'tool.fountain': ['KeyJ']});
   s.pen.width = 12;
@@ -286,7 +287,7 @@ test('прежний флажок и назначение I переходят �
   const explicit = mergeSettings({version: 14, keys: {...keys, 'tool.fountain': []}});
   assert.deepEqual(explicit.keys, {'tool.fountain': []});
   const bounded = mergeSettings({fountain: {width: .01, contrast: 4, slant: -90, pressure: -1}});
-  assert.deepEqual(bounded.fountain, {...defaultSettings().fountain, width: .3, contrast: 1, slant: -45, pressure: 0});
+  assert.deepEqual(bounded.fountain, {...defaultSettings().fountain, width: .3, contrast: 1, slant: -45, pressure: 0, curve});
 });
 
 test('цвет и штрих: перенос старых пресетов и независимое сохранение обоих режимов', () => {

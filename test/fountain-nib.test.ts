@@ -3,11 +3,88 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strokeIntersectsSweep } from '../src/core/hit.ts';
 import { makeStroke } from '../src/core/types.ts';
-import { defaultSettings } from '../src/core/settings.ts';
+import { penRange, penWidth, setPenRange, setThinRatio, thinRatio, stepPenRange } from '../src/core/brush.ts';
+import { defaultSettings, mergeSettings } from '../src/core/settings.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 
 const pen = {...defaultSettings().fountain, width: 4, pressure: 1};
 const identity = (x: number, y: number) => ({x, y});
+
+test('перенос профиля пера сохраняет раскрытие, пропорцию и прежнюю кривую нажима', () => {
+  const old = {width: 3.8, pressure: .61, contrast: .79, slant: 15};
+  const s = mergeSettings({version: 16, fountain: old});
+  const nib = s.fountain;
+  assert.equal(s.version, 17);
+  assert.deepEqual(penRange(nib), {min: 2.418624, max: 9.984576});
+  assert.ok(Math.abs(thinRatio(nib) - .289/1.632) < 1e-9);
+  for (const p of [0, .1, .5, .82, 1]) {
+    const previous = old.width * (1 + old.pressure*(2*p**1.2 - 1));
+    const b = new StrokeBuilder(nib, identity, 1, 0, 0);
+    b.add(0, 0, p, 1);
+    assert.ok(Math.abs(b.tipWidth - previous) < 1e-8);
+  }
+  assert.deepEqual(mergeSettings(s), s);
+  const high = mergeSettings({version: 16, fountain:{width:60, pressure:1, contrast:1}});
+  assert.deepEqual(penRange(high.fountain), {min:12.96, max:216});
+  assert.deepEqual(mergeSettings(high), high);
+  for (const [min,max] of [[2,8],[6,6],[.05,216],[170,205]]) {
+    setPenRange(nib, min, max);
+    for (const ratio of [.06, .2, .75, 1]) {
+      setThinRatio(nib, ratio);
+      assert.deepEqual(penRange(nib), {min,max});
+      assert.ok(Math.abs(thinRatio(nib) - ratio) < 1e-9);
+      assert.deepEqual(mergeSettings(s), s);
+    }
+  }
+  setPenRange(nib, 2, 8);
+  setThinRatio(nib, .25);
+  stepPenRange(nib, 1);
+  assert.deepEqual(penRange(nib), {min:2.2,max:8.8});
+  assert.ok(Math.abs(thinRatio(nib)-.25) < 1e-9);
+});
+
+test('поперёк движения толщина равна заданной доле широкого штриха при любом нажиме и наклоне', () => {
+  const nib = defaultSettings().fountain;
+  setPenRange(nib, 2, 10);
+  const measure = (a: number, pressure: number) => {
+    const b = new StrokeBuilder(nib, identity, 1, 0, 0);
+    const dx = Math.cos(a), dy = Math.sin(a);
+    for (let d=0; d<=180; d+=2) b.add(dx*d, dy*d, pressure, d*3);
+    const pts = b.finish()!;
+    // Проекция последнего эллиптического отпечатка на нормаль к штриху.
+    const angle = a - b.brush.nibAngle!;
+    return pts.at(-1)! * Math.hypot(Math.sin(angle), b.brush.nibAspect! * Math.cos(angle));
+  };
+  for (const slant of [-45, 0, 15, 45]) {
+    nib.slant = slant;
+    const axis = slant*Math.PI/180 + Math.PI/2;
+    for (const ratio of [.06, .25, 1]) {
+      setThinRatio(nib, ratio);
+      for (const curve of [-1,0,1]) {
+        nib.curve = curve;
+        for (const p of [0,.5,1]) {
+          const wide = penWidth({min:2,max:10}, curve, p);
+          assert.ok(Math.abs(measure(axis, p) - wide) < 1e-4);
+          assert.ok(Math.abs(measure(axis - Math.PI/2, p) - wide*ratio) < 1e-4);
+        }
+      }
+    }
+  }
+});
+
+test('тонкий контур сохраняет 20 % даже на нижней границе широкого штриха', () => {
+  const nib = {...defaultSettings().fountain, slant:0};
+  setPenRange(nib, .05, 5);
+  setThinRatio(nib, .2);
+  const b = new StrokeBuilder(nib, identity, 1, 0, 0);
+  for (let x=0; x<=40; x++) b.add(x, 0, 0, 5*x);
+  const stroke = {...makeStroke(1, 1, 0, 0, b.finish()!, '#000'), ...b.brush};
+  for (const sign of [-1,1]) {
+    const inside = {x:30,y:sign*.0049}, outside = {x:30,y:sign*.0051};
+    assert.ok(strokeIntersectsSweep(stroke, inside, inside, 0));
+    assert.ok(!strokeIntersectsSweep(stroke, outside, outside, 0));
+  }
+});
 
 test('нисходящий ход шире обратного и поперечного, также на повёрнутом холсте', () => {
   for (const [scale, toWorld] of [
