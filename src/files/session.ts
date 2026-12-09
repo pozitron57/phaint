@@ -101,7 +101,7 @@ export class DocumentSession {
   async backup(): Promise<void> {
     window.clearTimeout(this.timer);
     if (!this.dirty || this.switching) return;
-    if (this.app.input.drawing || this.busy) {
+    if (this.app.input.drawing || this.busy || this.app.vectorEraser.pending) {
       this.timer = window.setTimeout(() => { void this.backup(); }, 1000);
       return;
     }
@@ -415,7 +415,10 @@ export class DocumentSession {
       document.getElementById('ui')!.inert = true;
     }
     const task = (async () => {
-      try { return await fn(); }
+      try {
+        if(this.app.vectorEraser.pending)await this.app.vectorEraser.settle();
+        return await fn();
+      }
       catch (error) {
         if (isCancelled(error)) { this.app.hud.toast(t('file.operationCanceled')); return false; }
         const message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');

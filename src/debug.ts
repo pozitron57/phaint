@@ -89,6 +89,7 @@ export function installDebug(app: App): void {
     },
     /** Дождаться, пока закончится жест масштабирования и дорисуются все плитки. */
     async idle(): Promise<void> {
+      if(!app.input.drawing&&app.vectorEraser.pending)await app.vectorEraser.settle();
       await nextFrame();
       for (let i = 0; i < 3000 && !app.renderer.idle; i++) await nextFrame();
       await nextFrame();

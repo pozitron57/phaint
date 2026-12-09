@@ -1,6 +1,6 @@
 // Ластик вырезает участки собственных штрихов. Поиск только в рамке движения через R-дерево;
 // один контакт пера объединяет все изменения в один шаг истории.
-// Общий флажок разрешает маскировать внешний SVG и растровые картинки.
+// Простой SVG получает временную маску до вычитания следа в Worker.
 import { matInvert } from '../core/geom.ts';
 import { objectMatrix } from '../core/transform.ts';
 import { coordinateAxes, dashedPoints, arrowHeads, identity, strokeLoops } from '../core/shapes.ts';
@@ -9,6 +9,8 @@ import { drawObj, inheritImage } from '../view/draw.ts';
 import type { App } from '../app.ts';
 import type { Pt } from '../core/geom.ts';
 import { eraseStroke } from '../core/erase.ts';
+import { canCutVector } from '../core/vector-erase.ts';
+import type { ErasedVector } from './vector-eraser.ts';
 import { strokeIntersectsSweep } from '../core/hit.ts';
 import { withClipBounds } from '../core/clip.ts';
 import { makeStroke, isLocked, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
@@ -21,6 +23,7 @@ export class EraserTool implements Tool {
   private group: object | null = null;
   private radius = 12;
   private hitCanvas:HTMLCanvasElement|null=null;
+  private vectors=new Map<number,ErasedVector>();
 
   constructor(app: App) { this.app=app; }
 
@@ -64,6 +67,9 @@ export class EraserTool implements Tool {
         if(!this.app.settings.eraser.original&&!(o.kind==='vector'&&o.native)) continue;
         const m=matInvert(objectMatrix(o));
         const next={...o,erasures:[...(o.erasures??[]),[from.x,from.y,to.x,to.y,r,m.a,m.b,m.c,m.d,m.e,m.f]]};
+        if(original.kind==='vector'&&next.kind==='vector'&&canCutVector(original)){
+          this.vectors.set(o.id,{original:this.vectors.get(o.id)?.original??original,masked:next});
+        }
         inheritImage(o,next); removed.push(original);added.push(next);continue;
       }
       const axes=o.shape?.kind==='coordinates'?coordinateAxes(o):[o];
@@ -101,7 +107,7 @@ export class EraserTool implements Tool {
   }
 
   end(): void {
-    if (this.group) this.app.history.endGroup(this.group);
+    if (this.group) this.app.vectorEraser.finish(this.app.history,this.group,[...this.vectors.values()]);
     this.reset();
   }
 
@@ -110,5 +116,5 @@ export class EraserTool implements Tool {
     this.reset();
   }
 
-  private reset(): void { this.group=null; this.previous=null; this.app.renderer.busy=false; }
+  private reset(): void { this.vectors.clear();this.group=null; this.previous=null; this.app.renderer.busy=false; }
 }

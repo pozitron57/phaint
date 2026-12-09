@@ -3,7 +3,7 @@ import { currentLanguage, t } from '../core/language.ts';
 import type { DocumentData } from './codec.ts';
 import type { FileWriteStats } from './file-stats.ts';
 import { cancelled, checkCancelled } from '../core/cancel.ts';
-type Kind = 'svg' | 'svg-file' | 'visual' | 'recovery' | 'decode' | 'native' | 'png';
+type Kind = 'svg' | 'svg-file' | 'visual' | 'recovery' | 'decode' | 'native' | 'png' | 'erase';
 interface Pending { resolve(value: unknown): void; reject(error: Error): void; clean(): void; chunk?: (data: Uint8Array) => Promise<void> }
 
 export class DocumentWorker {
@@ -11,6 +11,9 @@ export class DocumentWorker {
   private seq = 0;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private pending = new Map<number, Pending>();
+  private readonly url: string;
+
+  constructor(url='./document-worker.js') { this.url=url; }
 
   run<T>(kind: Kind, data: unknown, signal?: AbortSignal): Promise<T> { return this.request<T>(kind, data, undefined, signal); }
   streamSvg(data: DocumentData, chunk: (data: Uint8Array) => Promise<void>, signal?: AbortSignal): Promise<FileWriteStats> { return this.request<FileWriteStats>('svg', data, chunk, signal); }
@@ -26,7 +29,7 @@ export class DocumentWorker {
   private async request<T>(kind: Kind, data: unknown, chunk?: (data: Uint8Array) => Promise<void>, signal?: AbortSignal): Promise<T> {
     checkCancelled(signal); clearTimeout(this.idleTimer);
     if (!this.worker) {
-      const worker = this.worker = new Worker('./document-worker.js');
+      const worker = this.worker = new Worker(this.url);
       worker.onmessage = ({ data }) => {
         if (worker !== this.worker) return;
         const task = this.pending.get(data.id);
