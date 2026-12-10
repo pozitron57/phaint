@@ -30,7 +30,6 @@ export interface FountainSettings {
 
 export type WritingSettings = PenSettings | FountainSettings;
 
-export const DEFAULT_NIB_SLANT = 12;
 export const WIDTH_MIN = 0.3;
 export const WIDTH_MAX = 60;
 
@@ -44,18 +43,26 @@ export interface PenRange { min: number; max: number }
 export const NIB_ACROSS = .1, NIB_DOWN = 1.8;
 export const NIB_MIN_RATIO = NIB_ACROSS / NIB_DOWN;
 
+function nibBroadFactor(contrast: number): number {
+  return 1 + (NIB_DOWN - 1) * contrast;
+}
+
 export function broadFactor(s: WritingSettings): number {
-  return 'contrast' in s ? 1 + (NIB_DOWN - 1) * s.contrast : 1;
+  return 'contrast' in s ? nibBroadFactor(s.contrast) : 1;
 }
 
 export function thinRatio(s: FountainSettings): number {
   return (1 - (1 - NIB_ACROSS) * s.contrast) / broadFactor(s);
 }
 
+function contrastForRatio(ratio: number): number {
+  ratio = Math.min(1, Math.max(NIB_MIN_RATIO, ratio));
+  return (1 - ratio) / (1 - NIB_ACROSS + (NIB_DOWN - 1) * ratio);
+}
+
 export function setThinRatio(s: FountainSettings, ratio: number): void {
   const broad = s.width * broadFactor(s);
-  ratio = Math.min(1, Math.max(NIB_MIN_RATIO, ratio));
-  s.contrast = (1 - ratio) / (1 - NIB_ACROSS + (NIB_DOWN - 1) * ratio);
+  s.contrast = contrastForRatio(ratio);
   s.width = broad / broadFactor(s);
 }
 
@@ -71,13 +78,25 @@ export function penRange(s: WritingSettings): PenRange {
   return {min: bound(width * (1 - s.pressure)), max: bound(width * (1 + s.pressure))};
 }
 
+function rangeFields(min: number, max: number, factor: number) {
+  return {width: (min + max) / (2 * factor), pressure: (max - min) / (max + min)};
+}
+
 export function setPenRange(s: WritingSettings, min: number, max: number): void {
   const limit = penLimit(s);
   min = Math.max(PEN_MIN, Math.min(limit, min));
   max = Math.max(min, Math.min(limit, max));
-  s.width = (min + max) / (2 * broadFactor(s));
-  s.pressure = (max - min) / (max + min);
+  Object.assign(s, rangeFields(min, max, broadFactor(s)));
 }
+
+// Одни и те же параметры для нового профиля и сброса отдельного инструмента в B.
+export const DEFAULT_PEN = {...rangeFields(1.4, 6, 1), curve: .82, smoothing: .39, taper: 0, speed: 0};
+export const DEFAULT_PREDICTION = false;
+const defaultContrast = contrastForRatio(.18);
+export const DEFAULT_FOUNTAIN = {
+  ...rangeFields(2.2, 9, nibBroadFactor(defaultContrast)),
+  contrast: defaultContrast, curve: .16, slant: 15, smoothing: .41,
+};
 
 /** Скорость в экранных пикселях в секунду уменьшает только прибавку к минимуму. */
 export function penWidth(range: PenRange, curve: number, p: number, speedEffect = 0, speed = 0): number {

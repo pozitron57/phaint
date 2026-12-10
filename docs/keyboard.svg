@@ -56,7 +56,7 @@
 <text x="291" y="197" font-size="13" fill="#526576" font-weight="500">Dots</text>
 <rect x="364" y="149" width="77" height="56" rx="7" fill="#e6efff" stroke="#a6bddf"/>
 <text x="373" y="173" font-size="20" fill="#192e48" font-weight="650">4</text>
-<g transform="translate(409 154)" fill="none" color="#315ca8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l9-10 5 5-9 10zM6 14l5 5-7 2z"/></g>
+<g transform="translate(409 154)" fill="none" color="#315ca8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12 9-10 7 6-9 10-5-1zM7 11l7 6"/><path d="m7 15 4 3-3 3H2z" fill="currentColor" stroke="none"/></g>
 <text x="373" y="197" font-size="13" fill="#234678" font-weight="500">Marker</text>
 <rect x="446" y="149" width="77" height="56" rx="7" fill="#eff2f5" stroke="#ccd5dd"/>
 <text x="455" y="173" font-size="20" fill="#6b7988" font-weight="650">5</text>

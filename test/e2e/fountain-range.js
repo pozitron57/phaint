@@ -10,7 +10,6 @@ const samples = [...panel.querySelectorAll('.nib-sample')];
 const section = samples[0].closest('fieldset');
 const [low, high] = section.querySelectorAll('.range-values input');
 const [ratio, hardness, slant, smoothing] = section.querySelectorAll('label.row > input');
-const arrow = section.querySelector('.nib-direction g:last-child');
 const change = (el, v) => {
   el.value = String(v);
   el.dispatchEvent(new Event('input', {bubbles:true}));
@@ -56,7 +55,7 @@ assert(low.value==='2' && high.value==='10' && Math.abs(app.ink.width-6)<1e-8, '
 change(ratio, .2);
 change(slant, 35);
 assert(app.settings.fountain.slant===-35 && section.textContent.includes('35° вправо') &&
-  arrow.getAttribute('transform').startsWith('rotate(-35 ') && images().every((url,i)=>url!==hard[i]), 'Направление широкого хода вправо');
+  images().every((url,i)=>url!==hard[i]), 'Направление широкого хода вправо');
 app.changeLanguage('en');
 app.chooseColor('#ffffff');
 assert(section.textContent.includes('Medium pressure') && section.textContent.includes('35° right') &&
@@ -65,7 +64,7 @@ await shot('white');
 app.changeLanguage('ru');
 app.chooseColor('#315ca8');
 change(slant, -25);
-assert(section.textContent.includes('25° влево') && arrow.getAttribute('transform').startsWith('rotate(25 '), 'Наклон влево');
+assert(section.textContent.includes('25° влево') && app.settings.fountain.slant===25, 'Наклон влево');
 test.key('F2');
 assert(low.value==='2,2' && high.value==='11' && document.querySelector('.toast').textContent.includes('2,2–11'), 'F2 меняет обе границы пера');
 test.key('F1');
@@ -103,4 +102,14 @@ let visible = 0;
 for (let i=0; i<pixels.length; i+=4) if (pixels[i+3]>16 && pixels[i]<130) visible++;
 assert(visible>100, 'На краю шкалы верхняя надпись должна оставаться видимой');
 await shot('extreme');
+const pen = JSON.stringify(app.settings.pen);
+app.settings.input.predict=true;
+section.querySelector('button').click();
+assert(low.value==='2,2' && high.value==='9' && +ratio.value===.18 && +hardness.value===.16 &&
+  +slant.value===-15 && +smoothing.value===.41 && section.textContent.includes('15° влево'), 'Сброс всех параметров пера');
+assert(JSON.stringify(app.settings.pen)===pen && app.settings.input.predict && !section.querySelector('.nib-direction'),
+  'Сброс пера сохранил настройки ручки, под ползунком остались только образцы письма');
+await app.flushSettings();
+assert((await app.platform.loadSettings()).fountain.slant===15, 'Сброс пера сохранён в профиле');
+await shot('defaults');
 return {ok:true, widths};

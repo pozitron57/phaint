@@ -43,7 +43,7 @@ const middle = () => {
 };
 const widths = () => [...app.doc.values()].at(-1).pts.filter((_,i)=>i%3===2);
 const bounds = (a,b) => close(+min.value,a) && close(+max.value,b);
-assert(!section.hidden && bounds(1.3,3.9) && track.querySelectorAll('input').length===2, 'Один ползунок с границами исходного профиля');
+assert(!section.hidden && bounds(1.4,6) && track.querySelectorAll('input').length===2, 'Один ползунок с границами исходного профиля');
 assert(![...panel.querySelectorAll('fieldset:not([hidden]) legend')].some(l=>l.textContent==='Толщина'), 'Старая толщина скрыта');
 edit(low,'0,92'); edit(high,'8.28');
 assert(bounds(.92,8.28) && close(app.ink.width,4.6), 'Точная настройка обеих границ '+[low.value,high.value,min.value,max.value,app.ink.width]);
@@ -106,4 +106,17 @@ assert(bounds(1.5,8), 'Возврат к ручке сохранил грани�
 await app.flushSettings();
 const saved = await app.platform.loadSettings();
 assert(close(saved.pen.width,4.75) && close(saved.pen.curve,.7) && close(saved.pen.pressure,6.5/9.5), 'Сохранение профиля');
+const fountain = JSON.stringify(app.settings.fountain);
+app.chooseColor('#c9514e');
+app.settings.input.predict=true;
+app.panels.brush.sync();
+section.querySelector('button').click();
+assert(bounds(1.4,6) && +curve.value===.82 && app.settings.pen.smoothing===.39 &&
+  app.settings.pen.taper===0 && app.settings.pen.speed===0 && !section.querySelector('input[type=checkbox]').checked,
+  'Кнопка восстановила все параметры обычной ручки');
+assert(app.ink.color==='#c9514e' && JSON.stringify(app.settings.fountain)===fountain,'Сброс ручки сохранил цвет и перо');
+await app.flushSettings();
+const reset = await app.platform.loadSettings();
+assert(reset.pen.width===3.7 && reset.pen.curve===.82 && !reset.input.predict,'Сброс ручки сохранён в профиле');
+await shot('defaults');
 return {ok:true,samples};

@@ -11,14 +11,16 @@ const choose=choices=>native.testFiles('choices',{choices}),read=name=>native.te
 const origin=()=>app.view.restore({x:app.view.width/app.view.dpr/2,y:app.view.height/app.view.dpr/2,scale:1,rotSteps:0});
 app.settings.snapToGrid=false;app.settings.grid.enabled=false;origin();
 tool('line');await drag([150,200],[450,200]);const line=last();
-tool('select');const state=app.history.state;await drag([220,200],[223,202]);
-assert(app.selection.selected===line&&app.doc.get(line.id)===line&&app.history.state===state,'касание с дрожанием выбирает, не двигает и не меняет историю');
-await drag([220,200],[226,203]);assert(near(app.selection.selected.ox,line.ox+6)&&near(app.selection.selected.oy,line.oy+3),'после порога объект перемещается');
+tool('select');const state=app.history.state;await drag([220,200],[220,200]);
+assert(app.selection.selected===line&&app.history.state===state,'неподвижный клик только выделяет объект');
+await drag([220,200],[221,200]);assert(near(app.selection.selected.ox,line.ox+1)&&near(app.selection.selected.oy,line.oy),'перемещение на один пиксель');
 app.undo();assert(app.doc.get(line.id)===line,'одна отмена возвращает перенос');
 for(const scale of [.25,4]){
   app.view.restore({x:300,y:200,scale,rotSteps:1});app.selection.show(null);await test.idle();
   const p=app.view.toScreen(220,200);await drag([p.x,p.y],[p.x+3,p.y+2]);
-  assert(app.doc.get(line.id)===line&&app.selection.selected===line,'порог экранный при масштабе и повороте');
+  const from=app.view.toWorld(p.x,p.y),to=app.view.toWorld(p.x+3,p.y+2);
+  assert(near(app.selection.selected.ox-line.ox,to.x-from.x)&&near(app.selection.selected.oy-line.oy,to.y-from.y),'малое движение при масштабе и повороте');
+  app.undo();assert(app.doc.get(line.id)===line,'отмена малого перемещения');
 }
 origin();tool('arrow');Object.assign(app.settings.arrow,{width:5,headType:'filled'});test.key('Digit3');await drag([150,300],[450,340]);
 const arrow=last();assert(arrow.dash?.dots,'3 выбирает точки у стрелки');

@@ -21,6 +21,16 @@ const original=app.toolbar.el.querySelector('[data-action="eraser.original"]');
 const selectButton=app.toolbar.el.querySelector('[data-action="tool.select"]'),selectTop=selectButton.getBoundingClientRect().top;
 assert(getComputedStyle(original).visibility==='hidden'&&original.disabled,'кнопка исходного SVG скрыта и недоступна у ручки');tool('eraser');assert(getComputedStyle(original).visibility==='visible'&&!original.disabled&&original.previousElementSibling.dataset.action==='tool.eraser','кнопка под ластиком');
 assert(selectButton.getBoundingClientRect().top===selectTop,'кнопки не сдвигаются при выборе ластика');
+test.key('KeyB');
+const checkbox=[...app.panels.brush.el.querySelectorAll('fieldset:not([hidden]) input[type=checkbox]')][0];
+const erases=on=>checkbox.checked===on&&original.getAttribute('aria-pressed')===String(on)&&
+  original.classList.contains('active')===on&&app.settings.eraser.original===on;
+assert(erases(false),'защита исходников в обеих панелях');
+original.click();assert(erases(true),'кнопка под ластиком сразу включает флажок');
+checkbox.click();assert(erases(false),'флажок сразу выключает кнопку под ластиком');
+checkbox.click();assert(erases(true),'флажок включает стирание');
+original.click();assert(erases(false),'кнопка выключает флажок');
+app.closePanels();
 await test.shot('eraser');tool('arrow');assert(getComputedStyle(original).visibility==='hidden'&&selectButton.getBoundingClientRect().top===selectTop,'кнопка скрывается без сдвига соседей');
 
 // Ручка конца меняет длину и направление, но начало горизонтальной стрелки не съезжает.
@@ -112,22 +122,23 @@ const color=app.selection.selected.color;test.key('Tab',{metaKey:true});assert(a
 keyup('MetaLeft');assert(app.tool.id==='select'&&app.selection.selected.id===line.id,'отпускание Cmd сохраняет X и выбранный объект');
 assert(document.querySelector('[data-action="tool.select"]').classList.contains('active'),'кнопка X остаётся активной после отпускания Cmd');
 await test.shot('ctrl-selection');
-test.key('KeyX');assert(app.tool.id==='pen','X возвращает ручку после Cmd+тапа');
+test.key('KeyX');assert(app.tool.id==='select'&&app.selection.selected.id===line.id,'X сохраняет выбор после Cmd+тапа');
 tool('eraser');test.key('MetaLeft');pointer('pointerdown',350,220);pointer('pointermove',420,260);
 keyup('MetaLeft');assert(app.tool.id==='select'&&app.input.drawing&&app.doc.size===1,'Cmd отпущен во время переноса: X продолжает жест без стирания');
 pointer('pointermove',440,280);pointer('pointerup',440,280);assert(close(byId(line.id).oy,280)&&!app.input.drawing,'перенос продолжается после отпускания Cmd');
-test.key('KeyX');assert(app.tool.id==='eraser','X возвращает ластик после переноса');
+test.key('KeyX');assert(app.tool.id==='select'&&app.selection.selected.id===line.id,'X сохраняет выделение после переноса');
+tool('eraser');
 test.key('MetaLeft');await drag([440,280],[440,280]);window.dispatchEvent(new Event('blur'));assert(app.tool.id==='select'&&app.selection.selected.id===line.id&&!app.input.meta,'потеря фокуса сохраняет X и выбранный объект');
-test.key('KeyX');assert(app.tool.id==='eraser','после потери фокуса X также возвращает ластик');
+test.key('KeyX');assert(app.tool.id==='select','потеря фокуса и X сохраняют инструмент выделения');
 test.key('MetaLeft');pointer('pointerdown',440,280,{button:2,buttons:2,metaKey:true});
 pointer('pointermove',470,300,{buttons:2,metaKey:true});pointer('pointerup',470,300,{button:2,metaKey:true});keyup('MetaLeft');
 assert(app.tool.id==='select'&&app.doc.size===1&&close(byId(line.id).oy,300),'Касание с модификатором с правой кнопкой переносит объект и сохраняет X');
 test.key('MetaLeft');await drag([470,300],[470,300]);keyup('MetaLeft');test.key('KeyX');
-assert(app.tool.id==='eraser','повторный Cmd+тап в X не теряет предыдущий инструмент');
+assert(app.tool.id==='select'&&!app.selection.objects.length,'Cmd+тап снимает объект, повтор X сохраняет инструмент');
 tool('pen');pointer('pointerdown',750,400);test.key('MetaLeft');pointer('pointermove',780,430);pointer('pointerup',810,405);keyup('MetaLeft');
 assert(app.tool.id==='pen'&&app.doc.size===2,'Cmd посреди обычного письма не переключает инструмент');
-test.key('KeyL');test.key('KeyL');assert(app.tool.id==='pen','возврат предыдущего инструмента сохраняется');
+test.key('KeyL');test.key('KeyL');assert(app.tool.id==='line','повтор L оставляет прямую');
 test.key('MetaLeft');await drag([1100,650],[1100,650]);keyup('MetaLeft');assert(app.tool.id==='select'&&!app.selection.objects.length&&app.doc.size===2,'Cmd+тап по пустому месту включает X без нового штриха');
-test.key('KeyX');assert(app.tool.id==='pen','X возвращает ручку и после выбора пустого места');
+test.key('KeyX');assert(app.tool.id==='select','X сохраняет выделение и после выбора пустого места');
 await test.shot('ctrl');
 return {ok:true,arrows:native.objects.length,sineCycles:sineNative.objects[0].shape.cycles};

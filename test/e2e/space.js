@@ -51,7 +51,8 @@ assert(await app.files.save(true)&&!app.input.drawing,'сохранение за
 const during=await app.files.worker.run('native',await native.testFiles('read',{name:'во-время-раздвижения.svg'}));
 assert(near(during.objects.find(o=>o.id===3).oy,375)&&!app.files.dirty,'сохранён окончательный перенос');
 // Настраиваемая клавиша, повтор инструмента и текстовое поле.
-tap('KeyV',{metaKey:true,shiftKey:true});assert(app.tool.id==='pen','повтор возвращает прежний инструмент');
+tap('KeyV',{metaKey:true,shiftKey:true});assert(app.tool.id==='space','повтор сохраняет раздвижение');
+tap('KeyD');
 await app.applyShortcuts({'tool.space':['KeyJ']});tap('KeyJ');assert(app.tool.id==='space','клавиша переназначена');
 const field=document.createElement('input');document.body.append(field);field.focus();field.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyJ',bubbles:true}));field.remove();assert(app.tool.id==='space','в текстовом поле инструмент не меняется');
 await app.applyShortcuts({});

@@ -6,10 +6,10 @@ const drag=(a,b,mods={})=>{pointer('pointerdown',...a,mods);pointer('pointermove
 app.settings.snapToGrid=false;app.settings.grid.enabled=false;
 app.view.restore({x:app.view.width/app.view.dpr/2,y:app.view.height/app.view.dpr/2,scale:1,rotSteps:0});
 app.selectTool('line',false);drag([220,300],[620,300]);const line=[...app.doc.values()][0];
-for(const id of ['pen','eraser','line','arrow','coordinates','marker','ellipse','sine','parabola','hyperbola','adiabat']){
+for(const id of ['pen','fountain','eraser','line','arrow','coordinates','marker','ellipse','rectangle','sine','parabola','hyperbola','adiabat']){
  app.selectTool(id,false);drag([300,300],[300,300],{metaKey:true});
  assert(app.tool.id==='select'&&app.selection.selected?.id===line.id&&app.doc.size===1,`Cmd выбирает из ${id}`);
- test.key('KeyX');assert(app.tool.id===id,`X возвращает ${id}`);
+ test.key('KeyX');assert(app.tool.id==='select'&&app.selection.selected===line,`Повтор X сохраняет выбор из ${id}`);
 }
 app.selectTool('select',false);app.selection.show(line);
 const b=app.selection.screenBox(),cx=(b.minX+b.maxX)/2,cy=(b.minY+b.maxY)/2;

@@ -22,10 +22,10 @@ import { splitSvgText } from '../files/svg-letters.ts';
 import { dragPvScale, fitPvArc, pvPoint } from '../core/pv.ts';
 import { drawPvControls, pvEnd } from './pv.ts';
 
-const DRAG_THRESHOLD = 5; // экранные пиксели
+const HANDLE_DRAG_THRESHOLD = 5; // допуск для щелчка по отдельным ручкам, в экранных пикселях
 const SMALL_SELECTION = 48; // по большей стороне экранной рамки
 const smallSelection=(b:BBox)=>Math.max(b.maxX-b.minX,b.maxY-b.minY)<=SMALL_SELECTION;
-type Mode = 'none'|'selectionClick'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY'|'axisNegX'|'axisNegY'|'pvScale';
+type Mode = 'none'|'box'|'move'|'resize'|'rotate'|'pivot'|'amplitude'|'period'|'length'|'bend'|'endpoint'|'startpoint'|'control1'|'control2'|'curve'|'axisX'|'axisY'|'axisNegX'|'axisNegY'|'pvScale';
 type Handle = {name:Mode;point:Pt;corner?:number;anchor?:Pt;tip?:Pt};
 const pvHandle = (h:Handle) => h.name==='startpoint'||h.name==='endpoint'||h.name==='pvScale';
 /** Пока полуось короткая, квадрат вынесен за ноль на постоянное экранное расстояние. */
@@ -65,6 +65,7 @@ export class SelectTool implements Tool {
   private group:object={};
   private keyMove:{code:string;group:object}|null=null;
   private modifySelection=false;
+  private removeOnClick?:string|number;
   private pivot:Pt|null=null;
   private showSmallPivot=false;
   private initialPivot:Pt|null=null;
@@ -246,12 +247,15 @@ export class SelectTool implements Tool {
     }
     out.push({name:'pivot',point,anchor});return out;
   }
-  begin(s:PenSample,additiveOverride?:boolean):void {
+  begin(s:PenSample,fromDrawing=false):void {
     this.finishNudge();
-    const additive=additiveOverride??this.app.input.held('gesture.addSelection',s);
+    const forceBox=this.app.input.held('gesture.selectionBox',s);
+    const additive=!fromDrawing&&this.app.input.held('gesture.addSelection',s);
+    this.removeOnClick=undefined;
     this.moveStarted=false;this.imageSnap=null;this.moveAnchor=undefined;this.lastResize=null;
     this.initialManualPivot=this.pivot!==null;
-    this.start=this.last={x:s.x,y:s.y};this.group={};this.modifySelection=additive;this.originals=[...this.objects];this.box=this.screenBox();this.initialPivot=this.objects.length?this.center():null;
+    this.start=this.last={x:s.x,y:s.y};this.group={};this.modifySelection=additive||forceBox;this.originals=[...this.objects];this.box=this.screenBox();this.initialPivot=this.objects.length?this.center():null;
+    if(forceBox){this.mode='box';this.app.renderer.setLive(this.draw);return;}
     const distance=(p:Pt)=>Math.hypot(p.x-s.x,p.y-s.y);
     const centerResize=this.app.input.held('gesture.resizeCenter',s);
     const additiveResize=additive&&this.app.input.held('gesture.resizeFree',s);
@@ -286,28 +290,32 @@ export class SelectTool implements Tool {
       this.mode='curve';this.curveIndex=nextControlIndex(this.app,this.selected,s);this.move([s]);return;
     }
     const b=this.box;
-    if(!additive&&b&&s.x>=b.minX&&s.x<=b.maxX&&s.y>=b.minY&&s.y<=b.maxY){this.mode='move';return;}
+    const insideSelection=b&&s.x>=b.minX&&s.x<=b.maxX&&s.y>=b.minY&&s.y<=b.maxY;
+    if(!additive&&insideSelection){this.mode='move';return;}
     const p=this.app.view.toWorld(s.x,s.y),pad=PICK_RADIUS/this.app.view.scale;
     const candidates=this.app.doc.query({minX:p.x-pad,minY:p.y-pad,maxX:p.x+pad,maxY:p.y+pad});
     const found=this.picker.nearest(candidates,p,this.app.view.scale);
     if(found){
-      const members=includeGroupMembers([found],this.app.doc.values());
-      if(additive){
-        this.mode='selectionClick';
-        const unit=selectionUnit(found);
-        this.set(this.objects.some(o=>selectionUnit(o)===unit)?this.objects.filter(o=>selectionUnit(o)!==unit):[...this.objects,...members]);
-      }
-      else{
-        this.set(members);this.mode='move';this.originals=members;this.box=this.screenBox();
+      const unit=selectionUnit(found);
+      if(additive&&this.objects.some(o=>selectionUnit(o)===unit)){
+        // Щелчок снимает объект при отрыве. Движение переносит выделение целиком.
+        this.removeOnClick=unit;
+      }else{
+        const members=includeGroupMembers([found],this.app.doc.values());
+        this.set(additive?[...this.objects,...members]:members);
+        this.originals=this.objects;this.box=this.screenBox();
         this.initialManualPivot=false;this.initialPivot=this.center();
-        // В самом M за видимый конец можно взяться сразу. На стержне первый жест переносит всю фигуру.
-        if(members.length===1&&additiveOverride===undefined&&bendable(found)&&!this.app.input.held('gesture.bezier',s)){
-          const start=this.app.view.toScreen(found.ox+found.pts[0],found.oy+found.pts[1]);
-          const i=found.pts.length-3,end=this.app.view.toScreen(found.ox+found.pts[i],found.oy+found.pts[i+1]);
-          const ds=distance(start),de=distance(end);
-          if(Math.min(ds,de)<9)this.mode=ds<de?'startpoint':'endpoint';
-        }
       }
+      this.mode='move';
+      // В X без модификаторов можно сразу взять конец ещё не выбранной линии.
+      if(!fromDrawing&&!additive&&this.objects.length===1&&bendable(found)&&!this.app.input.held('gesture.bezier',s)){
+        const start=this.app.view.toScreen(found.ox+found.pts[0],found.oy+found.pts[1]);
+        const i=found.pts.length-3,end=this.app.view.toScreen(found.ox+found.pts[i],found.oy+found.pts[i+1]);
+        const ds=distance(start),de=distance(end);
+        if(Math.min(ds,de)<9)this.mode=ds<de?'startpoint':'endpoint';
+      }
+    }else if(insideSelection){
+      this.mode='move';
     }else{this.mode='box';if(!additive)this.set([]);this.app.renderer.setLive(this.draw);}
   }
   secondary(s:PenSample):void {
@@ -316,26 +324,21 @@ export class SelectTool implements Tool {
   }
   move(samples:PenSample[]):void {
     const s=samples.at(-1);if(!s)return;this.last={x:s.x,y:s.y};
-    if(this.mode==='selectionClick'){
-      if(!samples.some(p=>Math.hypot(p.x-this.start.x,p.y-this.start.y)>=DRAG_THRESHOLD))return;
-      // Рамка заменяет действие одиночного касания и применяется к исходной группе.
-      this.mode='box';this.set(this.originals);
-    }
     if(this.mode==='box'){this.app.renderer.invalidateLive();return;}
     if(this.mode==='none'||!this.originals.length)return;
-    // Выбор происходит при касании, перенос — только после осмысленного движения.
-    // Порог экранный, поэтому одинаков при любом масштабе и на Retina.
     if(!this.moveStarted&&(this.mode==='move'||this.mode==='startpoint'||this.mode==='endpoint'||this.mode==='rotate')){
-      if(Math.hypot(s.x-this.start.x,s.y-this.start.y)<DRAG_THRESHOLD)return;
+      if(this.mode==='move'){
+        if(!samples.some(p=>p.x!==this.start.x||p.y!==this.start.y))return;
+        this.imageSnap=ImageSnap.forSelection(this.originals);
+      }else if(Math.hypot(s.x-this.start.x,s.y-this.start.y)<HANDLE_DRAG_THRESHOLD)return;
       this.moveStarted=true;if(this.editingShape())this.app.renderer.busy=true;
-      if(this.mode==='move')this.imageSnap=ImageSnap.forSelection(this.originals);
     }
     const view=this.app.view,p=view.toWorld(s.x,s.y),a=view.toWorld(this.start.x,this.start.y);
     if(this.mode==='pivot'){
       const target=this.snapPivot({x:s.x-this.pivotOffset.x,y:s.y-this.pivotOffset.y},this.app.input.held('gesture.pivotFree',s));
       this.pivot=view.toWorld(target.x,target.y);this.app.renderer.invalidateLive();return;
     }
-    let m=identity(),unchanged=Math.abs(s.x-this.start.x)+Math.abs(s.y-this.start.y)<.01;
+    let m=identity(),unchanged=s.x===this.start.x&&s.y===this.start.y;
     const gridModifier=this.app.input.held('gesture.grid',s);
     const snap=!unchanged&&!gridModifier;
     const {snapToGrid,snapToImages,grid}=this.app.settings;
@@ -409,7 +412,7 @@ export class SelectTool implements Tool {
           // Не создаём полуось от дрожания пера. После захвата можно вернуться
           // ближе к нулю, чем исходное положение вынесенной ручки.
           if(!this.moveStarted){
-            if((length?Math.abs(delta):delta)*scale*view.scale<DRAG_THRESHOLD)return;
+            if((length?Math.abs(delta):delta)*scale*view.scale<HANDLE_DRAG_THRESHOLD)return;
             this.moveStarted=true;
           }
           let next=Math.max(0,(!length||delta>0?grip:length)+delta);
@@ -561,6 +564,9 @@ export class SelectTool implements Tool {
     return q;
   }
   end():void {
+    if(this.mode==='move'&&!this.moveStarted&&this.removeOnClick!==undefined){
+      this.set(this.objects.filter(o=>selectionUnit(o)!==this.removeOnClick));
+    }
     if(this.mode==='rotate'&&!this.moveStarted)this.showSmallPivot=!this.showSmallPivot;
     if(this.transformPreview){
       const matrix=this.transformPreview.matrix;
@@ -684,7 +690,7 @@ export class SelectTool implements Tool {
   }
   recolor(color:string):void {
     const dragging=this.originals.length===1&&this.originals[0].kind==='stroke'&&
-      !['none','box','selectionClick','pivot'].includes(this.mode);
+      !['none','box','pivot'].includes(this.mode);
     this.replace(this.objects.map(o=>{
       if(o.kind==='stroke')return withStrokeColor(o,color);
       if(o.kind==='svg')return recolorSvg(o,color);

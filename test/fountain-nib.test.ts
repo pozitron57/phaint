@@ -150,7 +150,7 @@ test('нисходящий ход шире обратного и попереч�
 test('обратный обход петли меняет местами широкий и тонкий края', () => {
   const radius = 30;
   for (const sign of [-1, 1]) {
-    const b = new StrokeBuilder(pen, identity, 1, 0, 0);
+    const b = new StrokeBuilder({...pen, slant:12, contrast:.8}, identity, 1, 0, 0);
     const sides: number[] = [];
     for (let i = 0; i <= 96; i++) {
       const a = i * Math.PI / 48;

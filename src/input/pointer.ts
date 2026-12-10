@@ -109,8 +109,9 @@ export class PointerInput {
   private down = (e: PointerEvent): void => {
     // macOS может превратить Control-click в правую кнопку: точки Безье и модификаторы
     // должны работать и в этом случае. Обычная правая кнопка по-прежнему не рисует.
-    const controlSelect=this.held('gesture.select',{ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey,meta:e.metaKey});
-    if (this.blocked || (e.button!==0&&!(e.button===2&&(controlSelect||e.ctrlKey||this.ctrlDown))) || e.pointerType === 'touch') return;
+    const modifiers={ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey,meta:e.metaKey};
+    const select=this.held('gesture.select',modifiers),box=this.held('gesture.selectionBox',modifiers);
+    if (this.blocked || (e.button!==0&&!(e.button===2&&(select||box||e.ctrlKey||this.ctrlDown))) || e.pointerType === 'touch') return;
     if (this.active !== -1) {
       if (e.pointerId !== this.active) return;
       // Новый контакт того же пера: предыдущий отрыв мог не дойти от драйвера.
@@ -118,10 +119,9 @@ export class PointerInput {
     }
     e.preventDefault();
     this.clearHover();
-    // Переход в M запоминает инструмент для возврата повторным M.
     // Отпускание модификатора не меняет инструмент и не прерывает перетаскивание.
-    const startingSelection=!this.panReady&&controlSelect&&this.app.tool.id!=='select'&&this.app.tool.id!=='space';
-    if(startingSelection)this.app.selectTool('select',false);
+    const startingSelection=!this.panReady&&this.app.tool.id!=='select'&&(box||(select&&this.app.tool.id!=='space'));
+    if(startingSelection)this.app.selectTool('select');
     this.contactMask=e.button===2?2:1;
     this.position={x:e.clientX,y:e.clientY};
     try {
@@ -144,7 +144,7 @@ export class PointerInput {
     this.rateStart = e.timeStamp;
     const r = this.el.getBoundingClientRect();
     const sample=this.sample(e,r.left,r.top);
-    if(startingSelection)this.app.selection!.begin(sample,false);else this.app.tool.begin(sample);
+    if(startingSelection)this.app.selection!.begin(sample,true);else this.app.tool.begin(sample);
     this.app.onDrawing(true);
   };
 
@@ -154,7 +154,7 @@ export class PointerInput {
     // Control-click macOS остаётся жестом постановки/движения точки Безье.
     if(this.blocked||this.active!==-1||this.panReady||e.ctrlKey||this.ctrlDown)return;
     const r=this.el.getBoundingClientRect(),s=this.sample(e,r.left,r.top);
-    if(this.held('gesture.bezier',s)||this.held('gesture.select',s))return;
+    if(this.held('gesture.bezier',s)||this.held('gesture.select',s)||this.held('gesture.selectionBox',s))return;
     this.app.tool.secondary?.(s);
   };
 

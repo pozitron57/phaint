@@ -36,7 +36,7 @@ export const ICONS: Record<string, string> = {
   arrowBoth:'<path d="M4 20L20 4M10 4h10v10M4 10v10h10"/>',
   coordinates:'<path d="M5 20V3m-3 3 3-3 3 3M5 20h16m-3-3 3 3-3 3"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
-  marker:'<path d="M6 14l9-10 5 5-9 10zM6 14l5 5-7 2z"/>',
+  marker:'<path d="m6 12 9-10 7 6-9 10-5-1zM7 11l7 6"/><path d="m7 15 4 3-3 3H2z" fill="currentColor" stroke="none"/>',
   ellipse:'<ellipse cx="12" cy="12" rx="9" ry="7"/>',
   rectangle:'<rect x="3" y="5" width="18" height="14" rx="1.5"/>',
   sine:'<path d="M2 12C5-1 8-1 12 12S19 25 22 12"/>',

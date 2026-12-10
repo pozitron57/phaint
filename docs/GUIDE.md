@@ -24,13 +24,15 @@ The release uses an ad-hoc signature and has no Apple notarization. If macOS blo
 | R | Drag between opposite corners to draw a rectangle. Hold Shift for a square. Use **B** to change line width, corner rounding and fill, including on a selected rectangle. |
 | H / Shift+H | Draw an isotherm or adiabat on the last axes drawn with **C**. Press **Esc** before touching down to draw freely. |
 | 1 / 2 / 3 | A solid, dashed or dotted stroke. F1 and F2 change the width. |
-| ⌘⇧E | Eraser. Undo restores a whole erasing gesture. Use the button below the eraser to erase parts of imported SVGs, raster images and PDF pages. |
+| ⌘⇧E | Eraser. Undo restores a whole erasing gesture. To erase parts of imported SVGs, raster images and PDF pages, enable the option in **B** or click the matching button below the eraser. |
 
-For handwritten labels, press **F** for the **Fountain pen** and **B** for its settings. Try writing a lowercase “u” and “o” with steady pressure. The arrow beside **Nib slant** shows which way to move for the broadest stroke. Adjust the slider to match your handwriting.
+For handwritten labels, press **F** for the **Fountain pen** and **B** for its settings. Try writing a lowercase “u” and “o” with steady pressure. **Nib slant** sets the direction of the broadest stroke in degrees left or right of straight down. Adjust the slider to match your handwriting.
 
 Use the two handles under **Broad stroke** to set the width at light and firm pressure. **Thin stroke** sets the width of a cross stroke as a percentage of the broad stroke at the same pressure. For example, with a range of 2–10 and a thin stroke of 20%, cross strokes range from 0.4 to 2.
 
-The three rows show the same handwriting at light, medium and firm pressure. Watch the middle row as you adjust **Nib firmness**. A soft nib brings it closer to the bottom row, a firm nib closer to the top. Bring the two width handles together to keep stroke widths steady as pressure changes. **D** selects the regular pen. Press **F** again to return to the previous tool.
+The three rows show the same handwriting at light, medium and firm pressure. Watch the middle row as you adjust **Nib firmness**. A soft nib brings it closer to the bottom row, a firm nib closer to the top. Bring the two width handles together to keep stroke widths steady as pressure changes. Use **D** for the regular pen. Its preview shows how width changes as pressure increases.
+
+**Restore defaults** restores the writing settings of the active pen. The regular pen starts at 1.4–6 with 39% smoothing. The fountain pen starts at 2.2–9, with thin strokes at 18% of the broad width, a 15° left slant and 41% smoothing. Each pen keeps its own settings between sessions.
 
 ## Hyperbolas and the Carnot cycle
 
@@ -46,7 +48,9 @@ For a Carnot cycle, draw two isotherms in the first quadrant. Press **Shift+H** 
 
 **Tab** cycles through your drawing colors in order. Open **⌘, → Tab colors** to change a swatch, add or remove colors, or move them up and down. Click **Save** to apply the list. **Shift+Tab** opens the full palette.
 
-**X** selects an object. Drag a box around several objects, or ⌘-click to add or remove one. To deselect several objects, hold ⌘, drag a box fully around them and lift the pen. If the box encloses only unselected objects, it adds them to the selection.
+Press **X** and drag from empty space to select several objects. From a drawing tool, **⌘-drag** selects an object and starts moving it with the first movement of the pen. In **X**, **⌘-click** adds or removes an object. Hold **⌘** and drag from an unselected object to add it and move the combined selection in the same gesture.
+
+Hold **⌘+Option** to draw a box starting anywhere, including over an object or handle. It removes the selected objects fully inside it. If all enclosed objects are unselected, it adds them. Pressing **X** again keeps the selection active.
 
 **⌘G** groups the selection. **⌘⇧G** removes one group level or splits a selected SVG text label into letters. Clear the selection and click a letter to edit it individually. **Tab** changes solid fills and strokes throughout the selection in one undo step. Drag imported SVG text and artwork freely, or hold **Option** to snap to the grid.
 
@@ -54,7 +58,7 @@ Drag inside the selection to move it, use a corner to resize or flip it, and dra
 
 **G** shows or hides the grid. **Shift+G** opens grid spacing, grid snapping and image snapping. A hidden grid can still snap. Option temporarily reverses grid snapping while drawing a shape. Press **V** to paste a clipboard image at the pointer, or **Option+V** for exact placement. Use **⌘C / ⌘V** to copy and paste selected objects.
 
-**⌘⇧V** makes room between parts of a lesson. Touch the canvas and drag vertically to move objects entirely below that point. **N** or **Shift+B** hides or shows the toolbar. **⌘,** opens the searchable shortcut editor. Select an assignment, press your preferred keys and click **Save**. Shortcuts follow physical key positions in any keyboard layout. The **Keyboard map** tab shows the default shortcuts. Click the map to enlarge it.
+**⌘⇧V** makes room between parts of a lesson. Touch the canvas and drag vertically to move objects entirely below that point. **N** or **Shift+B** toggles the toolbar independently of the tool settings in **B**. **⌘,** opens the searchable shortcut editor. Select an assignment, press your preferred keys and click **Save**. Shortcuts follow physical key positions in any keyboard layout. The **Keyboard map** tab shows the default shortcuts. Click the map to enlarge it.
 
 ## Save and share
 

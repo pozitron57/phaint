@@ -48,7 +48,7 @@ for(let i=0;i<4;i++)await drag([180,130+155*i],[1070,130+155*i+(i-1)*24]);
 await test.shot('arrow-joints');
 
 await reset();test.key('KeyH');assert(app.tool.id==='hyperbola','H выбирает гиперболу');
-test.key('KeyH');assert(app.tool.id==='arrow','повтор H возвращает предыдущий инструмент');test.key('KeyH');
+test.key('KeyH');assert(app.tool.id==='hyperbola','повтор H сохраняет гиперболу');
 pointer('pointerdown',200,150);pointer('pointermove',600,500);test.key('F2');test.key('Tab');
 await test.frames(2);await test.shot('hyperbola-live');pointer('pointerup',600,500);await test.idle();
 let hyperbola=last();assert(hyperbola.shape.kind==='hyperbola'&&hyperbola.shape.length===400,'гипербола фиксируется одним жестом с одинаковым масштабом осей');

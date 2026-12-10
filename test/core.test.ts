@@ -135,7 +135,8 @@ test('шаг клавиш толщины у инструментов с одно
 });
 
 test('толщина: прежние диапазоны, дробные и целые настройки профиля', () => {
-  assert.equal(defaultSettings().pen.width, 2.6);
+  assert.deepEqual(penRange(defaultSettings().pen), {min: 1.4, max: 6});
+  assert.deepEqual(penRange(defaultSettings().fountain), {min: 2.2, max: 9});
   const settings = mergeSettings({line: {width: 2.8}, arrow: {width: 2.85}, pen: {width: .3},
     eraser: {width: 119.5}, marker: {width: 240}, ellipse: {width: 75.5}, sine: {width: 3}});
   assert.deepEqual([settings.line, settings.arrow, settings.pen, settings.eraser, settings.marker, settings.ellipse, settings.sine]

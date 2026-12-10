@@ -1,12 +1,12 @@
 // Выдвижные панели настроек рядом с панелью инструментов: «Кисть» и «Фон и сетка».
 // Панель не закрывается при рисовании: можно крутить ползунок и сразу пробовать штрих.
 import { t, type LabelKey } from '../core/language.ts';
-import { NIB_MIN_RATIO, thinRatio, setThinRatio } from '../core/brush.ts';
+import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_PREDICTION, NIB_MIN_RATIO, thinRatio, setThinRatio } from '../core/brush.ts';
 import type { App } from '../app.ts';
 import { makeStroke } from '../core/types.ts';
 import { rebuildShape, withShapeBounds, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
 import { h, icon } from './dom.ts';
-import { fountainSamples, nibDirection } from './fountain-sample.ts';
+import { fountainSamples } from './fountain-sample.ts';
 import { penRangeControl } from './pen-range.ts';
 
 export class Panel {
@@ -53,8 +53,8 @@ export class Panel {
     for (const fn of this.syncs) fn();
   }
 
-  control(control:{el:HTMLElement; sync:()=>void}, active:()=>boolean, parent=this.container):void {
-    parent.append(control.el);
+  control(control:{el:HTMLElement; sync:()=>void}, active:()=>boolean):void {
+    this.container.append(control.el);
     this.syncs.push(()=>{if(this.open && active())control.sync();});
   }
 
@@ -187,10 +187,10 @@ export function brushPanel(app:App):Panel {
     },v=>String(Math.round(v*100)/100));
   };
   p.section('panel.linesAndArrows',()=>app.tool.id==='line'||app.tool.id==='arrow',()=>{
-    p.choice('panel.draw',{line:'action.tool.line',arrow:'action.tool.arrow'},()=>app.tool.id,v=>app.selectTool(v as 'line'|'arrow',false));
+    p.choice('panel.draw',{line:'action.tool.line',arrow:'action.tool.arrow'},()=>app.tool.id,v=>app.selectTool(v as 'line'|'arrow'));
   });
   p.section('panel.curve',()=>app.tool.id==='hyperbola'||app.tool.id==='adiabat',()=>{
-    p.choice('panel.draw',{hyperbola:'action.tool.hyperbola',adiabat:'action.tool.adiabat'},()=>app.tool.id,v=>app.selectTool(v as 'hyperbola'|'adiabat',false));
+    p.choice('panel.draw',{hyperbola:'action.tool.hyperbola',adiabat:'action.tool.adiabat'},()=>app.tool.id,v=>app.selectTool(v as 'hyperbola'|'adiabat'));
   });
   p.section('panel.adiabatPvConst',()=>active('hyperbola')||active('adiabat'),()=>{
     const gamma=()=>selected('adiabat')?.shape?.gamma??app.settings.hyperbola.gamma;
@@ -208,6 +208,11 @@ export function brushPanel(app:App):Panel {
     p.slider('panel.endTaper',0,1,.01,()=>pen.taper,v=>{pen.taper=v;changed();},percent,fixed);
     p.slider('panel.thinFastStrokes',0,1,.01,()=>pen.speed,v=>{pen.speed=v;changed();},percent,fixed);
     p.checkbox('panel.predictStrokeTip',()=>app.settings.input.predict,v=>{app.settings.input.predict=v;changed();});
+    p.button('panel.restoreDefaults',()=>{
+      Object.assign(pen,DEFAULT_PEN);
+      app.settings.input.predict=DEFAULT_PREDICTION;
+      changed();
+    });
   });
   const isFountain=()=>app.tool.id==='fountain';
   p.section('action.tool.fountain',isFountain,()=>{
@@ -217,14 +222,12 @@ export function brushPanel(app:App):Panel {
       v=>t('panel.ofBroad',{percent:percent(v)}));
     p.slider('panel.nibHardness',-1,1,.02,()=>nib.curve,v=>{nib.curve=v;changed();},()=>'',
       ()=>nib.pressure===0,['panel.softNib','panel.hardNib']);
-    // Угол пера отсчитывается по часовой стрелке от направления вниз.
-    // На шкале движение вправо должно отклонять стрелку вправо.
-    const slant=p.slider('panel.nibSlant',-45,45,1,()=>-nib.slant,v=>{nib.slant=-v;changed();},
+    // Угол отсчитывается от вертикали вниз. На шкале положительное направление — вправо.
+    p.slider('panel.nibSlant',-45,45,1,()=>-nib.slant,v=>{nib.slant=-v;changed();},
       v=>v===0?'0°':t(v<0?'panel.nibLeft':'panel.nibRight',{degrees:Math.abs(v)}),()=>nib.contrast===0);
-    slant.classList.add('nib-slant');
-    p.control(nibDirection(nib),isFountain,slant);
     p.slider('panel.smoothing',0,1,.01,()=>nib.smoothing,v=>{nib.smoothing=v;changed();},percent);
     p.control(fountainSamples(nib,()=>app.ink),isFountain);
+    p.button('panel.restoreDefaults',()=>{Object.assign(nib,DEFAULT_FOUNTAIN);changed();});
   });
   p.section('panel.stroke',()=>app.tool.id!=='eraser'&&app.tool.id!=='space',()=>{
     p.checkbox('action.style.perTool',()=>app.settings.stylePerTool,v=>app.setStylePerTool(v));
@@ -285,7 +288,7 @@ export function brushPanel(app:App):Panel {
   });
   p.section('action.tool.eraser',()=>app.tool.id==='eraser',()=>{
     p.slider('panel.eraserSize',2,120,1,()=>app.settings.eraser.width,v=>{app.settings.eraser.width=v;changed();},v=>String(Math.round(v)));
-    p.checkbox('action.eraser.original',()=>app.settings.eraser.original,v=>{app.input.finishCurrent();app.settings.eraser.original=v;changed();});
+    p.checkbox('action.eraser.original',()=>app.settings.eraser.original,v=>app.toggleOriginalEraser(v));
   });
   return p;
 }

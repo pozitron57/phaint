@@ -1,12 +1,13 @@
 // Упругое перо. Ход вниз раскрывает перо, обратный ход оставляет тонкую линию.
 // В документ попадают обычные тройки x, y, w с уже рассчитанной толщиной.
-import { DEFAULT_NIB_SLANT, NIB_ACROSS, NIB_DOWN, type FountainSettings } from './brush.ts';
+import { NIB_ACROSS, NIB_DOWN, type FountainSettings } from './brush.ts';
 import type { Pt } from './geom.ts';
 
 /** Отпечаток из SVG версии 12, в которой сохранялся только угол площадки. */
 export const LEGACY_NIB_ASPECT = .22;
 const NIB_UP = .2;
 const MAX_SMOOTHING_PX = 8;
+const BLADE_OFFSET = 12 * Math.PI / 180;
 
 /** Направление последнего реального шага и касательная в его конце. */
 interface NibMotion {
@@ -44,7 +45,7 @@ export class FountainNib {
     };
     const slant = settings.slant * Math.PI / 180;
     this.axis = direction(Math.PI / 2 + slant);
-    this.blade = direction(slant - DEFAULT_NIB_SLANT * Math.PI / 180);
+    this.blade = direction(slant - BLADE_OFFSET);
     this.angle = Math.atan2(this.blade.y, this.blade.x);
     this.contrast = settings.contrast;
     this.aspect = 1 - .35 * this.contrast;

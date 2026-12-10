@@ -42,7 +42,7 @@ const draw = async (id, points) => {
 const line = await draw('line', [[450,285,.5],[750,285,.5]]);
 const axes = await draw('coordinates', [[780,460,.5],[470,350,.5]]);
 assert(line.pts[2] === Math.fround(3.1) && axes.pts[2] === Math.fround(3.15), 'Линия и координаты сохранили свои толщины');
-app.settings.pen.pressure = 1;
+Object.assign(app.settings.pen,{pressure:1,curve:0});
 const pen = await draw('pen', [[450,515,.12],[590,535,.9],[750,515,.55]]);
 const widths = o => o.pts.filter((_, i) => i % 3 === 2);
 const original = widths(pen), peak = Math.max(...original);
