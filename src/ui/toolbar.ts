@@ -99,7 +99,6 @@ export class Toolbar {
         const free=app.actions.hint('edit.pasteImageFree');
         if(free)b.el.title+=t('tool.pasteAtPointer', {shortcut:free});
       }
-      if(b.action==='tool.line'&&active)b.el.title+=t(app.lineMode==='line'?'panel.clickAgainForAnArrow':'panel.clickAgainForALine');
       if(['tool.line','tool.select'].includes(b.action)&&app.actions.hint('gesture.bezier'))b.el.title+=` · ${app.actions.hint('gesture.bezier')}+${t('toolbar.dragForBezierControlPoints')}`;
     }
   }
@@ -113,10 +112,7 @@ export class Toolbar {
         'data-action':action,
         title: hint ? `${t(title)} (${hint})` : t(title),
         onclick: () => {
-          if(action==='tool.line'){
-            const current=this.app.tool.id;
-            this.app.selectTool(current==='line'?'arrow':current==='arrow'?'line':this.app.lineMode,false);
-          }
+          if(action==='tool.line')this.app.selectTool(this.app.lineMode);
           else if(action==='tool.hyperbola')this.app.selectTool(this.app.hyperbolaMode);
           else if(action==='style.dash')this.app.cycleLinePattern();
           else this.app.actions.run(action);

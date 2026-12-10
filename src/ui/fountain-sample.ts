@@ -99,26 +99,3 @@ export function fountainSamples(nib: FountainSettings, currentInk: () => InkSett
   }
   return {el, sync};
 }
-
-/** Угол от вертикали в экранных координатах, как у оси раскрытия FountainNib. */
-export function nibDirection(nib: FountainSettings) {
-  const el = h('span', {class:'nib-direction', role:'img'});
-  el.innerHTML = `<svg viewBox="0 0 74 52" aria-hidden="true">
-    <path d="M37 7L8 36A41 41 0 0 0 66 36Z" fill="currentColor" opacity=".08"/>
-    <g fill="none" stroke="currentColor" opacity=".55">
-      <path d="M8 36A41 41 0 0 0 66 36M11 33L8 36M63 33L66 36"/>
-      <path d="M37 7V48" stroke-dasharray="3 3"/>
-    </g>
-    <g fill="currentColor">
-      <circle cx="37" cy="7" r="3.5"/>
-      <path d="M35 7h4v26h5l-7 11-7-11h5z"/>
-    </g>
-  </svg>`;
-  const arrow = el.querySelector('g:last-child')!;
-  function sync(): void {
-    el.title = t('panel.broadDirection');
-    el.setAttribute('aria-label', el.title);
-    arrow.setAttribute('transform', `rotate(${nib.slant} 37 7)`);
-  }
-  return {el, sync};
-}

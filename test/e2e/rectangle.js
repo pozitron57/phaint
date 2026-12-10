@@ -12,7 +12,7 @@ const white=(x,y)=>document.querySelector('#scene').getContext('2d').getImageDat
 app.view.restore({x:app.view.width/app.view.dpr/2,y:app.view.height/app.view.dpr/2,scale:1,rotSteps:0});
 app.settings.grid.enabled=false;app.settings.snapToGrid=true;
 test.key('KeyR');assert(app.tool.id==='rectangle','R выбирает прямоугольник');
-test.key('KeyR');assert(app.tool.id==='pen','повтор возвращает ручку');
+test.key('KeyR');assert(app.tool.id==='rectangle','повтор R сохраняет прямоугольник');
 document.querySelector('[data-action="tool.rectangle"]').click();
 await test.pen([[385,169,.5],[620,310,.5]]);await test.idle();
 const first=last();

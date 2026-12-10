@@ -77,7 +77,6 @@ export class App {
   private toolbarInFullscreen = false;
   private saveTimer = 0;
   private pasting=false;
-  private previousTool:DrawingTool|'eraser'|'select'|'space'='pen';
   private lastDrawing:DrawingTool='pen';
   editGroup:object|undefined;
   recentArrow?:StrokeObj;
@@ -248,13 +247,11 @@ export class App {
     const fragment=this.selection?.selected;
     return (fragment?.kind==='svg'?svgColor(fragment):null)??this.inkStyle.color;
   }
-  selectTool(id: DrawingTool | 'eraser' | 'select' | 'space', toggle=true): void {
-    if(this.input.blocked)return;
-    if(this.tool.id===id){if(!toggle||id==='pen')return;id=this.previousTool;}
+  selectTool(id: DrawingTool | 'eraser' | 'select' | 'space'): void {
+    if(this.input.blocked||this.tool.id===id)return;
     this.input.finishCurrent();this.recentArrow=undefined;this.renderer.setLive(null);
     if(this.tool.id==='select')this.renderer.prepareEdit(null);
     this.selection?.finishNudge();
-    this.previousTool=this.tool.id as typeof id;
     if(id!=='eraser'&&id!=='select'&&id!=='space')this.lastDrawing=id;
     if(id==='line'||id==='arrow')this.lineMode=id;
     if(id==='hyperbola'||id==='adiabat'){
@@ -297,15 +294,12 @@ export class App {
   }
   /** Число наконечников задаётся явно; смена режима сохраняет последнюю стрелку для Безье. */
   selectArrow(both:boolean):void {
-    if(this.input.blocked)return;
-    const same=this.tool.id==='arrow'&&this.settings.arrow.both===both;
+    if(this.input.blocked||(this.tool.id==='arrow'&&this.settings.arrow.both===both))return;
     this.input.finishCurrent();this.settings.arrow.both=both;
-    this.selectTool('arrow',same);
+    this.selectTool('arrow');
     this.settingsChanged();this.panels.brush.sync();this.toolbar.update();
-    if(this.tool.id==='arrow'){
-      const grid=this.actions.hint('gesture.grid');
-      this.hud.drawingTool((both?t('action.tool.arrowBoth'):t('action.tool.arrow'))+(grid?` · ${grid} — ${this.settings.snapToGrid?t('tool.noSnapping'):t('tool.grid')}`:''));
-    }
+    const grid=this.actions.hint('gesture.grid');
+    this.hud.drawingTool((both?t('action.tool.arrowBoth'):t('action.tool.arrow'))+(grid?` · ${grid} — ${this.settings.snapToGrid?t('tool.noSnapping'):t('tool.grid')}`:''));
   }
   get linePattern():LinePattern {
     const stroke=this.selectedStroke;
@@ -411,15 +405,15 @@ export class App {
       const p=placement==='free'?cursor:new ImageSnap(decoded.bbox).move(this.doc,cursor,zoom,gridStep,alignImages);
       const o=makeImage(this.doc.nextId(),this.doc.topZ(),p.x,p.y,decoded.width,decoded.height,decoded.source);
       inheritImage(decoded,o);this.history.commit({added:[o],removed:[]});
-      this.selectTool('select',false);(this.tool as SelectTool).show(o);
+      this.selectTool('select');(this.tool as SelectTool).show(o);
     } catch(error) { await this.platform.files.error(String(error)); }
     finally {this.pasting=false;}
   }
 
-  toggleOriginalEraser(): void {
-    this.input.finishCurrent();this.settings.eraser.original=!this.settings.eraser.original;
-    this.settingsChanged();this.toolbar.update();
-    this.hud.toast(this.settings.eraser.original?t('tool.eraserIncludesOriginal'):t('tool.eraserAddedStrokes'));
+  toggleOriginalEraser(enabled = !this.settings.eraser.original): void {
+    this.input.finishCurrent();this.settings.eraser.original=enabled;
+    this.settingsChanged();this.panels.brush.sync();this.toolbar.update();
+    this.hud.toast(enabled?t('tool.eraserIncludesOriginal'):t('tool.eraserAddedStrokes'));
   }
 
   deleteSelection(): void { if(this.tool instanceof SelectTool)this.tool.remove(); }
@@ -430,7 +424,7 @@ export class App {
     if(target instanceof HTMLTextAreaElement||(target instanceof HTMLInputElement&&!['range','checkbox','button'].includes(target.type))){target.select();return;}
     if(target instanceof Element&&target.closest('[contenteditable="true"]')){document.execCommand('selectAll');return;}
     if(this.input.blocked||(target instanceof Element&&target.closest('dialog')))return;
-    this.input.finishCurrent();this.selectTool('select',false);this.selection?.selectAll();
+    this.input.finishCurrent();this.selectTool('select');this.selection?.selectAll();
   }
 
   chooseColor(color:string):void {
@@ -502,12 +496,10 @@ export class App {
   }
 
   toggleToolbar(): void {
-    const open = !this.toolbar.el.hidden || this.panels.brush.open || this.panels.background.open || this.palette.open || this.settings.ui.debug;
-    this.closeAllPanels();
     if (this.fullscreen) {
-      this.toolbarInFullscreen = !open;
+      this.toolbarInFullscreen = !this.toolbarInFullscreen;
     } else {
-      this.settings.ui.toolbar = !open;
+      this.settings.ui.toolbar = !this.settings.ui.toolbar;
       this.settingsChanged();
     }
     this.applyChrome();
@@ -547,6 +539,7 @@ export class App {
       style.cursor = this.input.panning ? 'grabbing' : 'grab';
       return;
     }
+    if(this.input?.held('gesture.selectionBox')&&!this.input.drawing){style.cursor='crosshair';return;}
     if(this.tool.id==='space'){style.cursor='ns-resize';return;}
     if(this.input?.held('gesture.select')&&!this.input.drawing&&this.tool.id!=='select'){style.cursor='pointer';return;}
     if(this.tool.id==='select') {style.cursor='default';return;}

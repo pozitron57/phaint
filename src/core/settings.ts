@@ -1,6 +1,6 @@
 // Настройки инструментов и интерфейса. Старые файлы настроек дополняются новыми значениями.
 import { isLanguage, type Language } from './language.ts';
-import { DEFAULT_NIB_SLANT, PEN_MIN, broadFactor, penLimit, penRange, setPenRange, type FountainSettings, type PenSettings } from './brush.ts';
+import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_PREDICTION, PEN_MIN, broadFactor, penLimit, penRange, setPenRange, type FountainSettings, type PenSettings } from './brush.ts';
 import { DEFAULT_ARROW_HEAD, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle, type ShapeKind } from './shapes.ts';
 import { validCombo, normalizeCombo } from './actions.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
@@ -62,13 +62,13 @@ const ink=():InkSettings=>({width:2.6,...style()});
 export function defaultSettings():Settings {
   return {version:17,writingTool:'pen',language:null,startFullscreen:false,
     saveSvgVersion:DEFAULT_SVG_VERSION,svgVersion:DEFAULT_SVG_VERSION,
-    stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),fountain:{...ink(),pressure:.5,curve:0,contrast:.8,slant:DEFAULT_NIB_SLANT,smoothing:.45},
-    pen:{...ink(),pressure:.5,curve:0,smoothing:.25,taper:0,speed:0},
+    stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),
+    fountain:{...style(),...DEFAULT_FOUNTAIN},pen:{...style(),...DEFAULT_PEN},
     line:ink(),arrow:{...ink(),...DEFAULT_ARROW_HEAD,both:false,doubleHead:{...DEFAULT_ARROW_HEAD}},ellipse:ink(),
     rectangle:{...ink(),cornerRound:0,filled:false},
     sine:{...ink(),amplitude:72,period:192},parabola:ink(),hyperbola:{...ink(),gamma:DEFAULT_GAMMA},marker:{...ink(),width:48,color:PALETTE[1],opacity:.5},
     eraser:{width:24,original:false},selection:{keepWidth:true},palette:[...PALETTE],colorCycle:[...DEFAULT_COLOR_CYCLE],customColor:'#ffffff',
-    grid:{enabled:true,step:DEFAULT_GRID_STEP,save:true},snapToGrid:true,snapToImages:true,input:{predict:false},ui:{toolbar:true,debug:false},keys:{},export:defaultExportSettings()};
+    grid:{enabled:true,step:DEFAULT_GRID_STEP,save:true},snapToGrid:true,snapToImages:true,input:{predict:DEFAULT_PREDICTION},ui:{toolbar:true,debug:false},keys:{},export:defaultExportSettings()};
 }
 export function mergeSettings(raw:unknown):Settings {
   const base=defaultSettings(),profile=raw as Partial<Settings>|null;

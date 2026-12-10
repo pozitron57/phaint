@@ -14,7 +14,9 @@ const pixel=(x,y)=>document.getElementById('scene').getContext('2d').getImageDat
 assert(!app.settings.input.predict,'прогноз выключен по умолчанию');
 test.key('Tab');assert(app.ink.color==='#79ad65','Tab: синий → зелёный');test.key('Tab');assert(app.ink.color==='#c9514e','красный');test.key('Tab');assert(app.ink.color==='#315ca8','цикл из трёх');
 app.palette.toggle();app.palette.el.querySelectorAll('button')[3].click();assert(app.ink.color==='#000000','чёрный в полной палитре');test.key('Tab');assert(app.ink.color==='#315ca8','из чёрного Tab начинает с синего');
-test.key('KeyL');assert(app.tool.id==='line','L');test.key('KeyL');assert(app.tool.id==='pen','повтор L возвращает ручку');test.key('KeyE',{metaKey:true,shiftKey:true});assert(app.tool.id==='eraser','Cmd+Shift+E включает ластик');test.key('KeyE',{metaKey:true,shiftKey:true});assert(app.tool.id==='pen','повтор возвращает ручку');
+test.key('KeyL');test.key('KeyL');assert(app.tool.id==='line','повтор L сохраняет прямую');
+test.key('KeyE',{metaKey:true,shiftKey:true});test.key('KeyE',{metaKey:true,shiftKey:true});
+assert(app.tool.id==='eraser','повтор Cmd+Shift+E сохраняет ластик');test.key('KeyD');
 const scale=app.view.scale;test.key('Equal');assert(app.view.scale>scale,'= увеличивает');test.key('Minus');assert(app.view.scale===scale,'- уменьшает');
 // Ползунок не теряет захват, когда перо далеко выше его полосы.
 app.togglePanel('brush');
@@ -38,20 +40,43 @@ await test.shot('shapes');
 await reset();tool('line');app.settings.line.width=4;
 await drag([250,220],[430,240]);await drag([250,320],[430,340]);await drag([800,500],[1000,600]);
 tool('select');app.selection.show([...app.doc.values()][0]);await drag([340,230],[340,230],{metaKey:true});assert(app.selection.objects.length===0,'Cmd-клик в центре снимает объект, не перетаскивает центр поворота');
-await drag([200,180],[500,280]);assert(app.selection.objects.length===1,'рамка выбирает только целиком попавшие объекты');await drag([200,280],[500,390],{metaKey:true});assert(app.selection.objects.length===2,'Cmd-рамка добавляет объект к группе');
+await drag([200,180],[500,280]);assert(app.selection.objects.length===1,'рамка выбирает только целиком попавшие объекты');
+const boxKeys={metaKey:true,altKey:true};
+await drag([200,280],[500,390],boxKeys);assert(app.selection.objects.length===2,'Cmd+Alt-рамка с пустого места добавляет объект к группе');
 const [firstLine,secondLine,thirdLine]=[...app.doc.values()],selectionState=app.history.state;
-await drag([500,390],[200,180],{metaKey:true});
-assert(!app.selection.objects.length,'обратная Cmd-рамка снимает выделение сразу с двух объектов');
+await drag([500,390],[200,180],boxKeys);
+assert(!app.selection.objects.length,'обратная Cmd+Alt-рамка снимает выделение сразу с двух объектов');
 app.selection.showObjects([firstLine,thirdLine]);
-pointer('pointerdown',805,503,{metaKey:true}); // Начинаем на третьей линии; в рамку входит лишь её конец.
+pointer('pointerdown',805,503,boxKeys); // Начинаем на третьей линии; в рамку входит лишь её конец.
 pointer('pointermove',200,180);pointer('pointerup',200,180);
 assert(app.selection.objects.length===1&&app.selection.selected===thirdLine,'смешанная рамка исключает первую линию, оставляет третью и не добавляет вторую');
 await test.idle();await test.shot('selection-subtract');
-await drag([805,503],[807,504],{metaKey:true});
-assert(!app.selection.objects.length,'небольшое дрожание пера сохраняет одиночный Cmd-клик');
+await drag([805,503],[805,503],{metaKey:true});
+assert(!app.selection.objects.length,'неподвижный Cmd-клик снимает объект');
 assert(app.history.state===selectionState&&[...app.doc.values()].every((o,i)=>o===[firstLine,secondLine,thirdLine][i]),'вычитание меняет только выделение');
+for(const id of ['pen','select']){
+  tool(id);
+  pointer('pointerdown',250,220,{metaKey:true});
+  pointer('pointermove',251,220,{metaKey:true});
+  assert(app.doc.get(firstLine.id).ox===firstLine.ox+1&&app.doc.get(firstLine.id).pts===firstLine.pts,'Cmd переносит с конца линии при первом движении из '+id);
+  pointer('pointerup',251,220);app.undo();
+  app.selection.show(firstLine);
+  const corner=app.selection.handles().find(h=>h.corner===0).point;
+  pointer('pointerdown',corner.x,corner.y,boxKeys);pointer('pointermove',501,390);pointer('pointerup',501,390);
+  assert(!app.selection.objects.length&&app.doc.get(firstLine.id)===firstLine,'рамка с ручки снимает выделение и сохраняет геометрию');
+}
+tool('pen');await drag([805,503],[200,180],boxKeys);
+assert(app.tool.id==='select'&&app.selection.objects.length===2&&app.selection.objects.includes(secondLine)&&app.history.state===selectionState,'Cmd+Alt из ручки сразу строит рамку с объекта');
+app.selection.show(firstLine);await drag([320,328],[321,329],{metaKey:true});
+assert(app.selection.objects.length===2&&app.selection.objects.every(o=>o.ox===firstLine.ox+1),'Cmd добавляет объект и сразу переносит оба');
+app.undo();await drag([320,328],[321,329],{metaKey:true});
+assert(app.selection.objects.length===2&&app.doc.get(secondLine.id).oy===secondLine.oy+1,'Cmd с уже выбранного объекта переносит выделение');
+app.undo();app.selection.show(null);
 await drag([200,180],[500,390]);
 const old=app.selection.objects.map(o=>({id:o.id,ox:o.ox,oy:o.oy}));
+await drag([300,270],[301,271],{metaKey:true});
+assert(app.selection.objects.length===2&&app.selection.objects.every((o,i)=>o.ox===old[i].ox+1&&o.oy===old[i].oy+1),'Cmd переносит выделение и за пустой промежуток');
+app.undo();
 await drag([300,270],[370,310]);assert(app.selection.objects.every((o,i)=>o.ox===old[i].ox+70),'перенос всей группы за промежуток');
 test.key('KeyZ',{metaKey:true});assert(app.selection.objects.every((o,i)=>o.ox===old[i].ox),'перенос отменён одним шагом');
 const pivotAfterUndo=app.selection.handles().find(h=>h.name==='pivot').point,boxAfterUndo=app.selection.screenBox();assert(Math.abs(pivotAfterUndo.y-(boxAfterUndo.minY+boxAfterUndo.maxY)/2)<.01,'после отмены центр поворота остаётся в центре группы');

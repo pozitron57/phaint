@@ -340,10 +340,8 @@ input[type='range'] {
 .panel fieldset:disabled { opacity:.4; }
 .nib-sample, .pen-sample { display:block; width:100%; height:auto; background:#f7f9fc; border-radius:6px; }
 .nib-sample.dark-paper, .pen-sample.dark-paper { background:#394458; }
-.nib-slant { display:grid; grid-template-columns:1fr 70px; column-gap:10px; align-items:center; }
-.nib-direction { grid-area:1 / 2 / 3 / 3; color:var(--accent); background:#f7f9fc; border-radius:6px; }
-.nib-direction svg { display:block; width:100%; }
 .nib-samples { display:grid; gap:4px; margin-top:12px; }
+.nib-samples + .btn { margin-top:8px; }
 .nib-example { display:grid; grid-template-columns:68px 1fr; gap:8px; align-items:center; color:var(--ui-muted); font-size:12px; }
 .nib-sample { min-width:0; }
 .pen-width { margin:4px 0 14px; }

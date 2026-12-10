@@ -48,5 +48,7 @@ assert(JSON.stringify(pixels()) === JSON.stringify(committed), 'Повтор п�
 app.settings.grid.enabled = false; app.renderer.invalidateScene(); await test.idle();
 assert(pixels()[3][0] === committed[1][0], 'Под маркером обновилась сетка');
 test.key('Digit4');
+assert(getComputedStyle(live).mixBlendMode === 'multiply', 'Повтор 4 сохраняет маркер');
+test.key('KeyD');
 assert(getComputedStyle(live).mixBlendMode === 'normal', 'У ручки обычное наложение');
 return {queries, before, committed};

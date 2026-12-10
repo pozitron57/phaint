@@ -27,18 +27,17 @@ assert(open.getAttribute('aria-pressed')==='true','панель показыва
 await test.pen([[230,460,.5],[700,460,.5]],1);
 assert(last().shape.headType==='open'&&last().shape.headLength===original.shape.headLength,'следующая одиночная стрелка сохраняет свой вид');
 app.closePanels();
-key(false);assert(app.tool.id==='pen','повтор того же режима возвращает прежний инструмент');
-key(true);assert(app.tool.id==='arrow'&&cursor()===double,'Shift+A из ручки возвращает два конца');
+key(false);assert(app.tool.id==='arrow'&&cursor()===single,'повтор A сохраняет одиночную стрелку');
+key(true);assert(app.tool.id==='arrow'&&cursor()===double,'Shift+A выбирает два конца');
 test.key('KeyC');assert(app.tool.id==='coordinates'&&cursor()!==double,'координаты имеют отдельный курсор');
 test.key('KeyD');button.click();assert(app.tool.id==='arrow'&&button.dataset.mode==='arrowBoth','общая кнопка помнит последнюю стрелку');
-button.click();assert(app.tool.id==='line'&&button.dataset.mode==='line','повторный щелчок выбирает прямую');
-button.click();assert(app.tool.id==='arrow'&&cursor()===double,'из прямой снова доступна стрелка');
+button.click();assert(app.tool.id==='arrow'&&cursor()===double,'повторный щелчок сохраняет стрелку');
+test.key('KeyL');button.click();assert(app.tool.id==='line'&&button.dataset.mode==='line','после L повторный щелчок сохраняет прямую');
 document.querySelector('[data-action="tool.coordinates"]').click();assert(app.tool.id==='coordinates','отдельная кнопка координат');
 key(false);assert(app.tool.id==='arrow'&&!app.settings.arrow.both,'A из координат выбирает одну стрелку');
 app.changeArrow('both',true);assert(cursor()===double&&button.dataset.mode==='arrowBoth','галочка в настройках тоже обновляет курсор и кнопку');
 assert(filled.getAttribute('aria-pressed')==='true','галочка возвращает вид двух головок');
-key(true);assert(app.tool.id==='coordinates','повтор двустороннего режима возвращает предыдущий инструмент');
-key(true);
+key(true);assert(app.tool.id==='arrow'&&cursor()===double,'повтор Shift+A сохраняет двустороннюю стрелку');
 // Прямое назначение нового действия доступно в настройках; существующее Shift+A приоритетнее.
 const saved=app.actions.preserveCustomBindings({'tool.pen':['Shift+KeyA']});
 assert(saved['tool.arrowBoth'].length===0,'новая стандартная клавиша не перекрывает пользовательскую');

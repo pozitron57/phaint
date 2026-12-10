@@ -22,6 +22,9 @@ const gridSpacing=()=>{
 app.settings.grid.enabled=true;app.settings.grid.save=false;app.renderer.invalidateScene();await test.idle();
 const blankStep=gridSpacing(),penWidth=app.settings.pen.width;
 await test.shot('blank');
+await test.pen([[w*.5,140,.5]],2);
+const blankDiameter=[...app.doc.values()][0].pts[2]*app.view.scale;
+app.undo();
 const cases=[
   {name:'широкий',width:2400,height:600},
   {name:'длинный',width:800,height:6400},
@@ -52,7 +55,7 @@ await open('повтор-1',source);await open('повтор-2',source);
 assert(near(gridSpacing(),37)&&app.settings.grid.step===37,'свой шаг сохраняется при повторных открытиях');
 app.selectTool('pen',false);await test.pen([[w*.5,140,.5]],2);
 const dot=[...app.doc.values()].find(o=>o.kind==='stroke');
-assert(dot&&near(dot.pts[2]*app.view.scale,penWidth,.001),'точка пера имеет обычный экранный диаметр');
+assert(dot&&near(dot.pts[2]*app.view.scale,blankDiameter,.001),'точка при том же нажиме имеет тот же диаметр, что на пустом холсте');
 app.view.zoomAt(w/2,h/2,1.5);app.view.rotate(1);app.view.panBy(17,-83);
 const before=app.files.snapshot();
 await choose({saves:['сохранённый-вид.svg']});assert(await app.files.save(true),'сохранение вида Phaint');

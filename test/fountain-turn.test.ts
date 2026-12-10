@@ -40,7 +40,8 @@ test('тонкая связка переходит в ножку одинако�
 test('перепады нажима сохраняют ось прямого хода, поправка разворота заканчивается возле буквы', () => {
   // При повёрнутом на 90° виде экранный ход вниз идёт по мировой X, вправо — по −Y.
   const toWorld = (x: number, y: number) => ({x: y, y: -x});
-  const pen = {...defaultSettings().fountain, width, pressure: 1};
+  // При наклоне 12° площадка пера горизонтальна, поэтому центры лежат на оси хода.
+  const pen = {...defaultSettings().fountain, width, pressure: 1, slant: 12};
   const b = new StrokeBuilder(pen, toWorld, 1, 0, 0);
   const foot = 12 * width;
   for (let i = 0; i <= 12; i++) {

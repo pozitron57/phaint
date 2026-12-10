@@ -63,7 +63,7 @@ export class ObjectClipboard {
         const next={...o,...(ancestry?{groups:ancestry}:{}),...(isPdfPage(o)?{pdfPage:undefined}:{}),id:app.doc.nextId(),z:z++,ox:o.ox+dx,oy:o.oy+dy,bbox:{minX:o.bbox.minX+dx,minY:o.bbox.minY+dy,maxX:o.bbox.maxX+dx,maxY:o.bbox.maxY+dy}};
         inheritImage(o,next);return next;
       });
-      app.input.finishCurrent();app.history.commit({added,removed:[]});app.selectTool('select',false);app.selection!.showObjects(added);
+      app.input.finishCurrent();app.history.commit({added,removed:[]});app.selectTool('select');app.selection!.showObjects(added);
       if(added.length>1)app.renderer.presentTogether();
     }catch(error){await app.platform.files.error(String(error));}finally{this.busy=false;}
   }
