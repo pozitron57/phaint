@@ -72,9 +72,9 @@ test.key('KeyB');
 const panel = app.panels.brush.el;
 const controls = [...panel.querySelectorAll('fieldset:not([hidden]) > label.row')]
   .filter(row => !row.closest('details'));
-if (controls.length !== 3 || !panel.querySelector('fieldset:not([hidden]) .pen-range') ||
+if (controls.length !== 4 || !panel.querySelector('fieldset:not([hidden]) .pen-range') ||
     app.tool.id !== 'fountain' || !button.classList.contains('active')) {
-  throw new Error('У пера должны быть диапазон, три ползунка и подсветка кнопки');
+  throw new Error('У пера должны быть диапазон, четыре ползунка и подсветка кнопки');
 }
 const details = panel.querySelector('details');
 if (details.hidden || details.open) throw new Error('Настройки рисунка линии у пера должны быть свёрнуты');

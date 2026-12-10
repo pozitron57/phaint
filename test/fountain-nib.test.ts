@@ -10,6 +10,36 @@ import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 const pen = {...defaultSettings().fountain, width: 4, pressure: 1};
 const identity = (x: number, y: number) => ({x, y});
 
+test('сглаживание пера ослабляет дрожь в экранных пикселях при разных масштабах', () => {
+  const settings = defaultSettings();
+  for (const scale of [1, 5]) {
+    const deviation = (smoothing: number): number => {
+      const nib = {...settings.fountain, smoothing, contrast:0, pressure:0};
+      const b = new StrokeBuilder(nib, (x, y) => ({x:x/scale, y:y/scale}), scale, 0, 0);
+      b.add(0, 0, .5, 0);
+      let sum = 0;
+      for (let i = 1; i <= 40; i++) {
+        b.add(i*2, i%2 ? 1 : -1, .5, i*8);
+        if (i > 20) sum += Math.abs(b.previewPoints().at(-2)! * scale);
+      }
+      const live = b.previewPoints();
+      b.releaseAt(80, -1);
+      assert.deepEqual(b.finish(), live);
+      return sum/20;
+    };
+    const raw = deviation(0), normal = deviation(settings.fountain.smoothing), strong = deviation(1);
+    assert.ok(Math.abs(raw - 1) < 1e-6 && normal < .85*raw && strong < .5*normal);
+  }
+  const old = mergeSettings({version:17, pen:{smoothing:.92}});
+  assert.equal(old.fountain.smoothing, settings.fountain.smoothing);
+  assert.equal(mergeSettings({version:14, pen:{smoothing:0}}).fountain.smoothing, settings.fountain.smoothing);
+  for (const value of [-1, 0, .8, 1, 2]) {
+    const restored = mergeSettings({...old, fountain:{...old.fountain, smoothing:value}});
+    assert.equal(restored.fountain.smoothing, Math.max(0, Math.min(1, value)));
+    assert.equal(restored.pen.smoothing, .92);
+  }
+});
+
 test('перенос профиля пера сохраняет раскрытие, пропорцию и прежнюю кривую нажима', () => {
   const old = {width: 3.8, pressure: .61, contrast: .79, slant: 15};
   const s = mergeSettings({version: 16, fountain: old});

@@ -8,6 +8,35 @@ import { makeStroke } from '../src/core/types.ts';
 
 const width = 10;
 
+test('тонкая связка переходит в ножку одинаково при близких углах входа и разной частоте отсчётов', () => {
+  const nib = {...defaultSettings().fountain, width, slant:0, pressure:0, smoothing:0};
+  function profile(degrees: number, step: number): number[] {
+    const angle = degrees*Math.PI/180, startX = -10*width*Math.cos(angle), startY = -10*width*Math.sin(angle);
+    const b = new StrokeBuilder(nib, (x, y) => ({x, y}), 1, startX, startY);
+    b.add(startX, startY, .5, 0);
+    b.add(0, 0, .5, 200);
+    const widths = [b.previewPoints().at(-1)!];
+    let y = 0;
+    for (const end of [.25, 1, 2, 4, 8]) {
+      do {
+        y = Math.min(end*width, y + step);
+        b.add(0, y, .5, 200 + y*2);
+      } while (y < end*width);
+      widths.push(b.previewPoints().at(-1)!);
+    }
+    return widths;
+  }
+  const reference = profile(-9, .5);
+  const travel = reference.at(-1)! - reference[0];
+  const opened = reference.map(w => (w - reference[0])/travel);
+  assert.ok(opened[1] < .12 && opened[2] > .25 && opened[2] < .7 && opened[4] > .9);
+  for (const angle of [-9, -13]) for (const step of [.5, 12]) {
+    const widths = profile(angle, step);
+    assert.ok(widths.every((w, i) => Math.abs(w - reference[i]) < .02*width));
+    assert.ok(widths.slice(1).every((w, i) => w > widths[i]));
+  }
+});
+
 test('перепады нажима сохраняют ось прямого хода, поправка разворота заканчивается возле буквы', () => {
   // При повёрнутом на 90° виде экранный ход вниз идёт по мировой X, вправо — по −Y.
   const toWorld = (x: number, y: number) => ({x: y, y: -x});

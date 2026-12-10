@@ -9,7 +9,7 @@ const panel = app.panels.brush.el;
 const samples = [...panel.querySelectorAll('.nib-sample')];
 const section = samples[0].closest('fieldset');
 const [low, high] = section.querySelectorAll('.range-values input');
-const [ratio, hardness, slant] = section.querySelectorAll('label.row > input');
+const [ratio, hardness, slant, smoothing] = section.querySelectorAll('label.row > input');
 const arrow = section.querySelector('.nib-direction g:last-child');
 const change = (el, v) => {
   el.value = String(v);
@@ -30,6 +30,13 @@ const shot = async name => {
 };
 assert(samples.length===3 && samples.every((c,i)=>!i || c.getBoundingClientRect().top>=samples[i-1].getBoundingClientRect().bottom),
   'Три надписи друг под другом');
+const penSmoothing = app.settings.pen.smoothing, initialSmoothing = app.settings.fountain.smoothing;
+change(smoothing, 0);
+const rawSamples = images();
+change(smoothing, 1);
+assert(smoothing.closest('label').textContent.includes('Сглаживание') && images().every((url,i)=>url!==rawSamples[i]) &&
+  app.settings.pen.smoothing===penSmoothing, 'Сглаживание пера меняет все три образца и сохраняет настройку ручки');
+change(smoothing, initialSmoothing);
 edit(low, '2,0'); edit(high, '10');
 change(ratio, .2);
 assert(Math.abs(app.ink.width-6)<1e-8, 'Курсор и шаг штрихов берут середину широкого диапазона');
@@ -83,10 +90,12 @@ for (const [i,[wide,thin]] of widths.entries()) {
   assert(Math.abs(wide-(2+4*i)) < .001 && Math.abs(thin-wide*.2) < .001, 'Толщина на холсте '+[i,wide,thin]);
 }
 change(hardness, .64);
+change(smoothing, .72);
 const nib = app.settings.fountain;
 await app.flushSettings();
 const saved = await app.platform.loadSettings();
-assert(saved.fountain.curve===.64 && saved.fountain.width===nib.width && saved.fountain.contrast===nib.contrast, 'Сохранение пресета пера');
+assert(saved.fountain.curve===.64 && saved.fountain.width===nib.width && saved.fountain.contrast===nib.contrast &&
+  saved.fountain.smoothing===.72 && saved.pen.smoothing===penSmoothing, 'Сохранение пресета пера');
 edit(low, '0,05'); edit(high, 216); change(ratio, .06);
 const top = samples[0];
 const pixels = top.getContext('2d').getImageData(0,0,top.width,top.height).data;
