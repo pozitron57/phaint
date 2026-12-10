@@ -3,7 +3,7 @@
  
 [English](README.md) · [Скачать для macOS](https://github.com/pozitron57/phaint/releases/latest)
 
-Phaint (physical paint) — векторная доска-рисовалка для преподавания онлайн.
+Phaint (Paint for physics) — векторная доска-рисовалка для преподавания онлайн.
 По мотивам MyPaint и xournal++.
 Набор инструментов и возможностей подойдет для преподавателей физики.
 
