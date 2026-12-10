@@ -223,6 +223,7 @@ export function brushPanel(app:App):Panel {
       v=>v===0?'0°':t(v<0?'panel.nibLeft':'panel.nibRight',{degrees:Math.abs(v)}),()=>nib.contrast===0);
     slant.classList.add('nib-slant');
     p.control(nibDirection(nib),isFountain,slant);
+    p.slider('panel.smoothing',0,1,.01,()=>nib.smoothing,v=>{nib.smoothing=v;changed();},percent);
     p.control(fountainSamples(nib,()=>app.ink),isFountain);
   });
   p.section('panel.stroke',()=>app.tool.id!=='eraser'&&app.tool.id!=='space',()=>{

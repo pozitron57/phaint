@@ -24,6 +24,8 @@ export interface FountainSettings {
   curve: number;
   contrast: number;
   slant: number;
+  /** 0..1 — сглаживание траектории пера на планшете. */
+  smoothing: number;
 }
 
 export type WritingSettings = PenSettings | FountainSettings;

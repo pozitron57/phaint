@@ -62,7 +62,7 @@ const ink=():InkSettings=>({width:2.6,...style()});
 export function defaultSettings():Settings {
   return {version:17,writingTool:'pen',language:null,startFullscreen:false,
     saveSvgVersion:DEFAULT_SVG_VERSION,svgVersion:DEFAULT_SVG_VERSION,
-    stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),fountain:{...ink(),pressure:.5,curve:0,contrast:.8,slant:DEFAULT_NIB_SLANT},
+    stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),fountain:{...ink(),pressure:.5,curve:0,contrast:.8,slant:DEFAULT_NIB_SLANT,smoothing:.45},
     pen:{...ink(),pressure:.5,curve:0,smoothing:.25,taper:0,speed:0},
     line:ink(),arrow:{...ink(),...DEFAULT_ARROW_HEAD,both:false,doubleHead:{...DEFAULT_ARROW_HEAD}},ellipse:ink(),
     rectangle:{...ink(),cornerRound:0,filled:false},
@@ -79,7 +79,7 @@ export function mergeSettings(raw:unknown):Settings {
   // У прежнего флажка был один пресет на два инструмента. Его общие поля
   // становятся начальными значениями пера; дальше оба пресета сохраняются отдельно.
   if((profile?.version??0)<15){
-    merge(base.fountain,profile?.pen);
+    merge(base.fountain,{...profile?.pen,smoothing:base.fountain.smoothing});
     if((profile?.pen as {fountain?:boolean}|undefined)?.fountain===true)base.writingTool='fountain';
   }
   merge(base,raw);base.version=17;
@@ -91,6 +91,7 @@ export function mergeSettings(raw:unknown):Settings {
   // Раньше у пера был постоянный показатель 1,2 независимо от жёсткости ручки.
   if(version<17 && (profile?.fountain || version<15 && profile?.pen))base.fountain.curve=Math.log(1.2)/Math.log(3);
   for(const brush of [base.pen,base.fountain]){
+    brush.smoothing=Math.max(0,Math.min(1,brush.smoothing));
     brush.pressure=Math.max(0,Math.min(1,brush.pressure));
     brush.curve=Math.max(-1,Math.min(1,brush.curve));
     // У старых профилей минимум был ограничен 12 % базовой толщины.

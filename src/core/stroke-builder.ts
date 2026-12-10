@@ -78,14 +78,14 @@ export class StrokeBuilder {
     this.tipY = p.y - this.oy;
   }
 
-  /** У ручки фильтр ведёт ось. Перо сразу кладёт отпечаток в точку контакта. */
+  /** У ручки фильтруем экранные координаты, у пера траекторию и раскрытие ведёт FountainNib. */
   add(sx: number, sy: number, pressure: number, t: number): void {
     this.setTip(sx, sy);
     this.pressure = this.points.length ? (this.pressure + pressure) / 2 : pressure;
     if (this.nib) {
       const previousWidth = this.tipWidth;
       this.tipWidth = this.widthAt(this.pressure, 0);
-      this.nib.add(this.points, this.tipX, this.tipY, this.tipWidth, previousWidth, t);
+      this.nib.add(this.points, this.tipX, this.tipY, this.tipWidth, previousWidth);
     } else {
       const f = this.filter.filter(sx, sy, t), p = this.toWorld(f.x, f.y);
       this.tipWidth = this.widthAt(this.pressure, this.filter.speed);
@@ -101,7 +101,7 @@ export class StrokeBuilder {
       return;
     }
     this.setTip(sx, sy);
-    this.nib.release(this.points, this.tipX, this.tipY, this.tipWidth);
+    this.nib.add(this.points, this.tipX, this.tipY, this.tipWidth, this.tipWidth);
   }
 
   previewPoints(extra?: ArrayLike<number>): Float32Array {
