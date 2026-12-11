@@ -1,43 +1,62 @@
 # Phaint
 
-<img src="assets/icon.svg" width="64" height="64" alt="Phaint app icon">
+<img src="assets/icon.svg" width="110" height="110" alt="Phaint icon">
 
-[Русская версия](README.ru.md) · [Download for macOS](https://github.com/pozitron57/phaint/releases/latest)
+[Русский](README.ru.md) · [Download for Mac OS](https://github.com/pozitron57/phaint/releases/latest/download/Phaint.dmg) · [User guide](docs/GUIDE.md) · [Description of tools and formats](docs/SPEC.md)
 
-Phaint (Paint for physics) is a vector whiteboard for online teaching. Inspired by MyPaint and Xournal++, it includes drawing tools for physics teachers.
+Phaint (Paint for physics) is a vector whiteboard for teaching on **Mac OS**.
+It was inspired by [Xournal++](https://github.com/xournalpp/xournalpp) and
+[MyPaint](https://github.com/mypaint/mypaint). Its tools are well suited to physics teachers.
+All the code was written by AI. Phaint has been tested only on Mac OS with an Apple Silicon M2 chip.
+
+## Video
 
 https://github.com/user-attachments/assets/7017a1b9-11e9-455e-ad0d-e97039950ad6
 
-- Write on an infinite canvas with a pressure-sensitive pen or fountain pen. Highlight text with a translucent marker. Use **⌘⇧V** to make room between notes by moving everything below the pen.
-- Draw axes, straight lines, arrows, Bézier curves, circles, ellipses and rectangles with optional fill and rounded corners. Plot sine waves, parabolas and hyperbolas. On a pressure–volume diagram, draw isotherms and adiabats and snap their endpoints to intersections.
-- Move, rotate, resize, recolor and group objects, including paths from imported SVGs. **⌘G** groups a selection. **⌘⇧G** ungroups it or splits an SVG text label into letters.
-- Annotate and rearrange PDF pages, paste images and copy text from a selected image with **Ctrl+C**. To erase parts of an imported SVG, image or PDF page, enable the option under the eraser or in its tool settings. Both controls show the same setting.
-- Adjust grid spacing and snapping. **F5** switches between shared and per-tool colors and line styles. In **⌘,** you can customize shortcuts, gesture modifiers, the **Tab** color cycle and fullscreen startup.
-- Save an editable SVG or export the whole board or a selection to SVG, PDF, PNG or JPG. Choose the grid and compression at export. Each canvas window has its own undo history and crash recovery.
+## Default key assignments
 
-## Tools and selection
+![Keyboard shortcut cheat sheet](docs/keyboard.svg)
 
-**N** toggles the toolbar. **B** independently toggles settings for the current tool or selection. Pressing the active tool's shortcut or clicking its button again keeps it selected.
+## Features and functions
 
-The two pens have separate **Restore defaults** buttons in **B**. Adjust firmness to change how quickly the stroke widens with pressure. The fountain pen shows handwriting samples at three pressure levels.
+- The program’s native format is the SVG vector format. You can edit SVG files
+  created in other programs.
 
-| Tool | Width at light to firm pressure | Other defaults |
-| --- | --- | --- |
-| Pen (**D**) | 1.4–6 | 39% smoothing, 0% end taper and speed thinning, tip prediction off |
-| Fountain pen (**F**) | 2.2–9 on broad strokes | Thin strokes at 18% of broad width, 15° left slant, 41% smoothing |
+- You can export to the vector formats SVG and PDF and the raster formats
+  JPG and PNG. The output files are small. You can export just the selected part.
 
-Hold **⌘** and drag from an object to select and move it from the first movement. In **X**, a stationary **⌘-click** adds or removes an object. Hold **⌘+Option** to start a selection box anywhere, including over an object or handle. It removes the selected objects fully inside it, or adds the enclosed objects if they were all unselected.
+- You can import a PDF to make annotations on it.
 
-| Adding velocities | A wheel rolling without slipping |
-| --- | --- |
-| [![A vector diagram and calculations for crossing a river](docs/screenshots/relative-velocity.png)](docs/screenshots/relative-velocity.png) | [![Velocity vectors at four points on the rim of a wheel](docs/screenshots/rolling-wheel.png)](docs/screenshots/rolling-wheel.png) |
+- Infinite canvas.
 
-**Installation.** Phaint runs on Apple silicon and Intel Macs with macOS 13 Ventura or later.
-Open the DMG and drag Phaint into Applications.
-[Installation and user guide](docs/GUIDE.md)
+- The basic tools include a pen (line width depends on pressure), an eraser,
+  a circle, a rectangle, a straight line, an arrow and Bézier curves with one or two
+  control points.
 
-![Default Mac shortcuts, with the drawing tools illustrated on their keys](docs/keyboard.svg)
+- The physics and math tools include a sine wave, a parabola, coordinate axes,
+  a hyperbola and an adiabat.
 
-[Add a language](docs/GUIDE.md#add-a-language)
+- You can edit all objects after creating them (change the color, size and line
+  width, the corner rounding and fill of a rectangle, the amplitude, period and
+  number of periods of a sine wave, the curvature of a parabola, the shape of an
+  arrowhead, and so on).
 
-[User guide](docs/GUIDE.md) · [Technical specification in Russian](docs/SPEC.md) · [AGPL-3.0-or-later](LICENSE)
+- You can show or hide the grid squares and change their size. You can enable
+  snapping objects to grid intersections.
+
+- You can assign any action (selecting a tool, changing color, rotating,
+  resizing, and so on) to any key combination, including a single key.
+
+## Examples
+
+### Wheel
+
+<a href="docs/screenshots/1379.svg?raw=true"><img src="docs/screenshots/1379.svg" width="750" alt="Velocities of points on the rim of a wheel"></a>
+
+### Inclined plane
+
+<a href="docs/screenshots/1917.svg?raw=true"><img src="docs/screenshots/1917.svg" width="750" alt="Forces acting on a block on an inclined plane"></a>
+
+### River swim
+
+<a href="docs/screenshots/1403.svg?raw=true"><img src="docs/screenshots/1403.svg" width="750" alt="River swim"></a>
