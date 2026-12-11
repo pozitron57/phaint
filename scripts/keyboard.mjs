@@ -89,9 +89,8 @@ function render() {
   const parts = ['<svg xmlns="http://www.w3.org/2000/svg" width="1302" height="722" viewBox="0 0 1302 722" role="img" aria-labelledby="title desc">',
     '<title id="title">Phaint · ' + title + '</title><desc id="desc">' + t('keyboard.description') + '</desc>',
     '<g font-family="Helvetica Neue, Helvetica, Arial, sans-serif">', rect(0, 0, 1302, 722, 18, '#f8fafc'),
-    xmlText(margin, 49, 'Phaint', 34, blue, 750), xmlText(160, 49, title, 32, ink, 650),
-    xmlText(margin, 81, t('keyboard.physicalKeys'), 18, muted),
-    xmlText(1131, 48, 'macOS · QWERTY', 16, muted, 600)];
+    xmlText(margin, 63, 'Phaint', 34, blue, 750), xmlText(160, 63, title, 32, ink, 650),
+    xmlText(1209, 62, 'macOS', 16, muted, 600)];
   function keycap(code, x, y, w, h) {
     const id = singles.get(code), caption = captions[id], tool = id?.startsWith('tool.');
     const active = !!caption, accent = id?.startsWith('color.') ? QUICK_COLORS[id.slice(6)] : undefined;
