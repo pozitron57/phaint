@@ -29,7 +29,7 @@ export function buildNative() {
   execFileSync(
     'clang',
     ['-fobjc-arc', '-O2', '-bundle', '-undefined', 'dynamic_lookup', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=13.0',
-      '-I', include, '-framework', 'AppKit', '-framework', 'Vision', '-framework', 'ImageIO', '-o', OUT, ...SOURCES],
+      '-I', include, '-framework', 'AppKit', '-framework', 'UniformTypeIdentifiers', '-framework', 'Vision', '-framework', 'ImageIO', '-o', OUT, ...SOURCES],
     { stdio: 'inherit' },
   );
   return OUT;

@@ -24,7 +24,20 @@ const length = (s: string | null, fallback: number): number => {
   return Number(m[1]) * ({ px: 1, pt: 96/72, pc: 16, mm: 96/25.4, cm: 96/2.54, in: 96 }[m[2] ?? 'px'] ?? 1);
 };
 
-export function sanitizeSvg(text:string,restoreGrid=false) {
+/** Внешние правки подложки (цвет, геометрия, обводка) остаются частью рисунка. */
+function takeWhiteBackground(root:Element,viewBox:number[]):boolean {
+  const rect=root.firstElementChild;
+  if(!rect?.matches('rect[data-phaint-layer="background"][fill="#fff"]')||rect.hasChildNodes())return false;
+  const dimensions=['x','y','width','height'];
+  if(rect.attributes.length!==dimensions.length+2||!dimensions.every((name,i)=>{
+    const value=rect.getAttribute(name);
+    return !!value?.trim()&&Number(value)===viewBox[i];
+  }))return false;
+  rect.remove();
+  return true;
+}
+
+export function sanitizeSvg(text:string,restorePage=false) {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.svgLimit'));
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
   const comments=doc.createTreeWalker(doc,NodeFilter.SHOW_COMMENT);const removed:Node[]=[];
@@ -58,10 +71,12 @@ export function sanitizeSvg(text:string,restoreGrid=false) {
   if (![x, y, width, height].every(v => Number.isFinite(v) && Math.abs(v) <= 1e9) || width <= 0 || height <= 0) throw new Error(t('error.svgDimensions'));
   root.setAttribute('width', String(width));
   root.setAttribute('height', String(height));
-  root.setAttribute('viewBox', `${x} ${y} ${vb ? vbWidth : width} ${vb ? vbHeight : height}`);
+  const viewBox=vb??[0,0,width,height];
+  root.setAttribute('viewBox',viewBox.join(' '));
   root.removeAttribute('x'); root.removeAttribute('y');
-  const grid=restoreGrid&&(!vb||width===vbWidth&&height===vbHeight)?takeExportGrid(root):null;
-  return { root:root as unknown as SVGSVGElement, source: new XMLSerializer().serializeToString(root), x, y, width, height, grid };
+  const whiteBackground=restorePage&&takeWhiteBackground(root,viewBox);
+  const grid=restorePage&&(!vb||width===vbWidth&&height===vbHeight)?takeExportGrid(root):null;
+  return { root:root as unknown as SVGSVGElement, source: new XMLSerializer().serializeToString(root), x, y, width, height, grid, whiteBackground };
 }
 
 function checkCss(value: string): void {
@@ -96,7 +111,7 @@ export async function openSvg(text: string, worker: DocumentWorker, grid: GridSe
   const svg = sanitizeSvg(text,true);
   await cancellationPoint(signal);
   const parts=await svgParts(svg.root,svg.x,svg.y,signal);
-  const objects=parts&&(parts.length||svg.grid)?parts:[
+  const objects=parts&&(parts.length||svg.grid||svg.whiteBackground)?parts:[
     makeSvg(1,1,svg.x,svg.y,svg.width,svg.height,svg.source),
   ];
   const fit=importFit(svg.width,screenWidth,screenHeight);
@@ -104,7 +119,7 @@ export async function openSvg(text: string, worker: DocumentWorker, grid: GridSe
     // У экспорта Phaint шаг и начало сетки заданы в исходных координатах. Вписываем
     // страницу видом. Буфер берёт только объекты, в их исходном размере.
     const scale=fitToWidth?Math.max(SCALE_MIN,Math.min(SCALE_MAX,fit.scale)):1;
-    return {baseScale:1,objects,grid:svg.grid??{...grid},view:{scale,rotSteps:0,x:svg.x+svg.width/2,
+    return {baseScale:1,objects,whiteBackground:svg.whiteBackground,grid:svg.grid??{...grid},view:{scale,rotSteps:0,x:svg.x+svg.width/2,
       y:svg.y+(fitToWidth?(screenHeight/2-30)/scale:svg.height/2)}};
   }
   // По 10% ширины окна с каждой стороны; высота не уменьшает длинную страницу.
@@ -113,6 +128,7 @@ export async function openSvg(text: string, worker: DocumentWorker, grid: GridSe
   const matrix={a:scale,b:0,c:0,d:scale,e:-svg.x*scale,f:-svg.y*scale};
   return {
     baseScale:1,
+    whiteBackground:svg.whiteBackground,
     objects:objects.map(o=>transformObject(o,matrix,false)),
     grid: { ...grid },
     // Начало страницы — в 30 px от верха, продолжение доступно прокруткой.

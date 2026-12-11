@@ -13,7 +13,7 @@ import { app, dialog, clipboard, nativeImage, BrowserWindow, ipcMain, Menu, type
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { installFiles } from './files.ts';
+import { installFiles, type SvgSaveNative } from './files.ts';
 import { installClipboard, type TextRecognitionNative } from './clipboard.ts';
 import { languages, multilingual, preferredLanguage, isLanguage, currentLanguage, setLanguage, t } from '../src/core/language.ts';
 import { WindowSettings } from './settings.ts';
@@ -23,7 +23,7 @@ import { cascadeBounds } from './window-position.ts';
 import { menuAccelerator, validCombo } from '../src/core/actions.ts';
 
 /** native/phaint_native.m */
-interface Native extends TextRecognitionNative {
+interface Native extends TextRecognitionNative, SvgSaveNative {
   canRefreshCursor(handle:Buffer):boolean;
   hideFullscreenTitlebar(handle:Buffer):boolean;
   windowInfo(handle:Buffer):{styleMask:number;titlebarHidden:boolean};
@@ -468,7 +468,7 @@ void app.whenReady().then(async () => {
     setLanguage(selected);
   }
   settings.forget(0);
-  files = installFiles(testing, arg('recover') !== undefined);
+  files = installFiles(testing, arg('recover') !== undefined, native);
   installClipboard(testing,native);
   buildMenu();
   if (native) {

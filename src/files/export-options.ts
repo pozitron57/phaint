@@ -6,6 +6,7 @@ export interface RasterOptions { width:number; /** Только миграция
 export interface ExportSettings {
   format:'svg'|'pdf'|'png'|'jpg';
   includeGrid:boolean;
+  svgWhiteBackground:boolean;
   svg:VectorOptions & {editable:boolean;svgo:boolean};
   pdf:VectorOptions & {layout:'pages'|'sheet'};
   png:RasterOptions & {compression:number};
@@ -43,7 +44,7 @@ export function vectorOptions(options?:VectorOptions):{precision:number;toleranc
     compactThin:options?.compactThin===true,quality:options?.quality??'maximum'};
 }
 export function defaultExportSettings():ExportSettings {
-  return {format:'pdf',includeGrid:true,svg:{quality:'maximum',editable:true,svgo:false},pdf:{quality:'maximum',layout:'pages'},png:{width:0,compression:6},jpg:{width:0,quality:95}};
+  return {format:'pdf',includeGrid:true,svgWhiteBackground:false,svg:{quality:'maximum',editable:true,svgo:false},pdf:{quality:'maximum',layout:'pages'},png:{width:0,compression:6},jpg:{width:0,quality:95}};
 }
 /** Скрытая сетка и промежутки за исходными страницами PDF в файл не попадают. */
 export function exportHasGrid(settings:ExportSettings,visible:boolean,pdfPages=0):boolean {

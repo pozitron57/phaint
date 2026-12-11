@@ -14,6 +14,7 @@
 //   hideFullscreenTitlebar(handle) скрыть отделившуюся панель заголовка в полном экране
 //   windowInfo(handle)      состояние окна и панели заголовка для проверки полного экрана
 #import <AppKit/AppKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <node_api.h>
 #include <string.h>
 
@@ -76,6 +77,58 @@ static NSWindow *WindowArgument(napi_env env, napi_callback_info info) {
   if(napi_get_buffer_info(env,argv[0],&bytes,&size)!=napi_ok || size!=sizeof(pointer)) return nil;
   memcpy(&pointer,bytes,sizeof(pointer));
   return pointer ? [(__bridge NSView *)pointer window] : nil;
+}
+
+static NSString *StringArgument(napi_env env, napi_value value) {
+  size_t size=0;
+  if(napi_get_value_string_utf8(env,value,NULL,0,&size)!=napi_ok)return nil;
+  NSMutableData *data=[NSMutableData dataWithLength:size+1];
+  if(napi_get_value_string_utf8(env,value,data.mutableBytes,data.length,&size)!=napi_ok)return nil;
+  return [[NSString alloc] initWithBytes:data.bytes length:size encoding:NSUTF8StringEncoding];
+}
+
+// AppKit завершает лист вне вызова JS. Передаём выбор обратно в цикл Node.
+static void SvgSaveFinished(napi_env env,napi_value callback,void *context,void *data) {
+  NSArray *choice=CFBridgingRelease(data);
+  if(!env||!callback)return;
+  napi_value receiver,args[2];napi_get_undefined(env,&receiver);
+  if(choice)napi_create_string_utf8(env,[choice[0] UTF8String],NAPI_AUTO_LENGTH,&args[0]);
+  else napi_get_null(env,&args[0]);
+  args[1]=Bool(env,[choice[1] boolValue]);
+  napi_call_function(env,receiver,callback,2,args,NULL);
+}
+
+static napi_value ShowSvgSavePanel(napi_env env,napi_callback_info info) {
+  size_t argc=7; napi_value argv[7],name;
+  napi_get_cb_info(env,info,&argc,argv,NULL,NULL);
+  NSWindow *window=WindowArgument(env,info);
+  if(argc!=7||!window){napi_throw_type_error(env,NULL,"Invalid save panel arguments");return NULL;}
+  NSString *path=StringArgument(env,argv[1]), *title=StringArgument(env,argv[2]);
+  NSString *prompt=StringArgument(env,argv[3]), *label=StringArgument(env,argv[4]);
+  bool checked=false;
+  if(!path||!title||!prompt||!label||napi_get_value_bool(env,argv[5],&checked)!=napi_ok){
+    napi_throw_type_error(env,NULL,"Invalid SVG save options");return NULL;
+  }
+  NSSavePanel *panel=[NSSavePanel savePanel];
+  panel.title=title;panel.prompt=prompt;panel.allowedContentTypes=@[UTTypeSVG];
+  panel.canCreateDirectories=YES;panel.nameFieldStringValue=path.lastPathComponent;
+  if(path.isAbsolutePath)panel.directoryURL=[NSURL fileURLWithPath:path.stringByDeletingLastPathComponent isDirectory:YES];
+  NSButton *background=[NSButton checkboxWithTitle:label target:nil action:nil];
+  background.state=checked?NSControlStateValueOn:NSControlStateValueOff;
+  [background sizeToFit];panel.accessoryView=background;
+
+  napi_threadsafe_function completion;
+  napi_create_string_utf8(env,"Phaint SVG save panel",NAPI_AUTO_LENGTH,&name);
+  if(napi_create_threadsafe_function(env,argv[6],NULL,name,0,1,NULL,NULL,NULL,SvgSaveFinished,&completion)!=napi_ok){
+    napi_throw_error(env,NULL,"Cannot open SVG save panel");return NULL;
+  }
+  [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse response){
+    NSArray *choice=response==NSModalResponseOK&&panel.URL.path?@[panel.URL.path,@(background.state==NSControlStateValueOn)]:nil;
+    void *result=(__bridge_retained void *)choice;
+    if(napi_call_threadsafe_function(completion,result,napi_tsfn_nonblocking)!=napi_ok)CFBridgingRelease(result);
+    napi_release_threadsafe_function(completion,napi_tsfn_release);
+  }];
+  napi_value undefined;napi_get_undefined(env,&undefined);return undefined;
 }
 
 static napi_value CanRefreshCursor(napi_env env, napi_callback_info info) {
@@ -238,6 +291,7 @@ NAPI_MODULE_INIT() {
   Export(env, exports, "setPresentation", SetPresentation);
   Export(env, exports, "getPresentation", GetPresentation);
   Export(env, exports, "prepareFileDialogs", PrepareFileDialogs);
+  Export(env, exports, "showSvgSavePanel", ShowSvgSavePanel);
   Export(env, exports, "setMouseCoalescing", SetMouseCoalescing);
   Export(env, exports, "startTabletMonitor", StartTabletMonitor);
   Export(env, exports, "tabletStats", TabletStats);

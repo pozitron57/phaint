@@ -12,7 +12,7 @@ export interface FileApi {
   recent?():Promise<FileRef|null>;
   read?(file:FileRef):Promise<OpenFile>;
   remember?(file:FileRef, action:'open'|'save'):Promise<void>;
-  chooseSave(current: FileRef | null, saveAs: boolean, selection?:boolean): Promise<FileRef | null>;
+  chooseSave(current: FileRef | null, saveAs: boolean, selection?:boolean, whiteBackground?:boolean): Promise<(FileRef & {whiteBackground?:boolean}) | null>;
   chooseExport(current: FileRef | null, format: ExportFormat, selection: boolean, previous?: FileRef): Promise<FileRef | null>;
   exportFormats?(current: FileRef): Promise<ExportFormats>;
   rememberExport?(current: FileRef, selected: boolean, target: FileRef): Promise<void>;

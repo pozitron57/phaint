@@ -26,6 +26,8 @@ export interface DocumentData {
   pdf?:PdfSource;
   /** Версия только для текущей записи SVG, независимо от сжатия и metadata. */
   svgVersion?:SvgVersion;
+  /** Белая подложка SVG занимает весь viewBox и не входит в объекты рисунка. */
+  whiteBackground?:boolean;
   /** Точная рамка только для прозрачного слоя пометок PDF. */
   exportBounds?:BBox;
   /** Только для записи области: в metadata остаются локальные clip каждого объекта. */
@@ -79,7 +81,7 @@ function dataVersion(data: DocumentData): number {
 
 /** Компактная резервная копия: не строит SVG-контуры и не дублирует изображение. */
 export function encodeData(data: DocumentData, references = false, vectorPrefix='phaint-'): string {
-  return JSON.stringify({version:dataVersion(data),grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,
+  return JSON.stringify({version:dataVersion(data),grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,whiteBackground:data.whiteBackground||undefined,
     vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,
     objects:data.objects.map(o=>{
       const {bbox,...fields}=o;
@@ -220,7 +222,7 @@ export function decodeData(text: string): DocumentData {
   if (typeof grid.enabled !== 'boolean') throw new Error(t('error.gridSettings'));
   const rotSteps = finite(view.rotSteps, 0, 15);
   if (!Number.isInteger(rotSteps)) throw new Error(t('error.rotation'));
-  return { objects, ...(pdf?{pdf}:{}), ...(raw.emptyBounds?{emptyBounds:box(raw.emptyBounds)}:{}), ...(raw.baseScale === undefined ? {} : {baseScale:finite(raw.baseScale,0.05,32)}), grid: { enabled: grid.enabled, step: finite(grid.step, 1, 10000), ...(grid.save===undefined?{}:{save:grid.save===true}) },
+  return { objects, ...(raw.whiteBackground===true?{whiteBackground:true}:{}), ...(pdf?{pdf}:{}), ...(raw.emptyBounds?{emptyBounds:box(raw.emptyBounds)}:{}), ...(raw.baseScale === undefined ? {} : {baseScale:finite(raw.baseScale,0.05,32)}), grid: { enabled: grid.enabled, step: finite(grid.step, 1, 10000), ...(grid.save===undefined?{}:{save:grid.save===true}) },
     view: { scale: finite(view.scale, 0.05, 32), rotSteps, x: finite(view.x), y: finite(view.y) } };
 }
 
@@ -376,12 +378,14 @@ export async function svgArtwork(data:DocumentData,precision:number) {
   closeVectors();
   setGroups([]);
   if(area)parts.push('</g>');
-  return {head,grid,body:parts.join('\n')+'\n</svg>\n',prefix};
+  const background=data.whiteBackground
+    ?`<rect data-phaint-layer="background" x="${x}" y="${y}" width="${width}" height="${height}" fill="#fff"/>\n`:'';
+  return {head,underlay:background+grid,body:parts.join('\n')+'\n</svg>\n',prefix};
 }
 
 export async function encodeSvg(data: DocumentData, metadataEnabled=true, precision=3): Promise<string> {
-  const {head,grid,body,prefix}=await svgArtwork(data,precision);
-  const tail=grid+body;
+  const {head,underlay,body,prefix}=await svgArtwork(data,precision);
+  const tail=underlay+body;
   if(!metadataEnabled)return head+tail;
   const digest = await hash(head + tail);
   let payload=encodeData(data,true,prefix),encoding='';

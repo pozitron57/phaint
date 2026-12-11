@@ -316,6 +316,7 @@
     "file.restoringDrawing": "Restoring drawing…",
     "file.saveChanges": "Save changes to “{name}”?",
     "file.saveDrawing": "Save drawing",
+    "file.saveWhiteBackground": "Save white background",
     "file.saveSelectionAs": "Save selection as a separate SVG",
     "file.saved": "Saved: {name}",
     "file.savedWithNewChanges": "Snapshot saved. There are new changes.",

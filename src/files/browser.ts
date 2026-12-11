@@ -3,6 +3,7 @@ import { languages, multilingual, type Language, t } from '../core/language.ts';
 import type { FileApi, RecoveryFile, UnsavedChoice } from './api.ts';
 import { imageTypes } from './binary.ts';
 import { exportName, repeatExportName, workingName } from './names.ts';
+import { h } from '../ui/dom.ts';
 
 async function recovery(write: boolean, value?: RecoveryFile | null): Promise<RecoveryFile | null> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -59,12 +60,22 @@ export function browserFiles(): FileApi {
       input.oncancel = () => resolve(null);
       input.click();
     }),
-    chooseSave: async (current, saveAs, selection) => {
+    chooseSave: async (current, saveAs, selection, whiteBackground=false) => {
       if (current && !saveAs&&!selection&&/\.svg$/i.test(current.name)) return current;
-      let name = window.prompt(selection?t('file.saveSelectionAs'):t('file.svgFileName'), selection?exportName(current?.name,'svg',true):workingName(current?.name));
-      if (!name?.trim()) return null;
-      name = name.trim(); if (!/\.svg$/i.test(name)) name += '.svg';
-      return { handle: crypto.randomUUID(), name };
+      const name=h('input',{type:'text',required:true,value:selection?exportName(current?.name,'svg',true):workingName(current?.name)});
+      const background=h('input',{type:'checkbox',checked:whiteBackground});
+      const form=h('form',{method:'dialog'},h('label',{},t('file.svgFileName'),name),
+        !selection&&h('label',{},background,t('file.saveWhiteBackground')),
+        h('button',{class:'btn',type:'button',onclick:()=>dialog.close()},t('settings.cancel')),
+        h('button',{class:'btn',type:'submit',value:'save'},t('settings.save')));
+      const dialog=h('dialog',{class:'file-dialog svg-save-dialog','aria-label':t('file.saveDrawing')},form);
+      return new Promise(resolve=>{
+        dialog.onclose=()=>{
+          const text=name.value.trim();dialog.remove();
+          resolve(dialog.returnValue==='save'&&text?{handle:crypto.randomUUID(),name:/\.svg$/i.test(text)?text:text+'.svg',whiteBackground:background.checked}:null);
+        };
+        document.body.append(dialog);dialog.showModal();name.select();
+      });
     },
     write: async (file, text) => {
       const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));

@@ -316,6 +316,7 @@
     "file.restoringDrawing": "Восстановление рисунка…",
     "file.saveChanges": "Сохранить изменения в «{name}»?",
     "file.saveDrawing": "Сохранить рисунок",
+    "file.saveWhiteBackground": "Сохранить белый фон",
     "file.saveSelectionAs": "Сохранить выделение в отдельный SVG",
     "file.saved": "Сохранено: {name}",
     "file.savedWithNewChanges": "Снимок сохранён; есть новые изменения",

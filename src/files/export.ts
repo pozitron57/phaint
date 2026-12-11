@@ -83,7 +83,13 @@ export function chooseExport(width:number,height:number,selected:number,settings
     const pdfLayout=select(t('export.pdfPages'),[['pages',t('export.originalPages', {count:pdfPages})],['sheet',t('export.oneLongPage')]]);
     pdfLayout.input.value=draft.pdf.layout;pdfLayout.input.addEventListener('change',()=>{draft.pdf.layout=pdfLayout.input.value as 'pages'|'sheet';sync();});
     const gridLabel=document.createElement('label');gridLabel.className='export-editable';
-    const includeGrid=document.createElement('input');includeGrid.type='checkbox';includeGrid.setAttribute('aria-label',t('export.includeGrid'));gridLabel.append(includeGrid,t('export.includeGrid'));dialog.append(gridLabel);
+    const includeGrid=document.createElement('input');includeGrid.type='checkbox';includeGrid.setAttribute('aria-label',t('export.includeGrid'));gridLabel.append(includeGrid,t('export.includeGrid'));
+    const backgroundLabel=document.createElement('label');backgroundLabel.className='export-editable';
+    const background=document.createElement('input');background.type='checkbox';background.checked=draft.svgWhiteBackground;
+    background.setAttribute('aria-label',t('file.saveWhiteBackground'));
+    background.onchange=()=>{draft.svgWhiteBackground=background.checked;};
+    backgroundLabel.append(background,t('file.saveWhiteBackground'));
+    const pageOptions=document.createElement('div');pageOptions.className='export-page-options';pageOptions.append(gridLabel,backgroundLabel);dialog.append(pageOptions);
     const compressionGroup=document.createElement('div');compressionGroup.className='export-compression';
     const compressionLabel=document.createElement('label');compressionLabel.textContent=t('export.compression');compressionLabel.htmlFor='export-compression';
     const compressionValue=document.createElement('output');compressionValue.setAttribute('aria-live','polite');compressionLabel.append(compressionValue);
@@ -120,6 +126,7 @@ export function chooseExport(width:number,height:number,selected:number,settings
       includeGrid.title=originalPages?t('export.gridUnavailableForPages'):!grid?.visible?t('export.theGridIsHiddenPressGOnThe'):'';
       widthSlider.max=widthNumber.max=String(rasterWidthLimit(width,height));
       versionRow.hidden=svgOnly||f!=='svg';pdfLayout.label.hidden=f!=='pdf'||!pdfPages;
+      backgroundLabel.hidden=f!=='svg';
       compressionGroup.hidden=geometryNote.hidden=!vector;widthLabel.hidden=vector;jpegLabel.hidden=f!=='jpg';pngLabel.hidden=f!=='png';editLabel.hidden=svgoLabel.hidden=editingNote.hidden=f!=='svg';
       if(vector){
         const options=draft[f],level=vectorCompression(options),values=vectorOptions(options);

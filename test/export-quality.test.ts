@@ -7,8 +7,8 @@ import { mergeSettings } from '../src/core/settings.ts';
 test('настройки качества независимы у форматов, старые и неверные значения безопасно заменяются',()=>{
   assert.deepEqual(mergeSettings({version:8}).export,defaultExportSettings());
   const saved={format:'jpg',includeGrid:true,svg:{quality:'compact',editable:false,svgo:true},pdf:{quality:'high',layout:'pages'},png:{width:1800,compression:9},jpg:{width:1200,quality:72}};
-  assert.deepEqual(mergeSettings({export:saved}).export,saved);
-  const custom={...saved,svg:{quality:'compact',editable:true,svgo:false,precision:4,tolerance:.025},pdf:{quality:'high',layout:'sheet',precision:0,tolerance:0}};
+  assert.deepEqual(mergeSettings({export:saved}).export,{...saved,svgWhiteBackground:false});
+  const custom={...saved,svgWhiteBackground:true,svg:{quality:'compact',editable:true,svgo:false,precision:4,tolerance:.025},pdf:{quality:'high',layout:'sheet',precision:0,tolerance:0}};
   assert.deepEqual(mergeSettings({export:custom}).export,custom,'свои параметры переживают перезапуск, включая нулевой допуск');
   assert.equal(mergeSettings({export:{svg:{compactThin:true}}}).export.svg.compactThin,true);
   assert.equal(mergeSettings({export:{svg:{compactThin:'yes'}}}).export.svg.compactThin,undefined);

@@ -15,13 +15,17 @@ import { imageTypes } from '../src/files/binary.ts';
 import { cancelled } from '../src/core/cancel.ts';
 
 interface Entry { path: string; stamp: string | null }
-interface TestChoices { opens?: Array<string | null>; saves?: Array<string | null>; unsaved?: UnsavedChoice[]; recovery?: boolean }
+interface TestChoices { opens?: Array<string | null>; saves?: Array<string | null>; whiteBackground?:boolean; unsaved?: UnsavedChoice[]; recovery?: boolean }
+export interface SvgSaveNative {
+  showSvgSavePanel(handle:Buffer,path:string,title:string,prompt:string,label:string,checked:boolean,
+    done:(path:string|null,checked:boolean)=>void):void;
+}
 const stamp = async (path: string): Promise<string | null> => {
   try { const s = await stat(path); return `${s.mtimeMs}:${s.size}:${s.ino}`; }
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
 };
 
-export function installFiles(testing: boolean, recoverForTest = false) {
+export function installFiles(testing: boolean, recoverForTest = false, native?:SvgSaveNative|null) {
   const entries = new Map<string, Entry>();
   const queue = new WriteQueue();
   const recoveryPaths = new WeakMap<Electron.WebContents, string>();
@@ -108,15 +112,28 @@ export function installFiles(testing: boolean, recoverForTest = false) {
     if (!path) return null;
     return openPath(path);
   });
-  ipcMain.handle('files:choose-save', async (e, current: FileRef | null, saveAs: boolean, selection=false) => {
+  ipcMain.handle('files:choose-save', async (e, current: FileRef | null, saveAs: boolean, selection=false, whiteBackground=false) => {
     const win = windowOf(e);
     if (!saveAs && !selection && current && entries.has(current.handle) && /\.svg$/i.test(current.name)) return current;
     const previous = current ? entries.get(current.handle)?.path : undefined;
     const defaultPath=join(previous?dirname(previous):'',selection?exportName(current?.name,'svg',true):workingName(current?.name));
     if(testing)lastDialog={defaultPath,format:'svg'};
     let path: string | undefined;
-    if (testing) { const name = choices.saves?.shift(); if (name) path = testPath(name); }
-    else {
+    if (testing) {
+      const name = choices.saves?.shift(); if (name) path = testPath(name);
+      whiteBackground=choices.whiteBackground??whiteBackground;
+    } else if(!selection&&native?.showSvgSavePanel){
+      const result=await new Promise<{path:string|null;checked:boolean}>(done=>
+        native.showSvgSavePanel(win.getNativeWindowHandle(),defaultPath,t('file.saveDrawing'),t('settings.save'),t('file.saveWhiteBackground'),whiteBackground===true,
+          (path,checked)=>done({path,checked})));
+      path=result.path??undefined;whiteBackground=result.checked;
+    } else {
+      if(!selection){
+        const options=await dialog.showMessageBox(win,{message:t('file.saveDrawing'),buttons:[t('settings.save'),t('settings.cancel')],
+          cancelId:1,checkboxLabel:t('file.saveWhiteBackground'),checkboxChecked:whiteBackground===true});
+        if(options.response===1)return null;
+        whiteBackground=options.checkboxChecked;
+      }
       const result = await dialog.showSaveDialog(win, { title: selection?t('file.saveSelectionAs'):t('file.saveDrawing'), buttonLabel: t('settings.save'), defaultPath, filters: [{ name: t('file.svgDrawing'), extensions: ['svg'] }], properties: ['createDirectory', 'showOverwriteConfirmation'] });
       if (!result.canceled) path = result.filePath;
     }
@@ -126,7 +143,8 @@ export function installFiles(testing: boolean, recoverForTest = false) {
       const [target,source]=await Promise.all([realpath(path).catch(()=>resolve(path!)),realpath(previous).catch(()=>resolve(previous))]);
       if(target===source)throw new Error(t('file.selectionOverwritesSource'));
     }
-    return register(path);
+    const ref=await register(path);
+    return selection?ref:{...ref,whiteBackground};
   });
   ipcMain.handle('files:export-formats', async (_e, current: FileRef) => {
     const source = entries.get(current.handle)?.path;

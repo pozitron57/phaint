@@ -26,6 +26,7 @@ export class DocumentSession {
   private app: App;
   readonly worker = new DocumentWorker();
   file: FileRef | null = null;
+  private whiteBackground = false;
   private exportFormats: ExportFormats = {};
   private exportTargets: Partial<Record<keyof ExportFormats, FileRef>> = {};
   private processing: FileProcessing | null = null;
@@ -95,7 +96,7 @@ export class DocumentSession {
     const center = view.toWorld(view.width / view.dpr / 2, view.height / view.dpr / 2);
     const corners=[[0,0],[view.width/view.dpr,0],[view.width/view.dpr,view.height/view.dpr],[0,view.height/view.dpr]].map(([x,y])=>view.toWorld(x,y));
     const emptyBounds=corners.map(p=>({minX:p.x,minY:p.y,maxX:p.x,maxY:p.y})).reduce(bboxUnion);
-    return { ...(!entries.length?{emptyBounds}:{}),...(this.pdf&&entries.some(isPdfPage)?{pdf:this.pdf}:{}),baseScale:this.baseScale, objects:entries, grid: { ...settings.grid }, view: { scale: view.scale, rotSteps: view.rotSteps, ...center } };
+    return { ...(!objects&&this.whiteBackground?{whiteBackground:true}:{}),...(!entries.length?{emptyBounds}:{}),...(this.pdf&&entries.some(isPdfPage)?{pdf:this.pdf}:{}),baseScale:this.baseScale, objects:entries, grid: { ...settings.grid }, view: { scale: view.scale, rotSteps: view.rotSteps, ...center } };
   }
 
   async backup(): Promise<void> {
@@ -177,7 +178,7 @@ export class DocumentSession {
     const withoutGrid=exportSize({...data,grid:{...data.grid,save:false}}),withGrid=exportSize({...data,grid:{...data.grid,save:true}});
     const choice=await chooseExport(withoutGrid.width,withoutGrid.height,selected,initial,svgOnly,{visible:data.grid.enabled,...withGrid},pdfPages);
     if(!choice)return false;
-    data={...data,grid:{...data.grid,save:exportHasGrid(choice,data.grid.enabled,pdfPages)}};
+    data={...data,whiteBackground:choice.format==='svg'&&choice.svgWhiteBackground,grid:{...data.grid,save:exportHasGrid(choice,data.grid.enabled,pdfPages)}};
     const {width,height}=exportSize(data);
     const {format}=choice,api=this.app.platform.files;
     if(format==='svg')data={...data,svgVersion:choice.svgVersion,exportOptions:{...choice.svg}};
@@ -259,10 +260,11 @@ export class DocumentSession {
   }
   private async saveCore(saveAs: boolean): Promise<boolean> {
     this.app.input.finishCurrent();
-    const file = await this.app.platform.files.chooseSave(this.file, saveAs);
-    if (!file) return false;
+    const target = await this.app.platform.files.chooseSave(this.file, saveAs, false, this.whiteBackground);
+    if (!target) return false;
+    const {whiteBackground=this.whiteBackground,...file}=target;
     const state = this.app.history.state, grid = this.gridKey();
-    const data = {...this.snapshot(),svgVersion:this.app.settings.saveSvgVersion};
+    const data = {...this.snapshot(),whiteBackground,svgVersion:this.app.settings.saveSvgVersion};
     const stats=await this.process(t('file.saving'), op=>this.write(file,data,op));
     this.lastWrite={...stats,name:file.name,action:'save'};
     if (!this.file) {
@@ -275,6 +277,7 @@ export class DocumentSession {
       this.exportFormats = await this.readExportFormats(file);
     }
     this.file = file;
+    this.whiteBackground = whiteBackground;
     this.savedState = state; this.savedGrid = grid;
     if (!this.dirty) await this.clearRecovery();
     this.changed();
@@ -443,6 +446,7 @@ export class DocumentSession {
       this.exportTargets = {};
       this.pdfView?.dispose();this.pdfView=null;this.pdf=data.pdf;
       this.baseScale=data.baseScale??1;
+      this.whiteBackground=data.whiteBackground===true;
       this.app.history.clear();
       Object.assign(this.app.settings.grid, {save:false}, data.grid);
       this.app.view.restore(data.view);

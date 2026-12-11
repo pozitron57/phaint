@@ -17,13 +17,13 @@ export async function serializeSvg(data:DocumentData,editable:boolean):Promise<S
   const options=data.exportOptions,minify=options?.svgo===true,precision=vectorOptions(options).precision;
   if(options)data=await prepareExportImages(data);
   if(!minify&&(!editable||options?.editable!==false))return {text:await encodeSvg(data,editable,precision)};
-  const {head,grid,body}=await svgArtwork(data,precision),artwork=head+body;
+  const {head,underlay,body}=await svgArtwork(data,precision),artwork=head+body;
   // Только наш корневой <svg>. SVGO может свернуть пустой рисунок в <svg/>.
-  // Первым слоем остаётся исходный pattern с рамкой, поверх него рисуются штрихи.
+  // Белый фон и сетка добавляются под рисунок после оптимизации.
   const finish=(svg:string)=>svg.replace(/<svg\b([^>]*?)(\/?)>/,(_,attrs:string,closed:string)=>{
     // SVGO удаляет version="1.1" как значение по умолчанию.
     const version=data.svgVersion!=='2.0'&&!attrs.includes(SVG11_VERSION)?SVG11_VERSION:'';
-    return `<svg${attrs}${version} data-phaint-step="${data.grid.step}">${grid}${closed?'</svg>':''}`;
+    return `<svg${attrs}${version} data-phaint-step="${data.grid.step}">${underlay}${closed?'</svg>':''}`;
   });
   if(!minify)return {text:finish(artwork)};
   try{
