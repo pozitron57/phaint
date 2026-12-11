@@ -1,19 +1,22 @@
 # Phaint
-<img src="assets/icon.svg" width="110" height="110" alt="Иконка Phaint">
- 
-[English](README.md) · [Скачать для macOS](https://github.com/pozitron57/phaint/releases/latest)
 
-Phaint (Paint for physics) — векторная доска для преподавания онлайн для
-**Mac OS**.
+<img src="assets/icon.svg" width="110" height="110" alt="Иконка Phaint">
+
+[English](README.md) · [Скачать для Mac OS](https://github.com/pozitron57/phaint/releases/latest/download/Phaint.dmg) · [Руководство пользователя](docs/GUIDE.ru.md) · [Описание инструментов и форматов](docs/SPEC.md)
+
+Phaint (Paint for physics) — векторная доска для преподавания на **Mac OS**.
 Создана по мотивам [Xournal++](https://github.com/xournalpp/xournalpp) и
 [MyPaint](https://github.com/mypaint/mypaint);
 набор инструментов хорошо подходит преподавателям физики.
-Весь код написан ИИ, протестировано только на Mac OS с чипом
-Apple Silicon M2.
+Весь код написан ИИ, протестировано только на Mac OS с чипом Apple Silicon M2.
 
 ## Видео
 
 https://github.com/user-attachments/assets/7017a1b9-11e9-455e-ad0d-e97039950ad6
+
+## Значения клавиш по умолчанию
+
+![Cheat-sheet горячих клавиш](docs/keyboard.ru.svg)
 
 ## Особенности и функции
 
@@ -47,17 +50,16 @@ https://github.com/user-attachments/assets/7017a1b9-11e9-455e-ad0d-e97039950ad6
   любое действие (выбрать инструмент, сменить цвет, повернуть, изменить
   размер и тому подобное).
 
-
 ## Примеры
 
-![Векторная схема и расчёт времени переправы через реку](docs/screenshots/relative-velocity.png)
+### Колесо
 
-![Скорости четырёх точек на ободе колеса](docs/screenshots/rolling-wheel.png)
+<a href="docs/screenshots/1379.svg?raw=true"><img src="docs/screenshots/1379.svg" width="750" alt="Скорости точек обода колеса"></a>
 
-**Установка.** Подходит для macOS 13 Ventura и новее на Apple Silicon и Intel.
-Откройте DMG-файл и перетащите Phaint в Applications.
-[Установка и руководство](docs/GUIDE.ru.md)
+### Наклонная плоскость
 
-![Шпаргалка клавиатуры Mac с рисунками инструментов на клавишах](docs/keyboard.ru.svg)
+<a href="docs/screenshots/1917.svg?raw=true"><img src="docs/screenshots/1917.svg" width="750" alt="Силы, действующие на брусок на наклонной плоскости"></a>
 
-[Руководство пользователя](docs/GUIDE.ru.md) · [Подробное описание инструментов и форматов](docs/SPEC.md)
+### Заплыв по реке
+
+<a href="docs/screenshots/1403.svg?raw=true"><img src="docs/screenshots/1403.svg" width="750" alt="Заплыв по реке"></a>
