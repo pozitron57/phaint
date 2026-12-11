@@ -3,13 +3,19 @@
  
 [English](README.md) · [Скачать для macOS](https://github.com/pozitron57/phaint/releases/latest)
 
-Phaint (Paint for physics) — векторная доска для преподавания онлайн.
-По мотивам MyPaint и Xournal++.
-Набор инструментов хорошо подходит преподавателям физики.
-Весь код написан ИИ. Протестировано до рабочего состояния на Mac OS с чипом
+Phaint (Paint for physics) — векторная доска для преподавания онлайн для
+**Mac OS**.
+Создана по мотивам [Xournal++](https://github.com/xournalpp/xournalpp) и
+[MyPaint](https://github.com/mypaint/mypaint);
+набор инструментов хорошо подходит преподавателям физики.
+Весь код написан ИИ, протестировано только на Mac OS с чипом
 Apple Silicon M2.
 
+## Видео
+
 https://github.com/user-attachments/assets/7017a1b9-11e9-455e-ad0d-e97039950ad6
+
+## Особенности и функции
 
 - Родным для программы является векторный svg формат. Можно
   редактировать svg-файлы, созданные в других программах.
@@ -41,11 +47,12 @@ https://github.com/user-attachments/assets/7017a1b9-11e9-455e-ad0d-e97039950ad6
   любое действие (выбрать инструмент, сменить цвет, повернуть, изменить
   размер и тому подобное).
 
+
 ## Примеры
 
-| Сложение скоростей | Качение колеса без проскальзывания |
-| --- | --- |
-| [![Векторная схема и расчёт времени переправы через реку](docs/screenshots/relative-velocity.png)](docs/screenshots/relative-velocity.png) | [![Скорости четырёх точек на ободе колеса](docs/screenshots/rolling-wheel.png)](docs/screenshots/rolling-wheel.png) |
+![Векторная схема и расчёт времени переправы через реку](docs/screenshots/relative-velocity.png)
+
+![Скорости четырёх точек на ободе колеса](docs/screenshots/rolling-wheel.png)
 
 **Установка.** Подходит для macOS 13 Ventura и новее на Apple Silicon и Intel.
 Откройте DMG-файл и перетащите Phaint в Applications.
