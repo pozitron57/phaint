@@ -43,7 +43,7 @@ export function contourCurves(loops:Loops,tolerance:number,pts?:Float32Array,com
   const scale=Math.min(1000000,1e13/max);
   let merged=polygons;
   if(polygons.length&&scale*tolerance>100){
-    merged=unionPolygons(polygons,scale)??polygons;
+    merged=unionPolygons(polygons,scale,true)??polygons;
   }
   return protectGaps(merged,limit,detailLoss).map(fitContour);
 }
@@ -98,8 +98,8 @@ function sameFill(a:number[],b:number[],scale:number):boolean {
 
 /** У одиночной полосы сохраняем редактируемую ось. У перекрывающихся полос
  * внутренние рёбра исчезают при объединении nonzero. Остаются границы краски и отверстий. */
-export function markerBoundary(loops:Loops,worldScale:number,exact:(loops:Loops,precision:number)=>string):string|undefined {
-  const tolerance=.004/Math.max(1,worldScale);
+export function inkBoundary(loops:Loops,worldScale:number,exact:(loops:Loops,precision:number)=>string,worldTolerance=.004):string|undefined {
+  const tolerance=worldTolerance/Math.max(1,worldScale);
   let max=1;
   for(const loop of loops)for(const v of loop)max=Math.max(max,Math.abs(v));
   const scale=Math.min(1000/tolerance,1e13/max);
@@ -119,6 +119,45 @@ export function markerBoundary(loops:Loops,worldScale:number,exact:(loops:Loops,
   }
   const paths=protectGaps(merged,()=>tolerance).map(p=>curvesSvg(fitContour(p),3));
   if(paths.every(d=>d!==null))return paths.join('');
+}
+
+/** Обычный короткий росчерк не окупает геометрическое объединение. Ищем ход
+ * по уже пройденному месту. Грубая сетка только отбирает штрихи для проверки:
+ * окончательную границу определяет исходный контур, включая весь нажим. */
+export function retracesInk(pts:Float32Array):boolean {
+  if(pts.length<9)return false;
+  let minX=pts[0],maxX=minX,minY=pts[1],maxY=minY,width=pts[2],length=0;
+  for(let i=3;i<pts.length;i+=3){
+    const x=pts[i],y=pts[i+1];
+    minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+    minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+    width=Math.max(width,pts[i+2]);length+=Math.hypot(x-pts[i-3],y-pts[i-2]);
+  }
+  const span=Math.max(maxX-minX,maxY-minY);
+  if(!span||length<1.15*Math.hypot(maxX-minX,maxY-minY))return false;
+  const cell=Math.max(span/32,Math.min(width,span/4)),visits=new Map<number,number>();
+  // На коротких штрихах несколько пересечений обычно меньше самой записи
+  // новых границ. У длинной штриховки даже небольшая доля повторов окупается.
+  const fraction=Math.min(.4,18/(pts.length/3));
+  const target=length*fraction;
+  let travelled=0,covered=0,previous=-1,revisiting=false;
+  for(let i=3;i<pts.length;i+=3){
+    const x=pts[i-3],y=pts[i-2],dx=pts[i]-x,dy=pts[i+1]-y;
+    const distance=Math.hypot(dx,dy),steps=Math.max(1,Math.ceil(distance/cell)),step=distance/steps;
+    for(let j=1;j<=steps;j++){
+      const t=j/steps;
+      const key=Math.floor((x+dx*t-minX)/cell)+34*Math.floor((y+dy*t-minY)/cell);
+      travelled+=step;
+      if(key!==previous){
+        const last=visits.get(key);
+        revisiting=last!==undefined&&travelled-last>2*cell;
+        previous=key;
+      }
+      visits.set(key,travelled);
+      if(revisiting){covered+=step;if(covered>=target)return true;}
+    }
+  }
+  return false;
 }
 export function compactContours(loops:Loops,tolerance:number,precision:number,fallback:(loops:Loops,precision:number)=>string,pts?:Float32Array,compactThin=false,detailLoss=contourDetailLoss(tolerance)):string {
   if(tolerance<=0)return fallback(loops,precision);

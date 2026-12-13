@@ -183,6 +183,7 @@ export class DocumentSession {
     const {format}=choice,api=this.app.platform.files;
     if(format==='svg')data={...data,svgVersion:choice.svgVersion,exportOptions:{...choice.svg}};
     if(format==='pdf')data={...data,exportOptions:{...choice.pdf,editable:false,grid:'paths',vectorMasks:true}};
+    if(format==='png'||format==='jpg')data={...data,rasterOutput:true};
     if(format==='pdf'&&!api.pdf){
       await this.process(t('file.preparingPdf'), async op => {
         const svg=await op.worker.run<string>('visual',data,op.signal);

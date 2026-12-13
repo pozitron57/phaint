@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PDFDocument,PDFName,PDFRawStream,decodePDFRawStream} from 'pdf-lib';
-export async function verifyVectorPdf(path){
+export async function verifyVectorPdf(path,minPaths=21){
  const doc=await PDFDocument.load(await readFile(path));assert.equal(doc.getPageCount(),1);
  let paths=0;
  for(const [,object] of doc.context.enumerateIndirectObjects()){
@@ -11,5 +11,5 @@ export async function verifyVectorPdf(path){
   assert.notEqual(object.dict.get(PDFName.of('Type')),PDFName.of('Pattern'),'сетка PDF записана явными линиями');
   const text=Buffer.from(decodePDFRawStream(object).decode()).toString('latin1');paths+=(text.match(/\bm\b/g)||[]).length;
  }
- assert.ok(paths>20,'есть пути рисунка и сетки');
+ assert.ok(paths>=minPaths,'есть ожидаемые векторные пути');
 }

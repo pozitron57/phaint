@@ -13,7 +13,8 @@ import { makeStroke, makeSvg, makeImage, isPdfPage, strokeBBox, type Obj, type S
 import { polygonArea, insideClip, withClipBounds } from '../core/clip.ts';
 import { gridSvg } from './grid-svg.ts';
 import { matrixScale, vectorOptions, contourDetailLoss, type SvgExportOptions } from './export-options.ts';
-import { compactContours, markerBoundary } from './contour-export.ts';
+import { compactContours, inkBoundary, retracesInk } from './contour-export.ts';
+import { packInkPoints, unpackInkPoints } from './ink-points.ts';
 import { utf8Size } from './file-stats.ts';
 import type { PdfSource } from './pdf-types.ts';
 import { DEFAULT_SVG_VERSION, SVG11_VERSION, XLINK_NAMESPACE, pdfPageSvgVersion, type SvgVersion } from './svg-version.ts';
@@ -35,6 +36,8 @@ export interface DocumentData {
   exportArea?: {bounds:BBox;matrix:Mat;width:number;height:number};
   /** Параметры только экспортной копии; в рабочие SVG/резервные копии не записываются. */
   exportOptions?:SvgExportOptions;
+  /** Для PNG/JPG нужны исходные пиксели. Число внутренних векторных рёбер на размер растра не влияет. */
+  rasterOutput?:true;
 }
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -68,7 +71,7 @@ const markerStyle={marker:true,native:true,multiply:true,stroke:'none',strokeWid
 function storedObjects(objects:Obj[]):Obj[] {
   return objects.map(o=>{
     if(o.kind!=='stroke'||!o.marker||o.shape||o.pts.length<=6)return o;
-    const d=markerBoundary(strokeLoops(o),matrixScale(o.matrix),loopsToSvg);
+    const d=inkBoundary(strokeLoops(o),matrixScale(o.matrix),loopsToSvg);
     if(!d)return o;
     // Сохраняем ту же рамку выбора и локальную систему прежней маски/обрезки.
     const {id,z,ox,oy,bbox,clip,erasures,groups}=o;
@@ -110,10 +113,20 @@ function dataVersion(data: DocumentData): number {
 
 /** Резервная копия и SVG используют одно представление пятен и параметрических фигур. */
 export function encodeData(data: DocumentData, references = false, vectorPrefix='phaint-'): string {
-  return metadataJson({...data,objects:storedObjects(data.objects)},references,vectorPrefix);
+  const stored={...data,objects:storedObjects(data.objects)};
+  return metadataJson(stored,references,vectorPrefix,packedAxes(stored.objects));
 }
 
-function metadataJson(data:DocumentData,references:boolean,vectorPrefix:string,images=sharedImages(data.objects),preciseMarkers?:Map<number,string>):string {
+function packedAxes(objects:Obj[]):Map<number,string> {
+  const axes=new Map<number,string>();
+  for(const o of objects)if(o.kind==='stroke'&&!o.shape&&!o.marker){
+    const bytes=packInkPoints(o.pts);
+    if(bytes)axes.set(o.id,encodeBytes(bytes));
+  }
+  return axes;
+}
+
+function metadataJson(data:DocumentData,references:boolean,vectorPrefix:string,axes:Map<number,string>|undefined,images=sharedImages(data.objects),preciseMarkers?:Map<number,string>):string {
   let version=dataVersion(data);
   const objects=data.objects.map(o=>{
     const {bbox,...fields}=o;
@@ -123,9 +136,14 @@ function metadataJson(data:DocumentData,references:boolean,vectorPrefix:string,i
       if(o.shape&&o.pts.length>15){
         const width=o.pts[2],axis=shapePoints(o.shape,width);
         if(axis.length===o.pts.length&&axis.every((v,i)=>Object.is(v,o.pts[i]))){
-          version=17;
+          version=Math.max(version,17);
           return {...fields,pts:undefined,width};
         }
+      }
+      const ink=axes?.get(o.id);
+      if(ink){
+        version=18;
+        return {...fields,pts:undefined,samples:o.pts.length/3,ink};
       }
       return {...fields,pts:encodePoints(o.pts)};
     }
@@ -139,7 +157,7 @@ function metadataJson(data:DocumentData,references:boolean,vectorPrefix:string,i
     }
     const owner=o.kind==='image'?images.get(o.source):undefined;
     if(!references&&owner&&owner.id!==o.id){
-      version=17;
+      version=Math.max(version,17);
       return {...fields,source:undefined,imageRef:owner.id};
     }
     return {...fields,source:references?undefined:o.source,asset:references?(owner?.id??o.id):undefined};
@@ -169,7 +187,7 @@ export function decodeData(text: string): DocumentData {
 
 function readDocument(raw:Record<string,unknown>):DocumentData {
   const version = raw.version;
-  if (typeof version!=='number'||!Number.isInteger(version)||version<1||version>17) throw new Error(t('error.documentVersion'));
+  if (typeof version!=='number'||!Number.isInteger(version)||version<1||version>18) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   const images=new Map<number,string>();
@@ -243,6 +261,12 @@ function readDocument(raw:Record<string,unknown>):DocumentData {
       }
       let pts:Float32Array;
       if(typeof o.pts==='string')pts=decodePoints(o.pts);
+      else if(version>=18&&typeof o.ink==='string'&&!extra.shape&&!extra.marker){
+        const count=finite(o.samples,1,Math.floor((MAX_FILE_BYTES-pointBytes)/16));
+        if(!Number.isInteger(count)||o.ink.length>count*16)throw new Error(t('error.pointLimit'));
+        try{pts=unpackInkPoints(Uint8Array.from(atob(o.ink),c=>c.charCodeAt(0)),count);}
+        catch{throw new Error(t('error.strokePoints'));}
+      }
       else if(version>=17&&o.pts===undefined&&extra.shape)pts=shapePoints(extra.shape,finite(o.width,Number.MIN_VALUE,1e6));
       else throw new Error(t('error.strokePoints'));
       pointBytes+=pts.byteLength*4/3;
@@ -436,7 +460,12 @@ export async function svgArtwork(data:DocumentData,precision:number) {
       const scale=matrixScale(o.matrix)||1,digits=Math.min(8,precision+Math.max(0,Math.ceil(Math.log10(scale))));
       const tolerance=options.tolerance;
       // Степень потерь задаётся в единицах экспорта, независимо от матрицы объекта.
-      const loops=strokeLoops(o),d=tolerance?compactContours(loops,tolerance/scale,digits,loopsToSvg,o.pts,options.compactThin,contourDetailLoss(tolerance)):loopsToSvg(loops,digits);
+      const loops=strokeLoops(o);
+      let d=tolerance?compactContours(loops,tolerance/scale,digits,loopsToSvg,o.pts,options.compactThin,contourDetailLoss(tolerance)):loopsToSvg(loops,digits);
+      if(!tolerance&&!data.rasterOutput&&!o.shape&&!o.marker&&retracesInk(o.pts)){
+        const boundary=inkBoundary(loops,scale,loopsToSvg,.001);
+        if(boundary&&boundary.length<d.length)d=boundary;
+      }
       const path=`<path fill="${esc(o.color)}" d="${d}"/>`;
       const b=makeStroke(o.id,o.z,0,0,o.pts,o.color).bbox;
       const body=erase(path,b.maxX-b.minX,b.maxY-b.minY,o.erasures,`${prefix}mask-${o.id}`,b.minX,b.minY,scale);
@@ -500,11 +529,20 @@ export async function encodeSvg(data: DocumentData, metadataEnabled=true, precis
   const {head,underlay,body,prefix,data:stored,images,preciseMarkers,precisePathBytes}=await svgArtwork(data,precision);
   let tail=underlay+body;
   if(!metadataEnabled)return head+tail;
-  let payload=await packMetadata(metadataJson(stored,true,prefix,images,preciseMarkers));
+  const axes=packedAxes(stored.objects);
+  const metadata=async(markers?:Map<number,string>):Promise<string>=>{
+    const packed=await packMetadata(metadataJson(stored,true,prefix,axes,images,markers));
+    if(!axes.size)return packed;
+    // У повторяющихся простых движений общий Deflate всего JSON иногда короче
+    // отдельных потоков. Сравнение включает base64, XML и служебные поля.
+    const plainAxes=await packMetadata(metadataJson(stored,true,prefix,undefined,images,markers));
+    return utf8Size(packed)<utf8Size(plainAxes)?packed:plainAxes;
+  };
+  let payload=await metadata(preciseMarkers);
   if(preciseMarkers.size){
     // Уровень сжатия не должен увеличивать редактируемый SVG. Сравниваем байты
     // двух записей: одна рабочая граница или упрощённая с точной в сжатой metadata.
-    const shared=await packMetadata(metadataJson(stored,true,prefix,images));
+    const shared=await metadata();
     if(precisePathBytes+utf8Size(shared)<=utf8Size(payload)){
       payload=shared;
       tail=tail.replace(new RegExp(`(<path id="${prefix}(\\d+)" d=")[^"]*`,'g'),(path,start,id)=>

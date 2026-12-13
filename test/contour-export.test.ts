@@ -5,6 +5,7 @@ import {discLoop} from '../src/core/outline.ts';
 import {compactContours} from '../src/files/contour-export.ts';
 import {loopsToSvg,encodeSvg,nativeSvgData} from '../src/files/codec.ts';
 import {makeStroke} from '../src/core/types.ts';
+import {strokeLoops} from '../src/core/shapes.ts';
 import {gridSvg} from '../src/files/grid-svg.ts';
 import {compactPdfPathStream} from '../electron/pdf-optimize.ts';
 test('перекрывающиеся диски одного штриха объединяются, данные пера остаются точными',async()=>{
@@ -13,7 +14,8 @@ test('перекрывающиеся диски одного штриха объ
   const o=makeStroke(1,1,20,30,Float32Array.from(Array.from({length:60},(_,i)=>[Math.cos(i)*2,Math.sin(i)*2,4]).flat()),'#315ca8');
   const data={objects:[o],grid:{enabled:false,step:24},view:{x:0,y:0,scale:1,rotSteps:0}};
   const original=await encodeSvg(data),compact=await encodeSvg({...data,exportOptions:{quality:'high',editable:true}},true,2);
-  assert.ok(compact.length<original.length/3);assert.deepEqual(await nativeSvgData(compact),data);
+  assert.ok(compact.length<original.length);
+  assert.ok(original.length<loopsToSvg(strokeLoops(o)).length/3);assert.deepEqual(await nativeSvgData(compact),data);
   assert.equal(await encodeSvg(data),original,'экспорт не изменяет исходник');
 });
 test('сетка: SVG сохраняет шаблон, PDF получает пути с фазой сетки в отрицательных координатах',()=>{
