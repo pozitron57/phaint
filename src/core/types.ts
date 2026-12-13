@@ -71,8 +71,13 @@ export interface VectorObj extends GroupMember {
   readonly multiply?: boolean;
   /** Контур собственной фигуры после стирания доступен обычному ластику. */
   readonly native?: boolean;
+  /** Объединённое пятно одного прохода маркера. Ластик снимает его целиком. */
+  readonly marker?: boolean;
 }
 export type Obj = StrokeObj | SvgObj | ImageObj | VectorObj;
+export function isMarker(o:Obj):o is (StrokeObj|VectorObj)&{marker:true} {
+  return (o.kind==='stroke'||o.kind==='vector')&&o.marker===true;
+}
 export function isPdfPage(o:Obj):o is PdfPageObj {return (o.kind==='image'||o.kind==='svg')&&o.pdfPage!==undefined;}
 export function isLocked(o:Obj):boolean {return o.kind==='vector'&&o.background===true;}
 export function usesMultiply(o:Obj):boolean {

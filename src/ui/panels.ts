@@ -3,7 +3,7 @@
 import { t, type LabelKey } from '../core/language.ts';
 import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_PREDICTION, NIB_MIN_RATIO, thinRatio, setThinRatio } from '../core/brush.ts';
 import type { App } from '../app.ts';
-import { makeStroke } from '../core/types.ts';
+import { isMarker, makeStroke } from '../core/types.ts';
 import { rebuildShape, withShapeBounds, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
 import { h, icon } from './dom.ts';
 import { fountainSamples } from './fountain-sample.ts';
@@ -176,6 +176,8 @@ export function brushPanel(app:App):Panel {
   const p=new Panel('panel.tool',()=>app.closePanels());
   const selected=(kind:string)=>app.selection?.objects.find(o=>o.kind==='stroke'&&(kind==='marker'?o.marker:o.shape?.kind===kind||(kind==='arrow'&&o.shape?.kind==='coordinates'))) as import('../core/types.ts').StrokeObj|undefined;
   const active=(kind:string)=>app.tool.id===kind||(kind==='arrow'&&app.tool.id==='coordinates')||!!selected(kind);
+  const marker=()=>app.selection?.objects.find(isMarker);
+  const footprintOnly=()=>marker()?.kind==='vector'&&!app.selectedStroke;
   const coordinates=()=>app.tool.id==='coordinates'||selected('arrow')?.shape?.kind==='coordinates';
   const changed=()=>{app.settingsChanged();app.toolbar.update();};
   p.el.addEventListener('editstart',()=>{app.finishSlider();app.editGroup={};});
@@ -198,7 +200,7 @@ export function brushPanel(app:App):Panel {
     p.choice('panel.presets',{'1.4':'panel.gammaSevenFifths',[String(DEFAULT_GAMMA)]:'panel.gammaFiveThirds'},()=>String(gamma()),v=>app.changeGamma(Number(v)));
   },()=>active('adiabat'));
   p.section('action.tool.space',()=>app.tool.id==='space',()=>p.note('panel.spaceHint'));
-  p.section('panel.width',()=>app.tool.id!=='pen'&&app.tool.id!=='eraser'&&app.tool.id!=='space'&&app.tool.id!=='fountain'&&!active('marker'),()=>widthControls(60));
+  p.section('panel.width',()=>app.tool.id!=='pen'&&app.tool.id!=='eraser'&&app.tool.id!=='space'&&app.tool.id!=='fountain'&&!active('marker')&&!footprintOnly(),()=>widthControls(60));
   p.section('panel.highlighterWidth',()=>active('marker'),()=>widthControls(240));
   p.section('action.tool.pen',()=>app.tool.id==='pen',()=>{
     const pen=app.settings.pen, fixed=()=>pen.pressure===0;
@@ -229,7 +231,7 @@ export function brushPanel(app:App):Panel {
     p.control(fountainSamples(nib,()=>app.ink),isFountain);
     p.button('panel.restoreDefaults',()=>{Object.assign(nib,DEFAULT_FOUNTAIN);changed();});
   });
-  p.section('panel.stroke',()=>app.tool.id!=='eraser'&&app.tool.id!=='space',()=>{
+  p.section('panel.stroke',()=>app.tool.id!=='eraser'&&app.tool.id!=='space'&&!footprintOnly(),()=>{
     p.checkbox('action.style.perTool',()=>app.settings.stylePerTool,v=>app.setStylePerTool(v));
     const dash=()=>app.selectedStroke?.dash,width=()=>app.selectedStroke?.pts[2]??app.ink.width;
     const length=()=>dash()&&!dash()!.dots?dash()!.length/width():app.ink.dashLength;
@@ -254,9 +256,9 @@ export function brushPanel(app:App):Panel {
     p.slider('panel.cornerRounding',0,1,.01,()=>head().headRound??.15,v=>app.changeArrow('headRound',v),percent,()=>head().headType!=='filled');
     p.checkbox('panel.bothEnds',both,v=>app.changeArrow('both',v),coordinates);
   });
-  p.section('action.tool.marker',()=>active('marker'),()=>{
-    p.slider('panel.opacity',.05,.8,.01,()=>selected('marker')?.opacity??app.settings.marker.opacity,v=>{
-      app.settings.marker.opacity=v;app.selection?.editShapes(o=>o.marker?{...o,opacity:v}:o,app.editGroup);changed();
+  p.section('action.tool.marker',()=>app.tool.id==='marker'||!!marker(),()=>{
+    p.slider('panel.opacity',.05,.8,.01,()=>marker()?.opacity??app.settings.marker.opacity,v=>{
+      app.settings.marker.opacity=v;app.selection?.markerOpacity(v,app.editGroup);changed();
     },percent);
     p.note(()=>{
       const key=app.actions.hint('gesture.marker');

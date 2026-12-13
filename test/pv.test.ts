@@ -78,7 +78,8 @@ test('pV: жёлтая ручка сохраняет границы дуги, с
   const start=matApply(matInvert(changed.shape!.frame),changed.pts[0],changed.pts[1]);
   near(start.x,scaled.pts[0],.001);near(start.y,210*(scaled.pts[0]/210)**(-7/5),.001);
   const data={objects:[changed],grid:{enabled:true,step:24},view:{x:0,y:0,scale:1,rotSteps:0}};
-  const raw=JSON.parse(encodeData(data));assert.equal(raw.version,14);
+  const raw=JSON.parse(encodeData(data));assert.equal(raw.version,17);
+  assert.equal(raw.objects[0].width,changed.pts[2]);
   assert.deepEqual(await nativeSvgData(await encodeSvg(data)),data);
   for(const bad of [0,-1,null,'1']){
     raw.objects[0].shape.pv.start=bad;

@@ -6,14 +6,15 @@ import { maskedSvg } from '../core/svg-mask.ts';
 import { vectorErasedSvg } from './eraser-clip.ts';
 import { bboxUnion, matBBox, type Mat, type BBox } from '../core/geom.ts';
 import { type Loops } from '../core/outline.ts';
-import { strokeLoops, withShapeBounds, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle, type ShapeData } from '../core/shapes.ts';
+import { identity, shapePoints, strokeLoops, withShapeBounds, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle, type ShapeData } from '../core/shapes.ts';
 import { objectMatrix, localBounds } from '../core/transform.ts';
 import type { GridSettings } from '../core/settings.ts';
-import { makeStroke, makeSvg, makeImage, isPdfPage, type Obj, type StrokeObj, type VectorObj, type SvgObj, type ImageObj } from '../core/types.ts';
+import { makeStroke, makeSvg, makeImage, isPdfPage, strokeBBox, type Obj, type StrokeObj, type VectorObj, type SvgObj, type ImageObj } from '../core/types.ts';
 import { polygonArea, insideClip, withClipBounds } from '../core/clip.ts';
 import { gridSvg } from './grid-svg.ts';
 import { matrixScale, vectorOptions, contourDetailLoss, type SvgExportOptions } from './export-options.ts';
-import { compactContours } from './contour-export.ts';
+import { compactContours, markerBoundary } from './contour-export.ts';
+import { utf8Size } from './file-stats.ts';
 import type { PdfSource } from './pdf-types.ts';
 import { DEFAULT_SVG_VERSION, SVG11_VERSION, XLINK_NAMESPACE, pdfPageSvgVersion, type SvgVersion } from './svg-version.ts';
 
@@ -51,18 +52,46 @@ function decodePoints(s: string): Float32Array {
   const raw = atob(s);
   if (raw.length % 12 || raw.length === 0) throw new Error(t('error.strokePoints'));
   const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
-  const pts = new Float32Array(bytes.buffer);
+  return new Float32Array(bytes.buffer);
+}
+function validatePoints(pts:Float32Array):void {
   for (let i = 0; i < pts.length; i++) {
     if (!Number.isFinite(pts[i]) || Math.abs(pts[i]) > 1e12 || (i % 3 === 2 && (pts[i] <= 0 || pts[i] > 1e6))) {
       throw new Error(t('error.strokeCoordinates'));
     }
   }
-  return pts;
+}
+
+const markerStyle={marker:true,native:true,multiply:true,stroke:'none',strokeWidth:0,
+  fillRule:'nonzero',linecap:'butt',linejoin:'miter'} as const;
+
+function storedObjects(objects:Obj[]):Obj[] {
+  return objects.map(o=>{
+    if(o.kind!=='stroke'||!o.marker||o.shape||o.pts.length<=6)return o;
+    const d=markerBoundary(strokeLoops(o),matrixScale(o.matrix),loopsToSvg);
+    if(!d)return o;
+    // Сохраняем ту же рамку выбора и локальную систему прежней маски/обрезки.
+    const {id,z,ox,oy,bbox,clip,erasures,groups}=o;
+    return {kind:'vector',id,z,ox,oy,bbox,d:compactPath(d),bounds:strokeBBox(0,0,o.pts),matrix:o.matrix??identity(),
+      ...markerStyle,fill:o.color,opacity:o.opacity??1,clip,erasures,groups} satisfies VectorObj;
+  });
+}
+
+/** Первый экземпляр задаёт id общих пикселей. Размер, матрица и маска принадлежат каждой копии. */
+function sharedImages(objects:Obj[]):Map<string,ImageObj> {
+  const first=new Map<string,ImageObj>(),shared=new Map<string,ImageObj>();
+  for(const o of objects)if(o.kind==='image'){
+    const owner=first.get(o.source);
+    if(owner)shared.set(o.source,owner);
+    else first.set(o.source,o);
+  }
+  return shared;
 }
 
 /** Минимальная версия, которая восстановит все объекты с тем же внешним видом. */
 function dataVersion(data: DocumentData): number {
   const {objects} = data;
+  if (objects.some(o => o.kind === 'vector' && o.marker)) return 17;
   if (objects.some(o => o.kind === 'stroke' && o.shape?.kind==='rectangle')) return 16;
   if (objects.some(o => o.kind === 'stroke' && o.shape?.negativeAxes)) return 15;
   if (objects.some(o => o.kind === 'stroke' && (o.shape?.pv || o.shape?.xLimit!==undefined))) return 14;
@@ -79,16 +108,44 @@ function dataVersion(data: DocumentData): number {
   return objects.some(o => o.clip) ? 3 : 2;
 }
 
-/** Компактная резервная копия: не строит SVG-контуры и не дублирует изображение. */
+/** Резервная копия и SVG используют одно представление пятен и параметрических фигур. */
 export function encodeData(data: DocumentData, references = false, vectorPrefix='phaint-'): string {
-  return JSON.stringify({version:dataVersion(data),grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,whiteBackground:data.whiteBackground||undefined,
-    vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,
-    objects:data.objects.map(o=>{
-      const {bbox,...fields}=o;
-      if(o.kind==='stroke')return {...fields,pts:encodePoints(o.pts)};
-      if(o.kind==='vector')return {...fields,d:references?undefined:o.d,asset:references?o.id:undefined};
-      return {...fields,source:references?undefined:o.source,asset:references?o.id:undefined};
-    })});
+  return metadataJson({...data,objects:storedObjects(data.objects)},references,vectorPrefix);
+}
+
+function metadataJson(data:DocumentData,references:boolean,vectorPrefix:string,images=sharedImages(data.objects),preciseMarkers?:Map<number,string>):string {
+  let version=dataVersion(data);
+  const objects=data.objects.map(o=>{
+    const {bbox,...fields}=o;
+    if(o.kind==='stroke'){
+      // Старый SVG может содержать ось, построенную по другим правилам. Сокращаем
+      // запись только при точном совпадении всех Float32, включая толщину.
+      if(o.shape&&o.pts.length>15){
+        const width=o.pts[2],axis=shapePoints(o.shape,width);
+        if(axis.length===o.pts.length&&axis.every((v,i)=>Object.is(v,o.pts[i]))){
+          version=17;
+          return {...fields,pts:undefined,width};
+        }
+      }
+      return {...fields,pts:encodePoints(o.pts)};
+    }
+    if(o.kind==='vector'){
+      const path=references&&!preciseMarkers?.has(o.id)?{d:undefined,asset:o.id}:{d:o.d};
+      if(o.marker){
+        const {id,z,ox,oy,matrix,bounds,fill,opacity,groups,clip,erasures}=o;
+        return {kind:'vector',marker:true,id,z,ox,oy,matrix,bounds,fill,opacity,groups,clip,erasures,...path};
+      }
+      return {...fields,...path};
+    }
+    const owner=o.kind==='image'?images.get(o.source):undefined;
+    if(!references&&owner&&owner.id!==o.id){
+      version=17;
+      return {...fields,source:undefined,imageRef:owner.id};
+    }
+    return {...fields,source:references?undefined:o.source,asset:references?(owner?.id??o.id):undefined};
+  });
+  return JSON.stringify({version,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,whiteBackground:data.whiteBackground||undefined,
+    vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,objects});
 }
 
 function finite(v: unknown, min = -1e12, max = 1e12): number {
@@ -107,11 +164,17 @@ function readArrowHead(s: Record<string, unknown>): ArrowHeadStyle {
 
 export function decodeData(text: string): DocumentData {
   if (text.length > MAX_FILE_BYTES) throw new Error(t('error.documentSize'));
-  const raw = object(JSON.parse(text));
+  return readDocument(object(JSON.parse(text)));
+}
+
+function readDocument(raw:Record<string,unknown>):DocumentData {
   const version = raw.version;
-  if (typeof version!=='number'||![1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16].includes(version)) throw new Error(t('error.documentVersion'));
+  if (typeof version!=='number'||!Number.isInteger(version)||version<1||version>17) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
+  const images=new Map<number,string>();
+  for(const item of raw.objects)if(item?.kind==='image'&&typeof item.source==='string')images.set(item.id,item.source);
+  const validatedImages=new Set<string>();
   let pointBytes = 0;
   const objects = raw.objects.map((item): Obj => {
     const o = object(item);
@@ -132,10 +195,7 @@ export function decodeData(text: string): DocumentData {
       if(Math.abs(polygonArea(clip))<1e-8||!clip.every(p=>insideClip(clip,p)))throw new Error(t('error.crop'));
       return withClipBounds({...value,clip});
     };
-    if (o.kind === 'stroke' && typeof o.pts === 'string' && typeof o.color === 'string' && /^#[\da-f]{3,8}$/i.test(o.color)) {
-      pointBytes += o.pts.length;
-      if (pointBytes > MAX_FILE_BYTES) throw new Error(t('error.pointLimit'));
-      const stroke=makeStroke(id,z,x,y,decodePoints(o.pts),o.color);
+    if (o.kind === 'stroke' && typeof o.color === 'string' && /^#[\da-f]{3,8}$/i.test(o.color)) {
       const extra:{-readonly [K in keyof StrokeObj]?:StrokeObj[K]}={};
       if(o.brush==='round'&&!o.shape&&!o.marker)extra.brush='round';
       if(version>=12&&extra.brush&&o.nibAngle!==undefined){
@@ -181,19 +241,31 @@ export function decodeData(text: string): DocumentData {
           extra.shape.controls=s.controls.map(value=>{const p=object(value);return {x:finite(p.x),y:finite(p.y)};});
         }
       }
-      return clipped(withShapeBounds({...stroke,...extra}));
+      let pts:Float32Array;
+      if(typeof o.pts==='string')pts=decodePoints(o.pts);
+      else if(version>=17&&o.pts===undefined&&extra.shape)pts=shapePoints(extra.shape,finite(o.width,Number.MIN_VALUE,1e6));
+      else throw new Error(t('error.strokePoints'));
+      pointBytes+=pts.byteLength*4/3;
+      if(pointBytes>MAX_FILE_BYTES)throw new Error(t('error.pointLimit'));
+      validatePoints(pts);
+      return clipped(withShapeBounds({...makeStroke(id,z,x,y,pts,o.color),...extra}));
     }
     const blend=o.multiply===true?{multiply:true}:{};
     if(o.kind==='vector'&&typeof o.d==='string'){
       const bounds=box(o.bounds),m=matrix(o.matrix);
-      const vector:VectorObj={kind:'vector',id,z,ox:x,oy:y,matrix:m,bounds,bbox:bounds,d:o.d,
-        fill:paint(o.fill),stroke:paint(o.stroke),strokeWidth:finite(o.strokeWidth,0,1e6),
+      const style=version>=17&&o.marker===true?markerStyle:{
+        stroke:paint(o.stroke),strokeWidth:finite(o.strokeWidth,0,1e6),
         fillRule:o.fillRule==='evenodd'?'evenodd':'nonzero',linecap:o.linecap==='square'?'square':o.linecap==='round'?'round':'butt',
-        linejoin:o.linejoin==='bevel'?'bevel':o.linejoin==='round'?'round':'miter',opacity:finite(o.opacity,0,1),
-        ...blend,...(o.background===true?{background:true}:{}),...(o.native===true?{native:true}:{}),...(o.erasures===undefined?{}:{erasures:marks(o.erasures)})};
+        linejoin:o.linejoin==='bevel'?'bevel':o.linejoin==='round'?'round':'miter',
+        ...blend,...(o.background===true?{background:true}:{}),...(o.native===true?{native:true}:{}),
+      } as const;
+      const vector:VectorObj={kind:'vector',id,z,ox:x,oy:y,matrix:m,bounds,bbox:bounds,d:o.d,
+        ...style,fill:paint(o.fill),opacity:finite(o.opacity,0,1),
+        ...(o.erasures===undefined?{}:{erasures:marks(o.erasures)})};
       return clipped({...vector,bbox:matBBox(objectMatrix(vector),bounds)});
     }
-    if ((o.kind === 'svg' || o.kind === 'image') && typeof o.source === 'string' && o.source.length <= MAX_FILE_BYTES) {
+    const source=o.kind==='image'&&version>=17&&o.imageRef!==undefined?images.get(finite(o.imageRef,1,Number.MAX_SAFE_INTEGER-1)):o.source;
+    if ((o.kind === 'svg' || o.kind === 'image') && typeof source === 'string' && source.length <= MAX_FILE_BYTES) {
       const width=finite(o.width,0.001,1e9), height=finite(o.height,0.001,1e9);
       const pageRef=<T extends SvgObj|ImageObj>(value:T):T=>{
         if(o.pdfPage===undefined)return value;
@@ -203,9 +275,12 @@ export function decodeData(text: string): DocumentData {
       };
       let media:SvgObj|ImageObj;
       if(o.kind==='image') {
-        if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(o.source)) throw new Error(t('error.image'));
-        media=makeImage(id,z,x,y,width,height,o.source);
-      }else media={...makeSvg(id,z,x,y,width,height,o.source),...blend};
+        if(!validatedImages.has(source)){
+          if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(source))throw new Error(t('error.image'));
+          validatedImages.add(source);
+        }
+        media=makeImage(id,z,x,y,width,height,source);
+      }else media={...makeSvg(id,z,x,y,width,height,source),...blend};
       if(o.erasures!==undefined)media={...media,erasures:marks(o.erasures)};
       return pageRef(clipped(withMatrix(media,o.matrix)));
     }
@@ -313,6 +388,7 @@ export function exportSize(data: DocumentData): {x:number;y:number;width:number;
 
 /** Рамка учитывает сетку, даже когда SVGO получает только рисунок. */
 export async function svgArtwork(data:DocumentData,precision:number) {
+  data={...data,objects:storedObjects(data.objects)};
   // Вложенный SVG из другого редактора может уже содержать наши старые id.
   const sources=data.objects.flatMap(o=>o.kind==='svg'?[o.source]:[]);
   let prefix='phaint-',attempt=0;
@@ -325,6 +401,18 @@ export async function svgArtwork(data:DocumentData,precision:number) {
   const xlink = legacy && data.objects.some(o => o.kind === 'image') ? XLINK_NAMESPACE : '';
   const head = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg"${legacy ? SVG11_VERSION : ''}${xlink} width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}">\n`;
   const parts: string[] = [];
+  const options=vectorOptions(data.exportOptions),preciseMarkers=new Map<number,string>();
+  const compactMarker=options.tolerance&&data.objects.some(o=>o.kind==='vector'&&o.marker)
+    ?(await import('./marker-export.ts')).compactMarkerPath:undefined;
+  let precisePathBytes=0;
+  const images=sharedImages(data.objects),href=legacy?'xlink:href':'href';
+  if(images.size){
+    parts.push('<defs>');
+    for(const o of images.values()){
+      parts.push(`<!--phaint-asset-${o.id}--><symbol id="${prefix}image-${o.id}"><image width="100%" height="100%" ${href}="${o.source}"/></symbol><!--phaint-end-${o.id}-->`);
+    }
+    parts.push('</defs>');
+  }
   const erase=data.exportOptions?.vectorMasks?vectorErasedSvg:maskedSvg;
   const areaTransform=area?` transform="${transform(area.matrix,exportPrecision)}"`:'';
   if(area)parts.push(`<g${areaTransform}>`);
@@ -346,7 +434,7 @@ export async function svgArtwork(data:DocumentData,precision:number) {
     if(o.kind!=='vector')closeVectors();
     if (o.kind === 'stroke') {
       const scale=matrixScale(o.matrix)||1,digits=Math.min(8,precision+Math.max(0,Math.ceil(Math.log10(scale))));
-      const options=vectorOptions(data.exportOptions),tolerance=data.exportOptions?options.tolerance:0;
+      const tolerance=options.tolerance;
       // Степень потерь задаётся в единицах экспорта, независимо от матрицы объекта.
       const loops=strokeLoops(o),d=tolerance?compactContours(loops,tolerance/scale,digits,loopsToSvg,o.pts,options.compactThin,contourDetailLoss(tolerance)):loopsToSvg(loops,digits);
       const path=`<path fill="${esc(o.color)}" d="${d}"/>`;
@@ -358,7 +446,14 @@ export async function svgArtwork(data:DocumentData,precision:number) {
       if(vectorTransform!==matrix){closeVectors();parts.push(`<g transform="${matrix}">`);vectorTransform=matrix;}
       // Маска/clip изолируют свой фон: multiply применяется снаружи, уже после обрезки.
       const wrap=o.multiply&&(o.clip||o.erasures?.length);
-      const asset=`<path id="${prefix}${o.id}" d="${esc(compactPath(o.d))}"${vectorAttributes(o)}${o.multiply&&!wrap?multiplyStyle:''}/>`;
+      const d=o.marker&&compactMarker?compactMarker(o.d,matrixScale(o.matrix)||1,options.tolerance,precision):o.d;
+      // Только у экспортной копии с потерями точная граница для правки отличается от видимой.
+      const visiblePath=esc(compactPath(d));
+      if(d!==o.d){
+        const exact=esc(compactPath(o.d));
+        preciseMarkers.set(o.id,exact);precisePathBytes+=exact.length-visiblePath.length;
+      }
+      const asset=`<path id="${prefix}${o.id}" d="${visiblePath}"${vectorAttributes(o)}${o.multiply&&!wrap?multiplyStyle:''}/>`;
       const b=o.bounds;
       const body=erase(asset,b.maxX-b.minX,b.maxY-b.minY,o.erasures,`${prefix}mask-${o.id}`,b.minX,b.minY,matrixScale(o.matrix));
       const clipped=clippedSvg(body,o,`${prefix}clip-${o.id}`);
@@ -367,10 +462,15 @@ export async function svgArtwork(data:DocumentData,precision:number) {
       // Самостоятельный SVG остаётся SVG: никакой растеризации при записи.
       const source=o.kind==='svg'&&data.exportOptions?.vectorMasks&&/<mask\b/.test(o.source)
         ?(await import('./svg-optimize.ts')).vectorizeEraserMasks(o.source,matrixScale(o.matrix)):o.source;
-      const content=o.kind==='image'
-        ? `<image width="${o.width}" height="${o.height}" ${legacy ? 'xlink:href' : 'href'}="${o.source}"/>`
-        : isPdfPage(o) ? pdfPageSvgVersion(source,version) : source;
-      const asset=`<!--phaint-asset-${o.id}-->${content}<!--phaint-end-${o.id}-->`;
+      const owner=o.kind==='image'?images.get(o.source):undefined;
+      let asset:string;
+      if(owner)asset=`<use width="${o.width}" height="${o.height}" ${href}="#${prefix}image-${owner.id}"/>`;
+      else{
+        const content=o.kind==='image'
+          ? `<image width="${o.width}" height="${o.height}" ${href}="${o.source}"/>`
+          : isPdfPage(o) ? pdfPageSvgVersion(source,version) : source;
+        asset=`<!--phaint-asset-${o.id}-->${content}<!--phaint-end-${o.id}-->`;
+      }
       const body=erase(asset,o.width,o.height,o.erasures,`${prefix}mask-${o.id}`,0,0,matrixScale(o.matrix));
       parts.push(`<g${o.kind==='svg'&&o.multiply?multiplyStyle:''} transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
     }
@@ -380,28 +480,44 @@ export async function svgArtwork(data:DocumentData,precision:number) {
   if(area)parts.push('</g>');
   const background=data.whiteBackground
     ?`<rect data-phaint-layer="background" x="${x}" y="${y}" width="${width}" height="${height}" fill="#fff"/>\n`:'';
-  return {head,underlay:background+grid,body:parts.join('\n')+'\n</svg>\n',prefix};
+  return {head,underlay:background+grid,body:parts.join('\n')+'\n</svg>\n',prefix,data,images,preciseMarkers,precisePathBytes};
 }
 
-export async function encodeSvg(data: DocumentData, metadataEnabled=true, precision=3): Promise<string> {
-  const {head,underlay,body,prefix}=await svgArtwork(data,precision);
-  const tail=underlay+body;
-  if(!metadataEnabled)return head+tail;
-  const digest = await hash(head + tail);
-  let payload=encodeData(data,true,prefix),encoding='';
+async function packMetadata(payload:string):Promise<string> {
+  const plain='"data":'+payload.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   // Внешние контуры не дублируются. Повторяющиеся свойства пути сжимаются только в metadata;
   // видимые пути остаются обычным SVG, пригодным для любого редактора.
   if(payload.length>4096){
     const stream=new Blob([payload]).stream().pipeThrough(new CompressionStream('deflate'));
-    const packed=encodeBytes(new Uint8Array(await new Response(stream).arrayBuffer()));
-    if(packed.length<payload.length){payload=JSON.stringify(packed);encoding='"encoding":"deflate-base64",';}
+    const base64=encodeBytes(new Uint8Array(await new Response(stream).arrayBuffer()));
+    const packed=`"encoding":"deflate-base64","data":"${base64}"`;
+    if(packed.length<plain.length||packed.length<utf8Size(plain))return packed;
   }
-  const metadata = `{"hash":"${digest}",${encoding}"data":${payload}}`;
-  return head + `<metadata id="phaint-source">${metadata.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</metadata>\n` + tail;
+  return plain;
+}
+
+export async function encodeSvg(data: DocumentData, metadataEnabled=true, precision=3): Promise<string> {
+  const {head,underlay,body,prefix,data:stored,images,preciseMarkers,precisePathBytes}=await svgArtwork(data,precision);
+  let tail=underlay+body;
+  if(!metadataEnabled)return head+tail;
+  let payload=await packMetadata(metadataJson(stored,true,prefix,images,preciseMarkers));
+  if(preciseMarkers.size){
+    // Уровень сжатия не должен увеличивать редактируемый SVG. Сравниваем байты
+    // двух записей: одна рабочая граница или упрощённая с точной в сжатой metadata.
+    const shared=await packMetadata(metadataJson(stored,true,prefix,images));
+    if(precisePathBytes+utf8Size(shared)<=utf8Size(payload)){
+      payload=shared;
+      tail=tail.replace(new RegExp(`(<path id="${prefix}(\\d+)" d=")[^"]*`,'g'),(path,start,id)=>
+        preciseMarkers.has(Number(id))?start+preciseMarkers.get(Number(id)):path);
+    }
+  }
+  const digest=await hash(head+tail);
+  return head+`<metadata id="phaint-source">{"hash":"${digest}",${payload}}</metadata>\n`+tail;
 }
 
 /** null означает обычный SVG или SVG, который изменили во внешнем редакторе. */
 export async function nativeSvgData(svg: string): Promise<DocumentData | null> {
+  if(svg.length>MAX_FILE_BYTES)return null;
   const match = /<metadata id="phaint-source">([\s\S]*?)<\/metadata>\n/.exec(svg);
   if (!match) return null;
   try {
@@ -419,22 +535,29 @@ export async function nativeSvgData(svg: string): Promise<DocumentData | null> {
     const data=object(payload);
     const prefix=data.vectorPrefix??'phaint-';
     if(typeof prefix!=='string'||!/^phaint\d*-$/.test(prefix))return null;
+    const images=new Map<number,string>();
+    // У пятен и импортированных контуров один видимый путь на объект.
+    // Индексируем их за один проход по SVG даже в больших рисунках.
+    const paths=new Map<number,string>();
+    if(Array.isArray(data.objects)&&data.objects.some(o=>o?.kind==='vector'&&o.asset!==undefined)){
+      for(const path of visible.matchAll(new RegExp(`<path id="${prefix}(\\d+)" d="([^"]*)"`,'g')))
+        paths.set(Number(path[1]),path[2]);
+    }
     if(Array.isArray(data.objects)) for(const value of data.objects) {
       const o=object(value);
       if(o.asset===undefined) continue;
       const id=finite(o.asset,1,Number.MAX_SAFE_INTEGER-1);
-      if(o.kind==='vector'){
-        const path=new RegExp(`<path id="${prefix}${id}" d="([^"]*)"`).exec(visible);
-        if(path){o.d=unesc(path[1]);continue;}
-      }
+      if(o.kind==='image'&&images.has(id)){o.source=images.get(id);continue;}
+      if(o.kind==='vector'&&paths.has(id)){o.d=unesc(paths.get(id)!);continue;}
       const start=`<!--phaint-asset-${id}-->`, end=`<!--phaint-end-${id}-->`;
       const at=visible.indexOf(start), until=visible.indexOf(end,at+start.length);
       if(at<0||until<0) return null;
       const content=visible.slice(at+start.length,until);
       if(o.kind==='vector')o.d=unesc(/ d="([^"]*)"/.exec(content)?.[1]??'');
       else o.source=o.kind==='image' ? /href="([^"]+)"/.exec(content)?.[1] : content;
+      if(o.kind==='image'&&typeof o.source==='string')images.set(id,o.source);
     }
-    return decodeData(JSON.stringify(data));
+    return readDocument(data);
   } catch {
     // Даже без служебных данных видимое векторное изображение можно открыть.
     return null;

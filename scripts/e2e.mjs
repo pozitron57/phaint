@@ -26,7 +26,7 @@ try {
   run('start-fullscreen',['--size=520x650']);
   run('color-cycle',['--size=520x650']);
   run('stationary-cursor', [], false, 'test/offscreen-cursor.cjs');
-  run('marker-first');
+  run('marker-first');run('marker-file');
   run('pv');run('rectangle');
   run('eraser-redraw'); run('vector-eraser');
   run('width'); run('pen-range');

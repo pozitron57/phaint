@@ -15,7 +15,7 @@ import { inkDash, rebuildShape, withArrowHeadCount, MIN_GAMMA, MAX_GAMMA, type A
 import type { StrokeObj } from './core/types.ts';
 import { SelectTool } from './tools/select.ts';
 import { SpaceTool } from './tools/space.ts';
-import { makeImage } from './core/types.ts';
+import { isMarker, makeImage } from './core/types.ts';
 import { inheritImage, prepareObjects } from './view/draw.ts';
 import { EraserTool } from './tools/eraser.ts';
 import { VectorEraser } from './tools/vector-eraser.ts';
@@ -214,7 +214,8 @@ export class App {
 
   private get inkTool():DrawingTool {
     const selected=this.selectedStroke;
-    return selected?(selected.marker?'marker':selected.nibAngle!==undefined?'fountain':selected.shape?.kind??'pen'):this.lastDrawing;
+    if(selected)return selected.marker?'marker':selected.nibAngle!==undefined?'fountain':selected.shape?.kind??'pen';
+    return this.selection?.objects.some(isMarker)?'marker':this.lastDrawing;
   }
   get widthSettings():Pick<InkSettings,'width'> {
     const id=this.inkTool;

@@ -54,7 +54,8 @@ test('прямоугольник: настройки и параметры SVG, 
   const data={objects:[o],grid:{enabled:false,step:24},view:{x:0,y:0,scale:1,rotSteps:0}};
   assert.deepEqual(await nativeSvgData(await encodeSvg(data)),data);
   const raw=JSON.parse(encodeData(data));
-  assert.equal(raw.version,16);
+  assert.equal(raw.version,17);
+  assert.equal(raw.objects[0].width,o.pts[2]);
   for(const invalid of [{cornerRound:-1},{cornerRound:2},{filled:1},{length:0},{height:0}]){
     const bad=structuredClone(raw);Object.assign(bad.objects[0].shape,invalid);
     assert.throws(()=>decodeData(JSON.stringify(bad)));

@@ -1,13 +1,13 @@
 // Квадратичная/кубическая Безье: адаптивная ось и точные касательные в координатах фигуры.
 import { matApply, type Mat, type Pt } from './geom.ts';
 
-export function bezierPoints(end:Pt,controls:readonly Pt[],frame:Mat,width:number):Float32Array {
+export function bezierPoints(end:Pt,controls:readonly Pt[],frame:Mat,width:number,tolerance=.04):Float32Array {
   const curve=[{x:0,y:0},...controls,end].map(p=>matApply(frame,p.x,p.y));
   const out=[curve[0].x,curve[0].y,width];
   const middle=(a:Pt,b:Pt):Pt=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
   const flat=(p:Pt,a:Pt,b:Pt):boolean=>{
     const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));
-    return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)<=.04;
+    return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)<=tolerance;
   };
   const split=(p:Pt[],depth:number):void=>{
     const a=p[0],b=p.at(-1)!;

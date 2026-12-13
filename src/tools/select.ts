@@ -1,7 +1,7 @@
 // M: временная группа, рамка, перенос, размер, отражение, поворот, порядок и ручки фигур.
 import type { App } from '../app.ts';
 import type { Obj, StrokeObj } from '../core/types.ts';
-import { makeStroke, isLocked, strokeBBox } from '../core/types.ts';
+import { makeStroke, isLocked, isMarker, strokeBBox } from '../core/types.ts';
 import { bboxUnion, matApply, matBBox, matInvert, matMul, type BBox, type Mat, type Pt } from '../core/geom.ts';
 import { around, rotation, transformObject } from '../core/transform.ts';
 import { arrowHeads, coordinateAxes, identity, negativeAxisSign, rebuildShape, withArrowHeadCount, withShapeBounds, type ShapeData } from '../core/shapes.ts';
@@ -708,6 +708,9 @@ export class SelectTool implements Tool {
   }
   editShapes(edit:(o:StrokeObj)=>StrokeObj,group?:object):void {
     this.replace(this.objects.map(o=>o.kind==='stroke'?edit(o):o),group);
+  }
+  markerOpacity(opacity:number,group?:object):void {
+    this.replace(this.objects.map(o=>isMarker(o)&&o.opacity!==opacity?{...o,opacity}:o),group);
   }
   /** В M команды инструментов меняют одну выбранную фигуру, сохраняя порядок концов. */
   setLineHeads(mode:'line'|'next'|'previous'|'reverse'):boolean {

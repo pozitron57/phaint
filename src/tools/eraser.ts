@@ -13,7 +13,7 @@ import { canCutVector } from '../core/vector-erase.ts';
 import type { ErasedVector } from './vector-eraser.ts';
 import { strokeIntersectsSweep } from '../core/hit.ts';
 import { withClipBounds } from '../core/clip.ts';
-import { makeStroke, isLocked, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
+import { makeStroke, isLocked, isMarker, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
 import type { PenSample, Tool } from './tool.ts';
 
 export class EraserTool implements Tool {
@@ -59,8 +59,9 @@ export class EraserTool implements Tool {
           fill:o.color,stroke:'none',strokeWidth:0,fillRule:'nonzero',linecap:'round',linejoin:'round',opacity:1,
           bounds,bbox:o.bbox,native:true,...(o.groups?{groups:o.groups}:{}),...(o.clip?{clip:o.clip}:{})} satisfies VectorObj;
       }
-      if(o.kind==='stroke'&&o.marker){
-        if(strokeIntersectsSweep(o,from,to,r)&&(!(o.erasures?.length||o.clip)||this.maskedMarkerHit(o,from,to,r)))removed.push(o);
+      if(isMarker(o)){
+        if(o.kind==='stroke'&&!strokeIntersectsSweep(o,from,to,r))continue;
+        if((o.kind==='stroke'&&!o.erasures?.length&&!o.clip)||this.visibleMarkerHit(o,from,to,r))removed.push(o);
         continue;
       }
       if(o.kind!=='stroke') {
@@ -88,8 +89,8 @@ export class EraserTool implements Tool {
     this.previous=to;
   }
 
-  /** Старые SVG могли содержать частично стёртый маркер: касание его пустой маски не удаляет полосу. */
-  private maskedMarkerHit(o:StrokeObj,from:Pt,to:Pt,r:number):boolean {
+  /** Касание видимой краски готового пятна, включая отверстия, обрезку и маски старых SVG. */
+  private visibleMarkerHit(o:StrokeObj|VectorObj,from:Pt,to:Pt,r:number):boolean {
     const x=Math.max(o.bbox.minX,Math.min(from.x,to.x)-r),y=Math.max(o.bbox.minY,Math.min(from.y,to.y)-r);
     const w=Math.min(o.bbox.maxX,Math.max(from.x,to.x)+r)-x,h=Math.min(o.bbox.maxY,Math.max(from.y,to.y)+r)-y;
     if(w<=0||h<=0)return false;

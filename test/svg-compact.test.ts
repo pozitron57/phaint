@@ -1,8 +1,9 @@
 // Компактный синтаксис SVG не меняет квадратичные сегменты и данные для редактирования.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loopsToSvg, encodeSvg, nativeSvgData } from '../src/files/codec.ts';
-import { makeStroke } from '../src/core/types.ts';
+import { loopsToSvg, encodeSvg, nativeSvgData, encodeData, decodeData } from '../src/files/codec.ts';
+import { makeStroke, makeImage } from '../src/core/types.ts';
+import { shapeData, shapePoints, strokeLoops } from '../src/core/shapes.ts';
 import { maskedSvg } from '../src/core/svg-mask.ts';
 
 // Независимый разбор в абсолютные квадратичные сегменты, включая отражение T и повтор команд.
@@ -67,4 +68,67 @@ test('маски: одинаковые матрицы пишутся один р
   const svg=maskedSvg('<path d="M0 0H100V100H0Z"/>',100,100,marks);
   assert.equal(svg.split('transform="matrix(').length-1,2);
   assert.match(svg,/M10 10L10 10M10 10L20 20/);assert.match(svg,/stroke-width="24"/);assert.match(svg,/stroke-width="12"/);
+});
+
+const page={grid:{enabled:false,step:24},view:{scale:1,rotSteps:0,x:0,y:0}};
+
+test('перекрытия маркера: повторные проходы одного жеста занимают место только по границе пятна',async()=>{
+  const stroke=(passes:number)=>{
+    const pts=Float32Array.from(Array.from({length:passes+1},(_,i)=>[i%2*180,0,24]).flat());
+    return {...makeStroke(8,3,200,100,pts,'#79ad65'),marker:true,opacity:.35,groups:['урок']};
+  };
+  const a=stroke(6),b=stroke(60),data={...page,objects:[b]};
+  const svg=await encodeSvg(data),saved=(await nativeSvgData(svg))!;
+  const spot=saved.objects[0];assert.ok(spot.kind==='vector'&&spot.marker&&spot.multiply&&spot.native);
+  assert.equal(spot.fill,b.color);assert.equal(spot.opacity,b.opacity);assert.deepEqual(spot.groups,b.groups);
+  assert.deepEqual(spot.bbox,b.bbox);assert.equal(spot.id,b.id);assert.equal(spot.z,b.z);
+  assert.equal(svg.split(spot.d).length,2,'путь в SVG записан один раз');
+  assert.ok(svg.length<loopsToSvg(strokeLoops(b)).length/4);
+  const shorter=await encodeSvg({...page,objects:[a]});
+  assert.ok(svg.length<shorter.length*1.1,'длина файла не растёт с числом одинаковых проходов');
+  const recovery=encodeData(data);
+  assert.doesNotMatch(recovery,/"pts"/);assert.deepEqual(decodeData(recovery),saved);
+  assert.deepEqual(await nativeSvgData(await encodeSvg(saved)),saved);
+  const options={quality:'compact' as const,editable:true,compression:12};
+  const lossy={...saved,exportOptions:options};
+  const editable=await encodeSvg(lossy,true,1),visual=await encodeSvg(lossy,false,1);
+  assert.deepEqual(await nativeSvgData(editable),saved,'экспорт с редактированием восстанавливает рабочую границу');
+  assert.ok(editable.length<=svg.length,'экспорт с редактированием выбирает меньшую запись');
+  assert.ok(/<path id="[^"]+" d="([^"]*)"/.exec(visual)![1].length<spot.d.length,'чистый SVG упрощает границу');
+  assert.equal(b.pts.length,61*3);
+  const simple={...makeStroke(1,1,0,0,Float32Array.of(0,0,12,100,20,12,200,30,12),'#abcdef'),marker:true,opacity:.4};
+  assert.deepEqual((await nativeSvgData(await encodeSvg({...page,objects:[simple]})))?.objects,[simple]);
+});
+
+test('параметры фигуры заменяют только точно воспроизводимую ось, в том числе у старых файлов',async()=>{
+  const shape={...shapeData('sine'),cycles:12},pts=shapePoints(shape,2.25);
+  const sine={...makeStroke(1,1,20,40,pts,'#315ca8'),shape};
+  const data={...page,objects:[sine]},compact=encodeData(data);
+  assert.ok(compact.length<pts.byteLength/10);assert.equal(JSON.parse(compact).objects[0].pts,undefined);
+  assert.deepEqual(decodeData(compact),data);assert.deepEqual(await nativeSvgData(await encodeSvg(data)),data);
+  const previous=JSON.parse(compact);previous.version=2;delete previous.objects[0].width;
+  const old=pts.slice();old[3]+=.25;
+  previous.objects[0].pts=Buffer.from(old.buffer).toString('base64');
+  const loaded=decodeData(JSON.stringify(previous)),saved=encodeData(loaded);
+  assert.equal(JSON.parse(saved).objects[0].pts,previous.objects[0].pts);
+  assert.deepEqual(decodeData(saved),loaded);
+  const invalid=JSON.parse(compact);invalid.objects[0].shape.frame.a=1e12;
+  assert.throws(()=>decodeData(JSON.stringify(invalid)));
+});
+
+test('копии одного растра с разными размерами, масками и порядком слоёв делят одни пиксели',async()=>{
+  const source='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6foAAAAASUVORK5CYII=';
+  const a=makeImage(8,2,40,50,12,10,source);
+  const b={...makeImage(1,1,80,40,8,13,source),erasures:[[2,1,6,6,1]],groups:['a']};
+  const data={...page,objects:[a,b]};
+  for(const svgVersion of ['1.1','2.0'] as const){
+    const svg=await encodeSvg({...data,svgVersion});
+    assert.equal(svg.split(source).length,2);assert.equal(svg.match(/<use /g)?.length,2);
+    assert.match(svg,svgVersion==='1.1'?/xlink:href="#phaint-image-8"/:/ href="#phaint-image-8"/);
+    assert.deepEqual(await nativeSvgData(svg),data);
+  }
+  const backup=encodeData(data);assert.equal(backup.split(source).length,2);
+  const raw=JSON.parse(backup);raw.objects.reverse();
+  assert.deepEqual(decodeData(JSON.stringify(raw)).objects,[b,a]);
+  raw.objects[0].imageRef=42;assert.throws(()=>decodeData(JSON.stringify(raw)));
 });

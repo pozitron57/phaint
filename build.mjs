@@ -11,7 +11,7 @@ const watch = process.argv.includes('--watch');
 // Тот же источник версии, что у пакета приложения; доступен и браузерной сборке.
 const {version}=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8'));
 // SVGO не разбирается при обычном сохранении: отдельный модуль загружается по галочке.
-const lazySvg = {name:'lazy-files',setup(build){build.onResolve({filter:/\/(svg-optimize|pdf-render|pdf-svg)\.ts$/},args=>args.kind==='entry-point'?undefined:({path:'./'+args.path.split('/').pop().replace('.ts','.js'),external:true}));}};
+const lazySvg = {name:'lazy-files',setup(build){build.onResolve({filter:/\/(svg-optimize|marker-export|pdf-render|pdf-svg)\.ts$/},args=>args.kind==='entry-point'?undefined:({path:'./'+args.path.split('/').pop().replace('.ts','.js'),external:true}));}};
 // В приложении нет доступа к исходникам. Включаем все переводы и следим за новыми файлами в --watch.
 const localeDirectory=new URL('./src/locales/',import.meta.url);
 const locales={name:'locales',setup(build){
@@ -35,7 +35,7 @@ const configs = [
   // PathKit загружается только после стирания контура. Встроенный WASM работает и через file://.
   { ...common, entryPoints: ['src/files/eraser-worker.ts'], outfile: 'dist/renderer/eraser-worker.js', platform: 'browser', format: 'iife', target: 'es2022',
     loader:{'.wasm':'binary'}, define:{process:'undefined'}, minify:true },
-  { ...common, plugins:[locales], entryPoints: ['src/files/svg-optimize.ts'], outfile: 'dist/renderer/svg-optimize.js', platform: 'browser', format: 'esm', target: 'es2022', minify:true },
+  { ...common, plugins:[locales], entryPoints: ['src/files/svg-optimize.ts','src/files/marker-export.ts'], outdir:'dist/renderer', platform: 'browser', format: 'esm', target: 'es2022', minify:true },
   { ...common, plugins:[locales], entryPoints: ['src/files/pdf-render.ts'], outfile: 'dist/renderer/pdf-render.js', platform:'browser',format:'esm',target:'es2022',minify:true },
   { ...common, plugins:[locales,lazySvg,{name:'mupdf',setup(build){build.onResolve({filter:/^mupdf$/},()=>({path:'./mupdf/mupdf.js',external:true}));}}], entryPoints:['src/files/pdf-svg.ts'],outfile:'dist/renderer/pdf-svg.js',platform:'browser',format:'esm',target:'es2022',minify:true },
 ];
