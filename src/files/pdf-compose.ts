@@ -3,12 +3,12 @@
 import { t } from '../core/language.ts';
 import { PDFDocument, PDFDict, PDFRawStream, PDFName, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState, setGraphicsState, moveTo, lineTo, closePath, clipEvenOdd, endPath, rgb, type PDFPage, type PDFEmbeddedPage } from 'pdf-lib';
 import { matInvert, matMul, type Mat } from '../core/geom.ts';
-import type { PdfExportRequest, PdfLayer, PdfPagePlacement } from './pdf-types.ts';
+import type { PdfExportRequest, PdfLayer, PdfPagePlacement, PdfPaperExport } from './pdf-types.ts';
 import { eraserClipPolygons } from './eraser-clip.ts';
 import { matrixScale } from './export-options.ts';
 import { fromBase64 } from './binary.ts';
 
-export interface PdfComposition { request:PdfExportRequest; overlays:Array<Uint8Array|null> }
+export interface PdfComposition { request:PdfExportRequest|PdfPaperExport; overlays:Array<Uint8Array|null> }
 function drawForm(page:PDFPage,form:PDFEmbeddedPage,m:Mat,multiply=false):void {
   const name=page.node.newXObject('Phaint',form.ref);
   const blend=multiply?[setGraphicsState(page.node.newExtGState('Marker',page.doc.context.obj({Type:'ExtGState',BM:'Multiply'})))]:[];
@@ -72,6 +72,16 @@ async function drawOriginal(doc:PDFDocument,target:PDFPage,original:PDFPage,p:Pd
 }
 
 export async function composePdf({request:r,overlays}:PdfComposition):Promise<Uint8Array> {
+  if('paper' in r){
+    const doc=await PDFDocument.create();
+    for(const [i,p] of r.paper.entries()){
+      const page=doc.addPage([p.width,p.height]);
+      for(const {form,multiply} of await embedOverlays(doc,overlays[i],p.layers)){
+        drawForm(page,form,{a:p.width/form.width,b:0,c:0,d:p.height/form.height,e:0,f:0},multiply);
+      }
+    }
+    return doc.save({useObjectStreams:true});
+  }
   const bytes=fromBase64(r.source.data),source=await PDFDocument.load(bytes);
   if(r.layout==='pages'){
     const whole=r.pages.length===source.getPageCount()&&r.pages.every((p,i)=>p.page.index===i);

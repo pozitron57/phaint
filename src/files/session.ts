@@ -20,7 +20,9 @@ import type { FileWriteStats, LastFileWrite, SvgFileResult } from './file-stats.
 import { preferredExport } from './names.ts';
 import { openImage } from './image-import.ts';
 import { PdfView } from './pdf-view.ts';
-import type { PdfSource, PdfExportRequest, PdfLayer } from './pdf-types.ts';
+import type { PdfSource, PdfExportRequest, PdfLayer, PdfPaper, PdfPaperExport } from './pdf-types.ts';
+import { choosePdfMode } from '../ui/pdf-open.ts';
+import { openPdfObjects } from './pdf-objects.ts';
 
 export class DocumentSession {
   private app: App;
@@ -33,6 +35,7 @@ export class DocumentSession {
   get processingFile(): boolean { return this.processing !== null; }
   cancelProcessing(): boolean { return this.processing?.cancel() ?? false; }
   private pdf:PdfSource|undefined;
+  private pdfPaper:PdfPaper[]|undefined;
   private pdfView:PdfView|null=null;
   busy = false;
   baseScale = 1;
@@ -96,7 +99,11 @@ export class DocumentSession {
     const center = view.toWorld(view.width / view.dpr / 2, view.height / view.dpr / 2);
     const corners=[[0,0],[view.width/view.dpr,0],[view.width/view.dpr,view.height/view.dpr],[0,view.height/view.dpr]].map(([x,y])=>view.toWorld(x,y));
     const emptyBounds=corners.map(p=>({minX:p.x,minY:p.y,maxX:p.x,maxY:p.y})).reduce(bboxUnion);
-    return { ...(!objects&&this.whiteBackground?{whiteBackground:true}:{}),...(!entries.length?{emptyBounds}:{}),...(this.pdf&&entries.some(isPdfPage)?{pdf:this.pdf}:{}),baseScale:this.baseScale, objects:entries, grid: { ...settings.grid }, view: { scale: view.scale, rotSteps: view.rotSteps, ...center } };
+    return {
+      ...(!objects&&this.whiteBackground?{whiteBackground:true}:{}),...(!entries.length?{emptyBounds}:{}),
+      ...(this.pdf&&entries.some(isPdfPage)?{pdf:this.pdf}:{}),...(!objects&&this.pdfPaper?{pdfPaper:this.pdfPaper}:{}),
+      baseScale:this.baseScale,objects:entries,grid:{...settings.grid},view:{scale:view.scale,rotSteps:view.rotSteps,...center},
+    };
   }
 
   async backup(): Promise<void> {
@@ -174,9 +181,10 @@ export class DocumentSession {
     const {settings}=this.app;
     const initial={...settings.export,svgVersion:svgOnly?settings.saveSvgVersion:settings.svgVersion,
       format:this.exportFormats[scope] ?? preferredExport(this.file?.name,settings.export.format)};
-    const pdfPages=data.pdf&&this.app.platform.files.annotatedPdf?data.objects.filter(isPdfPage).length:0;
+    const pageCount=data.pdf?data.objects.filter(isPdfPage).length:data.pdfPaper?.length??0;
+    const pdfPages=this.app.platform.files.annotatedPdf?pageCount:0;
     const withoutGrid=exportSize({...data,grid:{...data.grid,save:false}}),withGrid=exportSize({...data,grid:{...data.grid,save:true}});
-    const choice=await chooseExport(withoutGrid.width,withoutGrid.height,selected,initial,svgOnly,{visible:data.grid.enabled,...withGrid},pdfPages);
+    const choice=await chooseExport(withoutGrid.width,withoutGrid.height,selected,initial,svgOnly,{visible:data.grid.enabled,...withGrid},pdfPages,!!data.pdf&&pdfPages>0);
     if(!choice)return false;
     data={...data,whiteBackground:choice.format==='svg'&&choice.svgWhiteBackground,grid:{...data.grid,save:exportHasGrid(choice,data.grid.enabled,pdfPages)}};
     const {width,height}=exportSize(data);
@@ -203,7 +211,7 @@ export class DocumentSession {
       if(format==='svg')stats=await this.write(file,data,op);
       else{
         let bytes:Uint8Array;
-        if(format==='pdf'&&data.pdf&&api.annotatedPdf){
+        if(format==='pdf'&&api.annotatedPdf&&(data.pdf||(data.pdfPaper&&choice.pdf.layout==='pages'))){
           const request=await this.pdfRequest(data,choice.pdf.layout,op);
           bytes=await this.nativePdf(op,id=>api.annotatedPdf!(request,id));
         }else{
@@ -225,15 +233,9 @@ export class DocumentSession {
     });
   }
 
-  private async pdfRequest(data:DocumentData,layout:'pages'|'sheet',op:FileProcessing):Promise<PdfExportRequest> {
+  private async pdfRequest(data:DocumentData,layout:'pages'|'sheet',op:FileProcessing):Promise<PdfExportRequest|PdfPaperExport> {
     const ordered=[...data.objects].sort((a,b)=>a.z-b.z);
-    const pages=ordered.filter(isPdfPage).sort((a,b)=>a.pdfPage.index-b.pdfPage.index);
-    const bounds=exportSize(data);
-    const request:PdfExportRequest={source:data.pdf!,layout,bounds,pages:pages.map(o=>({
-      page:o.pdfPage,x:o.ox,y:o.oy,width:o.width,height:o.height,matrix:objectMatrix(o),z:o.z,
-      area:matBBox(objectMatrix(o),localBounds(o)),clip:o.clip,erasures:o.erasures,
-    }))};
-    const annotations={...data,pdf:undefined,grid:{...data.grid,enabled:false,save:false}};
+    const annotations={...data,pdf:undefined,pdfPaper:undefined,grid:{...data.grid,enabled:false,save:false}};
     const layers=async(objects:Obj[],exportBounds:BBox):Promise<PdfLayer[]>=>{
       const groups:Obj[][]=[];let ordinary:Obj[]|null=null;
       for(const o of objects){
@@ -246,6 +248,20 @@ export class DocumentSession {
       for(const group of groups)result.push({z:group[0].z,multiply:usesMultiply(group[0]),svg:await op.worker.run<string>('visual',{...annotations,objects:group,exportBounds},op.signal)});
       return result;
     };
+    if(data.pdfPaper){
+      const paper:PdfPaperExport['paper']=[];
+      for(const p of data.pdfPaper){
+        const inside=ordered.filter(o=>bboxIntersects(o.bbox,p.area));
+        paper.push({...p,layers:await layers(inside,p.area)});
+      }
+      return {paper};
+    }
+    const pages=ordered.filter(isPdfPage).sort((a,b)=>a.pdfPage.index-b.pdfPage.index);
+    const bounds=exportSize(data);
+    const request:PdfExportRequest={source:data.pdf!,layout,bounds,pages:pages.map(o=>({
+      page:o.pdfPage,x:o.ox,y:o.oy,width:o.width,height:o.height,matrix:objectMatrix(o),z:o.z,
+      area:matBBox(objectMatrix(o),localBounds(o)),clip:o.clip,erasures:o.erasures,
+    }))};
     if(layout==='sheet'){
       request.grid=data.grid.enabled&&data.grid.save?{step:data.grid.step}:undefined;
       request.layers=await layers(ordered,{minX:bounds.x,minY:bounds.y,maxX:bounds.x+bounds.width,maxY:bounds.y+bounds.height});
@@ -333,14 +349,21 @@ export class DocumentSession {
         file=await api.read(ref);
       }else file=await api.open();
       if (!file) return false;
+      const pdfMode=file.type==='pdf'?await choosePdfMode(file.name):undefined;
+      if(pdfMode===null)return false;
       const { view, settings } = this.app;
       // Сначала читаем и проверяем новый файл. При ошибке текущий рисунок остаётся на месте.
       const w=view.width/view.dpr,h=view.height/view.dpr;
       const data=await this.process(t('file.openingFile'), async op=>{
-        const data=file.type==='pdf'
-          ?await (await import('./pdf-render.ts')).openPdf(file.bytes,file.name,settings.grid,w,h,text=>op.update(text),op.signal)
-          :file.type==='image'?await openImage(file.bytes,file.mime,settings.grid,w,h,op.signal)
-          :await openSvg(file.text,op.worker,settings.grid,w,h,{signal:op.signal});
+        let data:DocumentData;
+        if(file.type==='pdf'){
+          if(pdfMode==='originals')data=await openPdfObjects(file.bytes,settings.grid,w,h,op);
+          else{
+            const {openPdf}=await import('./pdf-render.ts');
+            data=await openPdf(file.bytes,file.name,settings.grid,w,h,text=>op.update(text),op.signal);
+          }
+        }else if(file.type==='image')data=await openImage(file.bytes,file.mime,settings.grid,w,h,op.signal);
+        else data=await openSvg(file.text,op.worker,settings.grid,w,h,{signal:op.signal});
         await prepareObjects(data.objects,op.signal);
         return data;
       });
@@ -348,7 +371,7 @@ export class DocumentSession {
       await this.clearRecovery();
       const ref = {handle:file.handle,name:file.name};
       this.replace(data, ref, false);
-      if(file.type==='svg'&&data.objects.length>1)this.app.renderer.presentTogether();
+      if((file.type==='svg'||pdfMode==='originals')&&data.objects.length>1)this.app.renderer.presentTogether();
       this.exportFormats = await this.readExportFormats(ref);
       await this.rememberFile(file,'open');
       return true;
@@ -445,7 +468,7 @@ export class DocumentSession {
       this.generation++;
       this.exportFormats = {};
       this.exportTargets = {};
-      this.pdfView?.dispose();this.pdfView=null;this.pdf=data.pdf;
+      this.pdfView?.dispose();this.pdfView=null;this.pdf=data.pdf;this.pdfPaper=data.pdfPaper;
       this.baseScale=data.baseScale??1;
       this.whiteBackground=data.whiteBackground===true;
       this.app.history.clear();

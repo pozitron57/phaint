@@ -11,6 +11,10 @@ const jobs = new Map<number, Job>();
 const acknowledgements = new Map<number, { resolve(): void; reject(error: Error): void }>();
 async function run(id: number, kind: string, data: unknown, stream = false): Promise<void> {
   try {
+    if(kind==='pdf-pages'){
+      const {readPdfArtwork}=await import('./pdf-svg.ts');
+      self.postMessage({id,result:readPdfArtwork(data as Uint8Array)});return;
+    }
     if(kind==='png'){
       const {bytes,level}=data as {bytes:Uint8Array;level:number},result=recompressPng(bytes,level);
       self.postMessage({id,result},{transfer:[result.buffer]});return;

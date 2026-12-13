@@ -56,7 +56,8 @@ export function sanitizeSvg(text:string,restorePage=false) {
       if (attr.localName === 'href' && value && !value.startsWith('#') && !/^data:image\/(png|jpeg|webp|gif);base64,[\da-z+/=\s]+$/i.test(value)) {
         throw new Error(t('error.svgExternalFile'));
       }
-      checkCss(value);
+      // MuPDF помечает глиф исходным символом, в том числе обратной косой чертой.
+      if(attr.name!=='data-text')checkCss(value);
     }
     if (el.localName === 'style') checkCss(el.textContent ?? '');
   }

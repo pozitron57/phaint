@@ -1,5 +1,5 @@
 // Векторные страницы для SVG: контуры текста переиспользуются через defs/use.
-// MuPDF загружается только в Worker при сохранении PDF; оригинал и холст не меняются.
+// MuPDF загружается в Worker для разбора PDF и для записи страниц в SVG.
 import { t } from '../core/language.ts';
 import * as mupdf from 'mupdf';
 import { isPdfPage, type SvgObj } from '../core/types.ts';
@@ -21,6 +21,43 @@ function pageSource(svg:string,width:number,height:number,prefix:string):string 
   });
 }
 
+function pageSvg(page:mupdf.Page):string {
+  const buffer=new mupdf.Buffer();
+  let writer:mupdf.DocumentWriter|undefined,device:mupdf.Device|undefined;
+  try{
+    writer=new mupdf.DocumentWriter(buffer,'svg','text=path');
+    device=writer.beginPage(page.getBounds());page.run(device,mupdf.Matrix.identity);
+    device.close();writer.endPage();writer.close();
+    return buffer.asString();
+  }finally{device?.destroy();writer?.destroy();buffer.destroy();}
+}
+
+export interface PdfArtwork { width:number; height:number; svg:string }
+
+export function readPdfArtwork(bytes:Uint8Array):PdfArtwork[] {
+  const doc=mupdf.Document.openDocument(bytes,'application/pdf');
+  try{
+    if(doc.needsPassword())throw new Error(t('error.pdfPassword'));
+    const count=doc.countPages(),pages:PdfArtwork[]=[];
+    if(!count)throw new Error(t('error.pdfEmpty'));
+    if(count>500)throw new Error(t('error.pdfPageLimit'));
+    const prefix=`pdf-${crypto.randomUUID()}-`;
+    let length=0;
+    for(let i=0;i<count;i++){
+      const page=doc.loadPage(i);
+      try{
+        const [x0,y0,x1,y1]=page.getBounds(),width=x1-x0,height=y1-y0;
+        if(![width,height].every(n=>Number.isFinite(n)&&n>0&&n*4/3<1e7))throw new Error(t('error.pdfPageSize'));
+        const svg=pageSource(pageSvg(page),width,height,`${prefix}${i}-`);
+        length+=svg.length;
+        if(length>MAX_FILE_BYTES)throw new Error(t('error.svgPageLimit'));
+        pages.push({width,height,svg});
+      }finally{page.destroy();}
+    }
+    return pages;
+  }finally{doc.destroy();}
+}
+
 export function pdfVectorPages(data:DocumentData):DocumentData {
   const pages=data.objects.filter(o=>isPdfPage(o)&&o.kind==='image');
   if(!data.pdf||!pages.length)return data;
@@ -32,17 +69,13 @@ export function pdfVectorPages(data:DocumentData):DocumentData {
   try{
     for(const o of pages){
       if(!isPdfPage(o)||o.pdfPage.index>=pdf.countPages())throw new Error(t('error.pdfMissingPage'));
-      const page=pdf.loadPage(o.pdfPage.index),buffer=new mupdf.Buffer();
-      let writer:mupdf.DocumentWriter|undefined,device:mupdf.Device|undefined;
+      const page=pdf.loadPage(o.pdfPage.index);
       try{
-        writer=new mupdf.DocumentWriter(buffer,'svg','text=path');
-        device=writer.beginPage(page.getBounds());page.run(device,mupdf.Matrix.identity);
-        device.close();writer.endPage();writer.close();
-        const source=compactPdfSvg(pageSource(buffer.asString(),o.width,o.height,`${prefix}${o.id}-`));
+        const source=compactPdfSvg(pageSource(pageSvg(page),o.width,o.height,`${prefix}${o.id}-`));
         length+=source.length;
         if(length>MAX_FILE_BYTES)throw new Error(t('error.svgPageLimit'));
         copies.set(o.id,{...o,kind:'svg',source});
-      }finally{device?.destroy();writer?.destroy();buffer.destroy();page.destroy();}
+      }finally{page.destroy();}
     }
     return {...data,objects:data.objects.map(o=>copies.get(o.id)??o)};
   }finally{pdf.destroy();}

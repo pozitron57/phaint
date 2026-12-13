@@ -1,6 +1,6 @@
 // Общие типы файлового моста: никаких Electron-зависимостей в рендерере.
 export interface FileRef { handle: string; name: string }
-import type { PdfExportRequest } from './pdf-types.ts';
+import type { PdfExportRequest, PdfPaperExport } from './pdf-types.ts';
 export type OpenFile = FileRef & ({type?:'svg';text:string}|{type:'image';bytes:Uint8Array;mime:string}|{type:'pdf';bytes:Uint8Array;mime:string});
 export type UnsavedChoice = 'save' | 'discard' | 'cancel';
 export type ExportFormat = 'svg' | 'pdf' | 'png' | 'jpg';
@@ -18,7 +18,7 @@ export interface FileApi {
   rememberExport?(current: FileRef, selected: boolean, target: FileRef): Promise<void>;
   writeBinary(file: FileRef, bytes: Uint8Array): Promise<void>;
   pdf?(svg: string, width: number, height: number, job?: string): Promise<Uint8Array>;
-  annotatedPdf?(request:PdfExportRequest, job?: string):Promise<Uint8Array>;
+  annotatedPdf?(request:PdfExportRequest|PdfPaperExport, job?: string):Promise<Uint8Array>;
   cancelPdf?(job:string):Promise<void>;
   write(file: FileRef, text: string): Promise<void>;
   /** Порционная запись большого SVG: доступна в Electron. */

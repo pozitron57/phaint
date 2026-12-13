@@ -55,7 +55,7 @@ function optionButtons<T extends string>(label:string,values:readonly T[],title:
 }
 
 export type ExportChoice = ExportSettings & {svgVersion:SvgVersion};
-export function chooseExport(width:number,height:number,selected:number,settings:ExportChoice,svgOnly=false,grid?:{visible:boolean;width:number;height:number},pdfPages=0):Promise<ExportChoice|null> {
+export function chooseExport(width:number,height:number,selected:number,settings:ExportChoice,svgOnly=false,grid?:{visible:boolean;width:number;height:number},pdfPages=0,originalPdf=false):Promise<ExportChoice|null> {
   return new Promise(resolve=>{
     const withoutGrid={width,height};
     const draft=structuredClone(settings);if(svgOnly)draft.format='svg';
@@ -135,7 +135,7 @@ export function chooseExport(width:number,height:number,selected:number,settings
         geometryNote.textContent=lossy?t('export.lossyCompressionHint'):t('export.compressionHint');
         compression.setAttribute('aria-valuetext',`${level} ${t('export.of')} ${MAX_VECTOR_COMPRESSION}${lossy?t('export.lossy'):level===0?t('export.originalDetail'):''}`);
         description.textContent=({maximum:t('export.originalImageQuality'),high:t('export.embeddedImagesUse288Dpi'),compact:t('export.embeddedImagesUse144Dpi')})[values.quality]+(f==='pdf'?(pdfPages&&draft.pdf.layout==='pages'?t('export.originalPagesHint'):t('export.oneLongVectorPage')):'');
-        if(f==='pdf'&&pdfPages)description.textContent+=t('export.originalPageQuality');
+        if(f==='pdf'&&originalPdf)description.textContent+=t('export.originalPageQuality');
       }else{
         const options=draft[f];options.width=rasterSize(width,height,options.width||width*(options.scale??2)).width;delete options.scale;
         widthSlider.value=widthNumber.value=String(draft[f].width);const size=rasterSize(width,height,draft[f].width);

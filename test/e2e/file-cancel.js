@@ -66,7 +66,10 @@ app.files.process=function(label,fn){return processFile.call(this,label,op=>{
   return fn(op);
 });};
 try{
-  await choices({opens:['открытие.pdf']});assert(!await app.files.open(),'PDF.js отменён во время подготовки страницы');
+  await choices({opens:['открытие.pdf']});const opening=app.files.open();
+  await until(()=>document.querySelector('.pdf-open-dialog[open]'),'режим PDF');
+  document.querySelector('.pdf-open-dialog [data-mode="screenshots"]').click();
+  assert(!await opening,'PDF.js отменён во время подготовки страницы');
   assert(objects.every((o,i)=>[...app.doc.values()][i]===o)&&!app.input.blocked,'открытие PDF не заменило рисунок');
 }finally{app.files.process=processFile;}
 

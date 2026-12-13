@@ -6,12 +6,23 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { MAX_FILE_BYTES } from '../src/files/codec.ts';
-import type { PdfExportRequest } from '../src/files/pdf-types.ts';
+import type { PdfExportRequest, PdfLayer, PdfPaperExport } from '../src/files/pdf-types.ts';
 import { abortable, checkCancelled } from '../src/core/cancel.ts';
 
-export async function renderAnnotatedPdf(request:PdfExportRequest,signal?:AbortSignal):Promise<Uint8Array> {
+export async function renderAnnotatedPdf(request:PdfExportRequest|PdfPaperExport,signal?:AbortSignal):Promise<Uint8Array> {
   checkCancelled(signal);
   const r=request;
+  const overlays:Array<Uint8Array|null>=[];
+  const compose=(request:PdfExportRequest|PdfPaperExport)=>runWorker('pdf-compose-worker.cjs',{request,overlays},overlays.filter((v):v is Uint8Array=>!!v).map(v=>v.buffer as ArrayBuffer),signal);
+  const stripped=(values:PdfLayer[])=>values.map(l=>({svg:'',multiply:l.multiply,z:l.z}));
+  if(r&&'paper' in r){
+    if(!Array.isArray(r.paper)||!r.paper.length||r.paper.length>500)throw new Error(t('error.pdfData'));
+    for(const p of r.paper){
+      if(![p.width,p.height].every(n=>Number.isFinite(n)&&n>0&&n<1e7)||!Array.isArray(p.layers))throw new Error(t('error.pdfPageSize'));
+      overlays.push(p.layers.length?await renderPdfLayers(p.layers.map(l=>l.svg),p.width*4/3,p.height*4/3,true,signal):null);
+    }
+    return compose({paper:r.paper.map(p=>({...p,layers:stripped(p.layers)}))});
+  }
   if(!r?.source||typeof r.source.data!=='string'||r.source.data.length>MAX_FILE_BYTES||!Array.isArray(r.pages)||r.pages.length>500||!r.pages.length||!['pages','sheet'].includes(r.layout))throw new Error(t('error.pdfData'));
   if(![r.bounds.x,r.bounds.y,r.bounds.width,r.bounds.height].every(Number.isFinite)||r.bounds.width<=0||r.bounds.height<=0)throw new Error(t('error.pdfSize'));
   if(r.grid&&(!Number.isFinite(r.grid.step)||r.grid.step<=0))throw new Error(t('error.pdfGridStep'));
@@ -21,13 +32,10 @@ export async function renderAnnotatedPdf(request:PdfExportRequest,signal?:AbortS
     if(p.area&&(!Object.values(p.area).every(Number.isFinite)||p.area.maxX<=p.area.minX||p.area.maxY<=p.area.minY))throw new Error(t('error.pdfPage'));
     if(!m||!Number.isInteger(p.page.index)||p.page.index<0||![p.x,p.y,p.width,p.height,...Object.values(m)].every(Number.isFinite)||p.width<=0||p.height<=0||Math.abs(m.a*m.d-m.b*m.c)<1e-12)throw new Error(t('error.pdfPage'));
   }
-  const overlays:Array<Uint8Array|null>=[];
   if(r.layout==='sheet')overlays.push(r.layers?.length?await renderPdfLayers(r.layers.map(l=>l.svg),r.bounds.width,r.bounds.height,true,signal):null);
   else for(const p of r.pages)overlays.push(p.layers?.length?await renderPdfLayers(p.layers.map(l=>l.svg),p.area?p.area.maxX-p.area.minX:p.width,p.area?p.area.maxY-p.area.minY:p.height,true,signal):null);
   // Текстовые SVG уже использованы и не нужны второму потоку.
-  const layers=(values:PdfExportRequest['layers'])=>values?.map(l=>({svg:'',multiply:l.multiply,z:l.z}));
-  const data={request:{...r,layers:layers(r.layers),pages:r.pages.map(p=>({...p,layers:layers(p.layers)}))},overlays};
-  return runWorker('pdf-compose-worker.cjs',data,overlays.filter((v):v is Uint8Array=>!!v).map(v=>v.buffer as ArrayBuffer),signal);
+  return compose({...r,layers:r.layers&&stripped(r.layers),pages:r.pages.map(p=>({...p,layers:p.layers&&stripped(p.layers)}))});
 }
 
 async function runWorker(name:string,data:unknown,transfer:ArrayBuffer[],signal?:AbortSignal):Promise<Uint8Array> {

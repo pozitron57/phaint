@@ -16,7 +16,7 @@ import { matrixScale, vectorOptions, contourDetailLoss, type SvgExportOptions } 
 import { compactContours, inkBoundary, retracesInk } from './contour-export.ts';
 import { packInkPoints, unpackInkPoints } from './ink-points.ts';
 import { utf8Size } from './file-stats.ts';
-import type { PdfSource } from './pdf-types.ts';
+import type { PdfPaper, PdfSource } from './pdf-types.ts';
 import { DEFAULT_SVG_VERSION, SVG11_VERSION, XLINK_NAMESPACE, pdfPageSvgVersion, type SvgVersion } from './svg-version.ts';
 
 export const MAX_FILE_BYTES = 256 * 1024 * 1024;
@@ -26,6 +26,7 @@ export interface DocumentData {
   standalonePages?:boolean;
   objects: Obj[]; grid: GridSettings; view: SavedView; baseScale?: number; emptyBounds?:BBox;
   pdf?:PdfSource;
+  pdfPaper?:PdfPaper[];
   /** Версия только для текущей записи SVG, независимо от сжатия и metadata. */
   svgVersion?:SvgVersion;
   /** Белая подложка SVG занимает весь viewBox и не входит в объекты рисунка. */
@@ -94,6 +95,7 @@ function sharedImages(objects:Obj[]):Map<string,ImageObj> {
 /** Минимальная версия, которая восстановит все объекты с тем же внешним видом. */
 function dataVersion(data: DocumentData): number {
   const {objects} = data;
+  if(data.pdfPaper)return 19;
   if (objects.some(o => o.kind === 'vector' && o.marker)) return 17;
   if (objects.some(o => o.kind === 'stroke' && o.shape?.kind==='rectangle')) return 16;
   if (objects.some(o => o.kind === 'stroke' && o.shape?.negativeAxes)) return 15;
@@ -142,7 +144,7 @@ function metadataJson(data:DocumentData,references:boolean,vectorPrefix:string,a
       }
       const ink=axes?.get(o.id);
       if(ink){
-        version=18;
+        version=Math.max(version,18);
         return {...fields,pts:undefined,samples:o.pts.length/3,ink};
       }
       return {...fields,pts:encodePoints(o.pts)};
@@ -162,7 +164,7 @@ function metadataJson(data:DocumentData,references:boolean,vectorPrefix:string,a
     }
     return {...fields,source:references?undefined:o.source,asset:references?(owner?.id??o.id):undefined};
   });
-  return JSON.stringify({version,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,whiteBackground:data.whiteBackground||undefined,
+  return JSON.stringify({version,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,pdfPaper:data.pdfPaper,whiteBackground:data.whiteBackground||undefined,
     vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,objects});
 }
 
@@ -187,7 +189,7 @@ export function decodeData(text: string): DocumentData {
 
 function readDocument(raw:Record<string,unknown>):DocumentData {
   const version = raw.version;
-  if (typeof version!=='number'||!Number.isInteger(version)||version<1||version>18) throw new Error(t('error.documentVersion'));
+  if (typeof version!=='number'||!Number.isInteger(version)||version<1||version>19) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   const images=new Map<number,string>();
@@ -318,10 +320,19 @@ function readDocument(raw:Record<string,unknown>):DocumentData {
     pdf={name:source.name,data:source.data};
   }
   if(objects.some(isPdfPage)&&!pdf)throw new Error(t('error.pdfPageSource'));
+  let pdfPaper:PdfPaper[]|undefined;
+  if(raw.pdfPaper!==undefined){
+    if(pdf||!Array.isArray(raw.pdfPaper)||!raw.pdfPaper.length||raw.pdfPaper.length>500)throw new Error(t('error.pdfPage'));
+    pdfPaper=raw.pdfPaper.map(value=>{
+      const p=object(value),area=box(p.area);
+      if(area.minX>=area.maxX||area.minY>=area.maxY)throw new Error(t('error.pdfPageSize'));
+      return {width:finite(p.width,Number.MIN_VALUE,1e7),height:finite(p.height,Number.MIN_VALUE,1e7),area};
+    });
+  }
   if (typeof grid.enabled !== 'boolean') throw new Error(t('error.gridSettings'));
   const rotSteps = finite(view.rotSteps, 0, 15);
   if (!Number.isInteger(rotSteps)) throw new Error(t('error.rotation'));
-  return { objects, ...(raw.whiteBackground===true?{whiteBackground:true}:{}), ...(pdf?{pdf}:{}), ...(raw.emptyBounds?{emptyBounds:box(raw.emptyBounds)}:{}), ...(raw.baseScale === undefined ? {} : {baseScale:finite(raw.baseScale,0.05,32)}), grid: { enabled: grid.enabled, step: finite(grid.step, 1, 10000), ...(grid.save===undefined?{}:{save:grid.save===true}) },
+  return { objects, ...(raw.whiteBackground===true?{whiteBackground:true}:{}), ...(pdf?{pdf}:{}), ...(pdfPaper?{pdfPaper}:{}), ...(raw.emptyBounds?{emptyBounds:box(raw.emptyBounds)}:{}), ...(raw.baseScale === undefined ? {} : {baseScale:finite(raw.baseScale,0.05,32)}), grid: { enabled: grid.enabled, step: finite(grid.step, 1, 10000), ...(grid.save===undefined?{}:{save:grid.save===true}) },
     view: { scale: finite(view.scale, 0.05, 32), rotSteps, x: finite(view.x), y: finite(view.y) } };
 }
 

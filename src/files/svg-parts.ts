@@ -1,16 +1,19 @@
 // Разбираем внешний SVG по объектам: простая геометрия — контуры, остальное — фрагменты SVG.
 // Групповая прозрачность/обрезка сохраняют группу. Multiply накладывается на нижние объекты холста.
 import type { Obj, VectorObj } from '../core/types.ts';
-import { matBBox, type Mat } from '../core/geom.ts';
+import { matBBox, type Mat, type Pt } from '../core/geom.ts';
+import { boxPolygon, intersectClip } from '../core/clip.ts';
+import { clipPdfPart, pdfImagePart, pdfRectClip, pdfTextGroups } from './pdf-parts.ts';
 import { cancellationPoint } from '../core/cancel.ts';
 import { svgFragment } from './svg-fragment.ts';
 
 const SHAPES=['path','rect','circle','ellipse','line','polyline','polygon'];
 const RESOURCES=['defs','style','title','desc','metadata'];
 
-export async function svgParts(root:SVGSVGElement,ox:number,oy:number,signal?:AbortSignal):Promise<Obj[]|null> {
+export async function svgParts(root:SVGSVGElement,ox:number,oy:number,signal?:AbortSignal,pdfPage=false):Promise<Obj[]|null> {
   // Извлечение меняет контекст CSS-селекторов и геометрии, заданной через CSS.
   if(root.querySelector('style'))return null;
+  const textGroups=pdfPage?await pdfTextGroups(root,signal):undefined;
   const host=document.createElement('div');
   // SVG не должен стоять на текстовой базовой линии: у маленьких страниц это даёт
   // лишний сдвиг в getScreenCTM, который затем увеличивается вместе с рисунком.
@@ -30,9 +33,10 @@ export async function svgParts(root:SVGSVGElement,ox:number,oy:number,signal?:Ab
       }
     }
     const out:Obj[]=[];
-    const pending:Element[]=[root];
+    const pageClip=pdfPage?boxPolygon({minX:0,minY:0,maxX:root.width.baseVal.value,maxY:root.height.baseVal.value}):undefined;
+    const pending:Array<{element:Element;clip?:Pt[]}>=[{element:root,clip:pageClip}];
     while(pending.length){
-      const e=pending.pop()!;
+      const {element:e,clip}=pending.pop()!;
       if(++count%512===0)await cancellationPoint(signal);
       if(RESOURCES.includes(e.localName))continue;
       const s=getComputedStyle(e);
@@ -40,9 +44,15 @@ export async function svgParts(root:SVGSVGElement,ox:number,oy:number,signal?:Ab
       const multiply=s.mixBlendMode==='multiply';
       const container=e===root||e.localName==='g';
       const isolated=s.isolation==='isolate'&&blendParents.has(e);
-      if(container&&!multiply&&!isolated&&Number(s.opacity)===1&&s.clipPath==='none'&&s.maskImage==='none'){
-        for(let child=e.lastElementChild;child;child=child.previousElementSibling)pending.push(child);
-        continue;
+      if(container&&!multiply&&!isolated&&Number(s.opacity)===1&&s.maskImage==='none'){
+        const rect=clip&&s.clipPath!=='none'&&e instanceof SVGGraphicsElement?pdfRectClip(root,e):undefined;
+        if(rect||s.clipPath==='none'){
+          const nextClip=rect&&clip?intersectClip(clip,rect):clip;
+          if(!nextClip||nextClip.length>=3){
+            for(let child=e.lastElementChild;child;child=child.previousElementSibling)pending.push({element:child,clip:nextClip});
+          }
+          continue;
+        }
       }
       // У текста и use потомок может снова включить visibility, поэтому такой
       // фрагмент сохраняем целиком; простая скрытая фигура ничего не рисует.
@@ -50,14 +60,17 @@ export async function svgParts(root:SVGSVGElement,ox:number,oy:number,signal?:Ab
       if(!(e instanceof SVGGraphicsElement))return null;
       const id=out.length+1;
       const vector=vectorPart(e,s,id,ox,oy);
-      const o=vector??svgFragment(root,e,id,ox,oy);
+      const o=vector??(pdfPage?pdfImagePart(e,s,id):null)??svgFragment(root,e,id,ox,oy);
       if(!o)return null;
       const b=o.bbox;
       // Подложка закрывает страницу до углов. У скруглённого rect в пути есть дуги A.
       const whitePage=out.length===0&&vector&&!multiply&&Number(s.opacity)===1&&s.stroke==='none'
         &&e.localName==='rect'&&!vector.d.includes('A')&&s.fill==='rgb(255, 255, 255)'
         &&b.minX<=ox+.01&&b.minY<=oy+.01&&b.maxX>=ox+root.width.baseVal.value-.01&&b.maxY>=oy+root.height.baseVal.value-.01;
-      out.push(whitePage?{...vector,background:true}:multiply?{...o,multiply:true}:o);
+      const visible=clip?clipPdfPart(o,clip):o;
+      if(!visible)continue;
+      const group=textGroups?.get(e);
+      out.push({...visible,...(whitePage?{background:true}:{}),...(multiply?{multiply:true}:{}),...(group?{groups:[group]}:{})});
     }
     return out;
   }finally{host.remove();}
