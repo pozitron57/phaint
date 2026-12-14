@@ -10,6 +10,61 @@ import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 const pen = {...defaultSettings().fountain, width: 4, pressure: 1};
 const identity = (x: number, y: number) => ({x, y});
 
+test('каллиграфия сохраняет близкую ширину ножек и равномерные связки при сильном нажиме', () => {
+  const nib = {...defaultSettings().calligraphy, pointed:true};
+  const measure = (degrees:number, scale:number) => {
+    const a = (90 + nib.slant + degrees)*Math.PI/180;
+    const b = new StrokeBuilder(nib, (x,y)=>({x:y/scale,y:-x/scale}), scale, 0, 0);
+    b.add(0,0,1,0);
+    b.add(80*scale*Math.cos(a),80*scale*Math.sin(a),1,100);
+    const angle = a - Math.PI/2 - b.brush.nibAngle!;
+    return b.finish()!.at(-1)! * Math.hypot(Math.sin(angle), b.brush.nibAspect!*Math.cos(angle));
+  };
+  for (const scale of [1,4]) {
+    const broad = penRange(nib).max, thin = broad*thinRatio(nib);
+    assert.ok(Math.abs(measure(0,scale)-broad)<1e-5);
+    for (const angle of [-15,15]) assert.ok(measure(angle,scale)>.99*broad);
+    for (const angle of [-110,70,90,135,180]) assert.ok(Math.abs(measure(angle,scale)-thin)<1e-5);
+  }
+  setThinRatio(nib,1);
+  for (const angle of [0,45,90,180]) assert.ok(Math.abs(measure(angle,1)-penRange(nib).max)<1e-5);
+});
+
+test('каллиграфия сужает след на выходе из ножки, не переписывая её при отрыве', () => {
+  const nib = {...defaultSettings().calligraphy, pointed:true, slant:0, smoothing:0};
+  for (const step of [.25,6]) {
+    const b = new StrokeBuilder(nib,identity,1,0,0);
+    b.add(0,0,1,0);
+    b.add(0,40,1,50);
+    const stem = b.previewPoints();
+    for (let x=step;x<=6;x+=step) b.add(x,40,1,50+x);
+    const exit = b.previewPoints();
+    const angle = b.brush.nibAngle!;
+    const width = exit.at(-1)! * Math.hypot(Math.sin(angle), b.brush.nibAspect!*Math.cos(angle));
+    const thin = penRange(nib).max*thinRatio(nib);
+    assert.ok(width >= thin && width < thin*1.1);
+    assert.deepEqual(exit.slice(0,stem.length),stem);
+    b.releaseAt(6,40);
+    assert.deepEqual(b.finish(),exit);
+  }
+});
+
+test('прежний профиль пера остаётся активным, настройки каллиграфии сохраняются отдельно', () => {
+  const old = {...defaultSettings().fountain, smoothing:.51, slant:-10};
+  const s = mergeSettings({version:17, fountain:old});
+  assert.deepEqual(s.fountain,old);
+  assert.equal(s.calligraphy.enabled,false);
+  s.calligraphy.enabled=true;
+  setPenRange(s.calligraphy,1,4);
+  assert.deepEqual(mergeSettings(s),s);
+  assert.deepEqual(s.fountain,old);
+  const invalid=mergeSettings({...s,calligraphy:{contrast:2,slant:-70,smoothing:3,pressure:1,width:800}});
+  assert.equal(invalid.calligraphy.slant,-45);
+  assert.equal(invalid.calligraphy.contrast,1);
+  assert.equal(invalid.calligraphy.smoothing,1);
+  assert.deepEqual(penRange(invalid.calligraphy),{min:.05,max:216});
+});
+
 test('сглаживание пера ослабляет дрожь в экранных пикселях при разных масштабах', () => {
   const settings = defaultSettings();
   for (const scale of [1, 5]) {

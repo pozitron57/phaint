@@ -32,13 +32,13 @@ function drawSample(canvas: HTMLCanvasElement, range: PenRange, curve: number, c
   ctx.fill();
 }
 
-export function penRangeControl(pen: WritingSettings, color: () => string, changed: () => void) {
+export function penRangeControl(current: () => WritingSettings, color: () => string, changed: () => void) {
   // Мелким толщинам для письма отдаём больше места, сохраняя весь диапазон широких штрихов.
-  const limit = penLimit(pen), span = Math.log1p(limit - PEN_MIN);
+  const limit = penLimit(current()), span = Math.log1p(limit - PEN_MIN);
   const position = (width: number) => Math.log1p(width - PEN_MIN) / span;
   const thickness = (x: number) => Math.round((PEN_MIN + Math.expm1(span * Math.max(0, Math.min(1, x)))) * 20) / 20;
   const title = h('span'), light = h('span'), strong = h('span');
-  const fountain = 'contrast' in pen;
+  const fountain = 'contrast' in current();
   const sample = fountain ? null : h('canvas', {class:'pen-sample', role:'img'});
   const fill = h('div', {class:'range-fill'});
   const rail = h('div', {class:'range-rail'}, fill);
@@ -49,6 +49,7 @@ export function penRangeControl(pen: WritingSettings, color: () => string, chang
     h('div', {class:'scale-labels'}, light, strong));
 
   function set(edge: Edge, value: number): void {
+    const pen = current();
     const {min, max} = penRange(pen);
     const nextMin = edge === 'min' ? Math.min(value, max) : min;
     const nextMax = edge === 'max' ? Math.max(value, min) : max;
@@ -69,13 +70,13 @@ export function penRangeControl(pen: WritingSettings, color: () => string, chang
       const text = number.value.trim().replace(',', '.');
       const value = Number(text);
       if (text && Number.isFinite(value) && value >= PEN_MIN && value <= limit &&
-          number.value !== widthLabel(penRange(pen)[edge])) set(edge, Math.round(value * 100) / 100);
-      number.value = widthLabel(penRange(pen)[edge]);
+          number.value !== widthLabel(penRange(current())[edge])) set(edge, Math.round(value * 100) / 100);
+      number.value = widthLabel(penRange(current())[edge]);
     };
     number.addEventListener('change', commit);
     number.addEventListener('keydown', e => {
       if (e.key === 'Enter') { commit(); number.blur(); }
-      if (e.key === 'Escape') { number.value = widthLabel(penRange(pen)[edge]); number.blur(); }
+      if (e.key === 'Escape') { number.value = widthLabel(penRange(current())[edge]); number.blur(); }
     });
     return (range: PenRange) => {
       const name = fountain ? t(edge === 'min' ? 'panel.broadLight' : 'panel.broadFirm')
@@ -117,7 +118,7 @@ export function penRangeControl(pen: WritingSettings, color: () => string, chang
   track.addEventListener('pointerdown', e => {
     if (e.button !== 0 || drag) return;
     e.preventDefault();
-    const r = rail.getBoundingClientRect(), x = e.clientX - r.left, {min, max} = penRange(pen);
+    const r = rail.getBoundingClientRect(), x = e.clientX - r.left, {min, max} = penRange(current());
     const a = position(min) * r.width, b = position(max) * r.width;
     const edge = x < (a+b)/2 ? 'min' : 'max', offset = x - (edge === 'min' ? a : b);
     const hit = Math.abs(offset) <= 9;
@@ -134,7 +135,7 @@ export function penRangeControl(pen: WritingSettings, color: () => string, chang
 
   let lastSample = '';
   function sync(): void {
-    const range = penRange(pen);
+    const pen = current(), range = penRange(pen);
     title.textContent = t(fountain ? 'panel.broadStroke' : 'panel.widthRange');
     light.textContent = t('panel.lightPressure');
     strong.textContent = t('panel.strongPressure');

@@ -39,6 +39,8 @@ Use the pen to write freehand. On a drawing tablet, pressing harder makes the st
 
 Stroke width depends on both pressure and direction. Press **B** to adjust **Broad stroke**, **Thin stroke** and **Nib slant**. The three samples at the bottom show the result at light, medium and firm pressure.
 
+For cursive writing, turn on **Calligraphy** below the samples. The nib narrows sooner on turns, leaving more space inside small loops. Clear the checkbox to return to your usual pen. Each mode remembers its own settings. **Reset nib** affects only the current mode.
+
 ### Highlighter — 4
 
 Drag over text or a drawing to highlight it. Hold **Shift** for a straight stroke. Press **B** to adjust width and opacity. Touch a highlighter stroke with the eraser to remove the whole stroke.

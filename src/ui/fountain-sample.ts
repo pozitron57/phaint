@@ -1,7 +1,7 @@
 // Образец письма в панели пера проходит тот же путь от касаний до чернильного контура, что и холст.
 import { inkDash } from '../core/shapes.ts';
 import { bboxUnion } from '../core/geom.ts';
-import { penRange, penWidth, thinRatio, type FountainSettings } from '../core/brush.ts';
+import { penRange, penWidth, thinRatio, type FountainBrush } from '../core/brush.ts';
 import { t } from '../core/language.ts';
 import type { InkSettings } from '../core/settings.ts';
 import { StrokeBuilder } from '../core/stroke-builder.ts';
@@ -29,7 +29,7 @@ function sampleTrace(d: string): DOMPoint[] {
   return Array.from({length: steps + 1}, (_, i) => path.getPointAtLength(i * length / steps));
 }
 
-function handwriting(nib: FountainSettings, ink: InkSettings, pressure: number) {
+function handwriting(nib: FountainBrush, ink: InkSettings, pressure: number) {
   traces ??= axes.map(sampleTrace);
   return traces.map(trace => {
     const b = new StrokeBuilder(nib, identity, 1, trace[0].x, trace[0].y);
@@ -38,7 +38,7 @@ function handwriting(nib: FountainSettings, ink: InkSettings, pressure: number) 
   });
 }
 
-export function fountainSamples(nib: FountainSettings, currentInk: () => InkSettings) {
+export function fountainSamples(currentNib: () => FountainBrush, currentInk: () => InkSettings) {
   const el = h('div', {class:'nib-samples', role:'group'});
   const rows = (['panel.lightPressure', 'panel.mediumPressure', 'panel.strongPressure'] as const).map(key => {
     const label = h('span'), canvas = h('canvas', {class:'nib-sample', role:'img'});
@@ -52,7 +52,7 @@ export function fountainSamples(nib: FountainSettings, currentInk: () => InkSett
       label.textContent = t(key);
       canvas.setAttribute('aria-label', t(key));
     }
-    const ink = currentInk(), dpr = window.devicePixelRatio || 1;
+    const nib = currentNib(), ink = currentInk(), dpr = window.devicePixelRatio || 1;
     const key = JSON.stringify([nib, ink, dpr]);
     if (key === lastSample) return;
     lastSample = key;

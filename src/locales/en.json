@@ -535,6 +535,8 @@
     "panel.nibSlant": "Nib slant",
     "panel.nibLeft": "{degrees}° left",
     "panel.nibRight": "{degrees}° right",
+    "panel.calligraphy": "Calligraphy",
+    "panel.resetNib": "Reset nib",
     "panel.restoreDefaults": "Restore defaults",
     "panel.opacity": "Opacity",
     "panel.open": "Open",

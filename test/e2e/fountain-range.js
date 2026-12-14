@@ -76,10 +76,10 @@ edit(low, 2);
 change(slant, 0);
 change(hardness, 0);
 assert(!hardness.disabled && section.textContent.includes('0°'), 'Вертикальное перо');
-const stroke = (p, vertical) => {
+const stroke = (p, vertical, sign=1) => {
   const x = vertical ? 424 : 375, y = 130 + p*200;
-  for (let d=0; d<=120; d+=3) test.pointer(d?'pointermove':'pointerdown',x+(vertical?0:d),y+(vertical?d:0),p);
-  test.pointer('pointerup',x+(vertical?0:120),y+(vertical?120:0),0);
+  for (let d=0; d<=120; d+=3) test.pointer(d?'pointermove':'pointerdown',x+(vertical?0:d),y+(vertical?d*sign:0),p);
+  test.pointer('pointerup',x+(vertical?0:120),y+(vertical?120*sign:0),0);
   const o = [...app.doc.values()].at(-1);
   const angle = (vertical?Math.PI/2:0) - o.nibAngle;
   return o.pts.at(-1) * Math.hypot(Math.sin(angle), o.nibAspect*Math.cos(angle));
@@ -104,6 +104,35 @@ assert(visible>100, 'На краю шкалы верхняя надпись до
 await shot('extreme');
 const pen = JSON.stringify(app.settings.pen);
 app.settings.input.predict=true;
+const calligraphy = section.querySelector('input[type=checkbox]');
+assert(!calligraphy.checked, 'При первом запуске доступно обычное перо');
+const previous = JSON.stringify(nib), ordinary = images(), ink = app.ink.color;
+calligraphy.click();
+assert(calligraphy.checked && low.value==='2,2' && high.value==='5,6' && +ratio.value===.2 &&
+  +hardness.value===.16 && +slant.value===-20 && +smoothing.value===.51 && section.textContent.includes('Каллиграфия'),
+  'Параметры каллиграфического пера');
+assert(images().every((url,i)=>url!==ordinary[i]) && Math.abs(app.ink.width-3.9)<1e-8 && app.ink.color===ink,
+  'Образцы и ширина курсора следуют за выбором пера, цвет остаётся прежним');
+await shot('calligraphy');
+test.key('F2');
+assert(low.value==='2,42' && high.value==='6,16', 'F2 меняет обе границы каллиграфического пера');
+test.key('F1');
+edit(low, 3); edit(high, 7); change(ratio,.16); change(slant,0); change(smoothing,.63);
+assert(Math.abs(stroke(1,true)-7)<.001 && Math.abs(stroke(1,false)-7*.16)<.001 && Math.abs(stroke(1,true,-1)-7*.16)<.001,
+  'Штрихи на холсте следуют за настройками каллиграфии');
+const custom = images();
+calligraphy.click();
+assert(JSON.stringify(nib)===previous && images().every((url,i)=>url===ordinary[i]),
+  'Отключение каллиграфии вернуло исходное перо со всеми настройками');
+calligraphy.click();
+assert(images().every((url,i)=>url===custom[i]), 'Настройки каллиграфии запомнились отдельно');
+await app.flushSettings();
+const script = (await app.platform.loadSettings()).calligraphy;
+assert(script.enabled && script.smoothing===.63 && script.slant===0, 'Каллиграфия сохранилась в профиле');
+section.querySelector('button').click();
+assert(calligraphy.checked && high.value==='5,6' && +slant.value===-20 && JSON.stringify(nib)===previous,
+  'Сброс изменил только активное перо');
+calligraphy.click();
 section.querySelector('button').click();
 assert(low.value==='2,2' && high.value==='9' && +ratio.value===.18 && +hardness.value===.16 &&
   +slant.value===-15 && +smoothing.value===.41 && section.textContent.includes('15° влево'), 'Сброс всех параметров пера');

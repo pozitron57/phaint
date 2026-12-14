@@ -28,7 +28,9 @@ export interface FountainSettings {
   smoothing: number;
 }
 
-export type WritingSettings = PenSettings | FountainSettings;
+/** Снимок для штриха и образца. У острого пера своя зависимость раскрытия от направления. */
+export type FountainBrush = FountainSettings & {pointed?: boolean};
+export type WritingSettings = PenSettings | FountainBrush;
 
 export const WIDTH_MIN = 0.3;
 export const WIDTH_MAX = 60;
@@ -96,6 +98,12 @@ const defaultContrast = contrastForRatio(.18);
 export const DEFAULT_FOUNTAIN = {
   ...rangeFields(2.2, 9, nibBroadFactor(defaultContrast)),
   contrast: defaultContrast, curve: .16, slant: 15, smoothing: .41,
+};
+// В мелком связном письме даже при сильном нажиме должен оставаться просвет в петлях.
+const scriptContrast = contrastForRatio(.20);
+export const DEFAULT_CALLIGRAPHY = {
+  ...rangeFields(2.2, 5.6, nibBroadFactor(scriptContrast)),
+  contrast: scriptContrast, curve: .16, slant: 20, smoothing: .51,
 };
 
 /** Скорость в экранных пикселях в секунду уменьшает только прибавку к минимуму. */

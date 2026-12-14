@@ -2,7 +2,7 @@
 import { currentLanguage, setLanguage, t, type Language } from './core/language.ts';
 import { registerActions } from './actions-list.ts';
 import { Actions, type KeyLike } from './core/actions.ts';
-import { broadFactor, penRange, stepPenRange, stepWidth } from './core/brush.ts';
+import { broadFactor, penRange, stepPenRange, stepWidth, type FountainBrush, type FountainSettings } from './core/brush.ts';
 import { ImageSnap } from './core/image-snap.ts';
 import { Doc } from './core/doc.ts';
 import { History } from './core/history.ts';
@@ -198,11 +198,11 @@ export class App {
   changeWidth(dir: 1 | -1): void {
     if(this.tool instanceof SelectTool && this.tool.objects.length){this.tool.width(dir>0?1.1:1/1.1);return;}
     const brush = this.tool.id === 'eraser' ? this.settings.eraser : this.widthSettings;
-    const writing=brush===this.settings.pen?this.settings.pen:brush===this.settings.fountain?this.settings.fountain:null;
+    const writing=brush===this.settings.pen?this.settings.pen:brush===this.nibSettings?this.nibSettings:null;
     if(writing){
       stepPenRange(writing,dir);
       const {min,max}=penRange(writing);
-      this.hud.toast(`${t(writing===this.settings.fountain?'panel.broadStroke':'panel.width')} ${widthLabel(min)}${min===max?'':'–'+widthLabel(max)}`);
+      this.hud.toast(`${t(writing===this.nibSettings?'panel.broadStroke':'panel.width')} ${widthLabel(min)}${min===max?'':'–'+widthLabel(max)}`);
     }else{
       brush.width = this.tool.id === 'eraser'
         ? Math.max(2,Math.min(120,Math.round(brush.width*(dir>0 ? 1.1 : 1/1.1)*10)/10)) : this.tool.id==='marker'?Math.max(2,Math.min(240,Math.round(brush.width*(dir>0?1.1:1/1.1)*10)/10)):stepWidth(brush.width,dir);
@@ -217,15 +217,22 @@ export class App {
     if(selected)return selected.marker?'marker':selected.nibAngle!==undefined?'fountain':selected.shape?.kind??'pen';
     return this.selection?.objects.some(isMarker)?'marker':this.lastDrawing;
   }
+  get nibSettings():FountainSettings {
+    return this.settings.calligraphy.enabled ? this.settings.calligraphy : this.settings.fountain;
+  }
+  get fountainBrush():FountainBrush {
+    return {...this.nibSettings, pointed:this.settings.calligraphy.enabled};
+  }
   get widthSettings():Pick<InkSettings,'width'> {
     const id=this.inkTool;
+    if(id==='fountain')return this.nibSettings;
     return this.settings[id==='coordinates'?'arrow':id==='adiabat'?'hyperbola':id];
   }
   private get inkStyle():InkStyle {return this.settings.stylePerTool?this.settings[this.inkTool]:this.settings.sharedStyle;}
   /** Курсор и шаг штрихов пера не зависят от доли тонкого хода. */
   private get inkWidth():number {
     const brush=this.widthSettings;
-    return brush===this.settings.fountain ? brush.width*broadFactor(this.settings.fountain) : brush.width;
+    return brush===this.nibSettings ? brush.width*broadFactor(this.nibSettings) : brush.width;
   }
   /** Снимок для нового штриха или кадра предпросмотра. Толщина всегда берётся у инструмента. */
   get ink():InkSettings {return {...this.inkStyle,width:this.inkWidth};}

@@ -535,6 +535,8 @@
     "panel.nibSlant": "Наклон пера",
     "panel.nibLeft": "{degrees}° влево",
     "panel.nibRight": "{degrees}° вправо",
+    "panel.calligraphy": "Каллиграфия",
+    "panel.resetNib": "Сбросить перо",
     "panel.restoreDefaults": "Вернуть по умолчанию",
     "panel.opacity": "Непрозрачность",
     "panel.open": "Открытая",
