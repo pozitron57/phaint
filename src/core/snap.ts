@@ -9,6 +9,20 @@ export function snapPoint(p:Pt,step:number):Pt {
   return {x:Math.round(p.x/step)*step||0,y:Math.round(p.y/step)*step||0};
 }
 
+/** Для окружности проверяем обе оси сразу, для полуоси эллипса — только её направление.
+ * Если центр между узлами, выбираем край, которому ближе всего до линии сетки. */
+export function snapRadius(radius:number,step:number|null,...center:[number]|[number,number]):number {
+  if(step===null||radius===0)return radius;
+  let best=0,error=Infinity;
+  for(const c of center)for(const edge of [c-radius,c+radius]){
+    const candidate=Math.abs(Math.round(edge/step)*step-c);
+    const distance=Math.abs(candidate-radius);
+    // На середине между двумя радиусами округляем вверх, как длину отрезка.
+    if(distance<error||distance===error&&candidate>best){best=candidate;error=distance;}
+  }
+  return best;
+}
+
 /** Амплитуда на холсте — расстояние от вершины до средней линии, в том числе после растяжения. */
 export function snapSineAmplitude(amplitude:number,frame:Mat,step:number):number {
   const heightScale=Math.abs(frame.a*frame.d-frame.b*frame.c)/Math.hypot(frame.a,frame.b);

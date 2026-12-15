@@ -1,7 +1,7 @@
 // Привязка без потери угла, ровный торец стрелки и математическая форма изотермы.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { snapPoint, snapSegment } from '../src/core/snap.ts';
+import { snapPoint, snapRadius, snapSegment } from '../src/core/snap.ts';
 import { shapeData, shapePoints, rebuildShape, strokeLoops, arrowHeads } from '../src/core/shapes.ts';
 import { makeStroke } from '../src/core/types.ts';
 import { transformObject } from '../src/core/transform.ts';
@@ -26,6 +26,26 @@ test('Alt меняет только конец; зафиксированное �
     assert.ok(Math.abs(a/(Math.PI/12)-Math.round(a/(Math.PI/12)))<1e-9);
     assert.ok(Math.abs(Math.hypot(grid.end.x-grid.start.x,grid.end.y-grid.start.y)-96)<1e-9);
   }
+});
+
+test('радиус от узла равен целому числу клеток, без привязки остаётся точным',()=>{
+  assert.equal(snapRadius(49,20,-40,60),40);
+  assert.equal(snapRadius(50,20,-40,60),60);
+  assert.equal(snapRadius(6,20,-40,60),0);
+  assert.equal(snapRadius(49.25,null,-40,60),49.25);
+});
+
+test('от свободного центра окружность прилипает ближайшим краем, эллипс — по каждой оси',()=>{
+  const x=27,y=-8;
+  assert.equal(snapRadius(68,24,x,y),69); // справа x = 96
+  assert.equal(snapRadius(76,24,x,y),75); // слева x = −48
+  assert.equal(snapRadius(79,24,x,y),80); // снизу y = 72
+  assert.equal(snapRadius(65,24,x,y),64); // сверху y = −72
+  assert.equal(snapRadius(68,24,x),69);
+  assert.equal(snapRadius(68,24,y),64);
+  assert.equal(snapRadius(0,24,x,y),0);
+  assert.equal(snapRadius(2,24,2.25,24),2.25);
+  assert.equal(snapRadius(68,24,12,-36),60); // центр в середине клетки
 });
 
 test('стержень стрелки до самой головки прямой и полной толщины при любом наклоне',()=>{

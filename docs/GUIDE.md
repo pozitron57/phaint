@@ -65,6 +65,8 @@ Draw a line or an arrow. Hold **Ctrl**, touch the canvas and drag to bend the li
 
 For a circle, drag from the center to the edge. For an ellipse, hold **Shift** and drag from the center to a corner of the imaginary rectangle that encloses it.
 
+By default, the center and the top, bottom, left and right points snap to grid intersections. Hold **Option** after touching down to adjust the size freely. To place the center between intersections, hold **Option** as you touch down. Release **Option** and the point closest to a grid line snaps to it. The center stays put. For an ellipse, each radius snaps independently.
+
 ### Rectangle — R
 
 Drag from one corner to the opposite corner. Hold **Shift** for a square. Press **B** to round the corners or fill the rectangle with the line color.

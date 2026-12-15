@@ -9,7 +9,7 @@ import { matApply, matInvert, type Pt } from '../core/geom.ts';
 import type { DocChange } from '../core/doc.ts';
 import { bendable, nextControlIndex, drawBezierControls, withoutControlAt } from './bezier.ts';
 import type { PenSample, Tool } from './tool.ts';
-import { gridSnap, snapPoint, snapSegment } from '../core/snap.ts';
+import { gridSnap, snapPoint, snapRadius, snapSegment } from '../core/snap.ts';
 import { pvAxes, type PvAxes } from '../core/pv.ts';
 import { drawPvGuide, pvEnd, pvStart } from './pv.ts';
 
@@ -53,8 +53,7 @@ export class ShapeTool implements Tool {
     this.readModifiers(s);
     if(this.id==='parabola'&&this.stage===1){this.stage=2;this.move([s]);return;}
     this.start=this.app.view.toWorld(s.x,s.y);this.tip=this.start;this.stage=0;this.parabolaEnd=null;
-    // Начало фиксируется один раз. У кривых и окружности остальные точки свободные;
-    // у прямой/стрелки/координат/прямоугольника поздний Alt обращает привязку только конца.
+    // Начало или центр фиксируется один раз. Поздний Alt меняет лишь привязку конца или радиуса.
     this.origin=gridSnap(this.app.settings.snapToGrid,this.alt)?snapPoint(this.start,this.app.settings.grid.step):this.start;
     if(this.id!=='line'&&this.id!=='arrow'&&this.id!=='coordinates')this.tip=this.origin;
     this.shape=shapeData(this.id,this.app.settings.grid.step);
@@ -107,8 +106,13 @@ export class ShapeTool implements Tool {
       const t=Math.max(.1,Math.min(.9,Math.abs(s.length)>.01?dx/s.length:.5));
       if(this.stage===2)s.bend=(dy-s.height*t)/(4*t*(1-t));
     } else if(this.id==='ellipse'){
-      const x=this.tip.x-this.origin!.x,y=this.tip.y-this.origin!.y,r=Math.hypot(x,y);
-      s.length=this.ctrl?Math.abs(x):r;s.height=this.ctrl?Math.abs(y):r;
+      const {x,y}=this.origin!,step=snap?this.app.settings.grid.step:null;
+      // Даже при неподвижном пере привязанный центр может оказаться дальше половины клетки.
+      if(this.tip.x===this.start.x&&this.tip.y===this.start.y)s.length=s.height=0;
+      else if(this.ctrl){
+        s.length=snapRadius(Math.abs(dx),step,x);
+        s.height=snapRadius(Math.abs(dy),step,y);
+      }else s.length=s.height=snapRadius(Math.hypot(dx,dy),step,x,y);
     } else if(this.id==='rectangle'){
       const end=snap?snapPoint(this.tip,this.app.settings.grid.step):this.tip;
       s.length=end.x-this.origin!.x;s.height=end.y-this.origin!.y;
@@ -168,7 +172,7 @@ export class ShapeTool implements Tool {
   }
   finishPending():void {
     if(!this.start)return;
-    if(this.id==='rectangle'&&(!this.shape.length||!this.shape.height)){this.cancel();return;}
+    if((this.id==='rectangle'||this.id==='ellipse')&&(!this.shape.length||!this.shape.height)){this.cancel();return;}
     if(this.shape.pv&&Math.abs(this.shape.pv.end/this.shape.pv.start-1)<1e-9){this.cancel();return;}
     const {doc,history}=this.app,o=this.object(doc.nextId(),doc.topZ());history.commit({added:[o],removed:[]});this.cancel();this.lastId=o.id;
     if(this.id==='arrow'||this.id==='coordinates')this.app.recentArrow=o;
