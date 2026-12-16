@@ -5,7 +5,9 @@ import {optimizeSvg} from '../src/files/svg-optimize.ts';
 import {serializeSvg} from '../src/files/svg-export.ts';
 import {utf8Size} from '../src/files/file-stats.ts';
 import {encodeData,nativeSvgData,type DocumentData} from '../src/files/codec.ts';
-import {makeStroke,makeSvg} from '../src/core/types.ts';
+import {makeStroke,makeSvg,type VectorObj} from '../src/core/types.ts';
+import {matBBox} from '../src/core/geom.ts';
+import {parsePathData} from 'svgo/lib/path.js';
 
 test('SVGO: размер сравнивается в UTF-8; увеличение, равенство и ошибка сохраняют вход',()=>{
   for(const text of ['abc','Привет','𝛾🙂','a\ud800b','\udc00','ё\ud800🙂'])assert.equal(utf8Size(text),new TextEncoder().encode(text).length);
@@ -38,6 +40,65 @@ test('SVGO сохраняет соседние одноцветные штрих
     const result=optimizeSvg(source,3,preserve);
     assert.equal([...result.text.matchAll(/<path\b/g)].length,2);
   }
+});
+
+const page={grid:{enabled:false,step:30},view:{x:0,y:0,scale:1,rotSteps:0}};
+function outline(id:number,d:string):VectorObj {
+  const bounds={minX:0,minY:0,maxX:300,maxY:200};
+  const matrix={a:3.9643154622057377,b:0,c:0,d:3.9643154622057377,e:119,f:645};
+  return {kind:'vector',id,z:id,ox:0,oy:0,bounds,bbox:matBBox(matrix,bounds),d,matrix,
+    fill:'none',stroke:'#000000',strokeWidth:2,linecap:'round',linejoin:'round',fillRule:'nonzero',opacity:1};
+}
+
+test('SVGO: соседние линии схемы делят оформление, сохраняют порядок, изгибы и отдельные пути',async()=>{
+  const objects=Array.from({length:15},(_,i)=>outline(i+1,
+    `M${100+i}.00000000000001 145.89999999999998L${100+i}.00000000000001 150.25L${110+i} 150.25`+
+    `C${110+i}.125 150.25 ${110+i}.25 150.375 ${110+i}.25 150.5C${110+i}.25 150.625 ${110+i}.125 150.75 ${110+i} 150.75Z`));
+  // Первая линия отличается. Штатный SVGO выносит общий стиль лишь для всей группы.
+  objects[0]={...objects[0],linecap:'butt',stroke:'#cc0000'};
+  for(const i of [1,2])objects[i]={...objects[i],opacity:.5};
+  const data={...page,objects},untouched=encodeData(data);
+  for(const compression of [0,1,14,20]){
+    const options={quality:'maximum' as const,editable:false,compression};
+    const before=await serializeSvg({...data,exportOptions:options},true);
+    const {text,processing}=await serializeSvg({...data,exportOptions:{...options,svgo:true}},true);
+    assert.equal(processing?.before,utf8Size(before.text));
+    assert.equal(processing?.after,utf8Size(text));
+    assert.ok(utf8Size(text)<utf8Size(before.text)*.4);
+    assert.equal(text.match(/stroke-linecap="round"/g)?.length,1);
+    assert.equal(text.match(/<path\b[^>]* opacity="0?\.5"/g)?.length,2,'прозрачность у каждой линии отдельно');
+    const paths=[...text.matchAll(/ d="([^"]+)"/g)].map(m=>parsePathData(m[1]));
+    assert.equal(paths.length,objects.length);
+    if(compression>0){
+      assert.ok(text.includes('matrix(3.9643154622057377 0 0 3.9643154622057377 119 645)'));
+      for(const [i,path] of paths.entries()){
+        assert.deepEqual(path[0].args,[100+i,145.9]);
+        assert.deepEqual(path.map(p=>p.command.toUpperCase()),['M','V','H','C','S','Z']);
+        assert.deepEqual(path[3].args,[.125,0,.25,.125,.25,.25]);
+        assert.deepEqual(path[4].args,[-.125,.25,-.25,.25]);
+      }
+    }
+  }
+  assert.equal(encodeData(data),untouched);
+  assert.deepEqual(await nativeSvgData((await serializeSvg(data,true)).text),data);
+});
+
+test('SVGO: точная запись затрагивает только импорт, сохраняет экспоненты, маски и чужие id',async()=>{
+  const d='M100 100C100.15 100.0000008 100.25 100.5 100.75 100.875Z';
+  const own='M30.000012 12.000012L31.000013 12.000012L31.000013 14.000012Z';
+  const nested='M10.000012 0L11.000013 0L11.000013 1Z';
+  const objects=[{...outline(1,d),erasures:[[12.12345,20,24.12345,20,3]]},
+    {...outline(2,own),native:true},makeStroke(3,3,10,20,Float32Array.of(0,0,2,20,5,3,30,0,1),'#315ca6'),
+    makeSvg(4,4,0,0,20,20,`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><path id="phaint-1" d="${nested}"/></svg>`)];
+  const data={...page,objects},options={quality:'compact' as const,editable:false,compression:14};
+  const plain=await serializeSvg({...data,exportOptions:options},true);
+  const compact=await serializeSvg({...data,exportOptions:{...options,svgo:true}},true);
+  assert.match(plain.text,/id="phaint1-1"/);
+  assert.ok(compact.text.includes('M100 100c.15 8e-7 .25.5.75.875Z'));
+  for(const [,path] of plain.text.matchAll(/ d="([^"]+)"/g)){
+    if(path!==d)assert.ok(compact.text.includes(`d="${path}"`),path);
+  }
+  assert.ok(compact.text.includes(own)&&compact.text.includes(nested));
 });
 
 test('SVGO: экспорт исключает данные Phaint, обычное сохранение и отключение SVGO возвращают их',async()=>{

@@ -14,10 +14,10 @@ export async function serializeSvg(data:DocumentData,editable:boolean):Promise<S
     // Копирование одной страницы не вкладывает в буфер или SVG исходник со всеми страницами.
     data={...data,pdf:undefined,objects:data.objects.map(o=>isPdfPage(o)?{...o,pdfPage:undefined}:o)};
   }
-  const options=data.exportOptions,minify=options?.svgo===true,precision=vectorOptions(options).precision;
+  const options=data.exportOptions,minify=options?.svgo===true,{precision,tolerance}=vectorOptions(options);
   if(options)data=await prepareExportImages(data);
   if(!minify&&(!editable||options?.editable!==false))return {text:await encodeSvg(data,editable,precision)};
-  const {head,underlay,body}=await svgArtwork(data,precision),artwork=head+body;
+  const {head,underlay,body,prefix}=await svgArtwork(data,precision),artwork=head+body;
   // Только наш корневой <svg>. SVGO может свернуть пустой рисунок в <svg/>.
   // Белый фон и сетка добавляются под рисунок после оптимизации.
   const finish=(svg:string)=>svg.replace(/<svg\b([^>]*?)(\/?)>/,(_,attrs:string,closed:string)=>{
@@ -28,7 +28,11 @@ export async function serializeSvg(data:DocumentData,editable:boolean):Promise<S
   if(!minify)return {text:finish(artwork)};
   try{
     const {optimizeSvg}=await import('./svg-optimize.ts');
-    return optimizeSvg(artwork,precision,vectorOptions(options).tolerance>0,finish);
+    // У масок, обрезки и путей внутри SVG-фрагментов свои системы координат.
+    // Передаём только id отдельных импортированных контуров, пока SVGO их не удалил.
+    const imported=new Set<string>();
+    for(const o of data.objects)if(o.kind==='vector'&&!o.native&&!o.marker)imported.add(prefix+o.id);
+    return optimizeSvg(artwork,precision,tolerance>0,finish,imported);
   }catch(e){
     const text=finish(artwork);
     return {text,processing:{name:'SVGO',before:utf8Size(text),after:null,used:false,error:e instanceof Error?e.message:String(e)}};
