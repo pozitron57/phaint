@@ -1,5 +1,7 @@
 // Общий режим сетки: Alt временно обращает настройку; начало/центр фиксируются при касании.
-import type { Mat, Pt } from './geom.ts';
+import { insideClip } from './clip.ts';
+import type { Doc } from './doc.ts';
+import { matApply, type Mat, type Pt } from './geom.ts';
 
 export const DEFAULT_GRID_STEP = 24;
 
@@ -7,6 +9,24 @@ export function gridSnap(defaultOn:boolean,alt:boolean):boolean {return defaultO
 
 export function snapPoint(p:Pt,step:number):Pt {
   return {x:Math.round(p.x/step)*step||0,y:Math.round(p.y/step)*step||0};
+}
+
+/** У короткой стороны ближайший узел (обычно угол) должен оставаться доступным.
+ * Середины считаем по оси обводки, в том числе у повёрнутых и скруглённых фигур. */
+export function rectangleMidpoint(doc:Doc,p:Pt,step:number,scale:number):Pt|undefined {
+  const node=snapPoint(p,step);
+  const radius=Math.min(9/scale,Math.hypot(node.x-p.x,node.y-p.y));
+  let best:Pt|undefined,distance=radius;
+  for(const o of doc.query({minX:p.x-radius,minY:p.y-radius,maxX:p.x+radius,maxY:p.y+radius})){
+    if(o.kind!=='stroke'||o.shape?.kind!=='rectangle')continue;
+    const {frame,length:w,height:h}=o.shape;
+    for(const q of [matApply(frame,w/2,0),matApply(frame,w/2,h),matApply(frame,0,h/2),matApply(frame,w,h/2)]){
+      if(o.clip&&!insideClip(o.clip,q))continue;
+      const x=o.ox+q.x,y=o.oy+q.y,d=Math.hypot(x-p.x,y-p.y);
+      if(d<=distance){best={x,y};distance=d;}
+    }
+  }
+  return best;
 }
 
 /** Для окружности проверяем обе оси сразу, для полуоси эллипса — только её направление.

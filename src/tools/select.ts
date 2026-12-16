@@ -14,7 +14,7 @@ import { bendable, nextControlIndex, drawBezierControls, withoutControlAt } from
 import type { KeyLike } from '../core/actions.ts';
 import { reorderObjects, type ObjectOrder } from '../core/order.ts';
 import { ImageSnap } from '../core/image-snap.ts';
-import { gridSnap, snapPoint, snapSegment, snapSineAmplitude, snapSinePeriod } from '../core/snap.ts';
+import { gridSnap, rectangleMidpoint, snapPoint, snapSegment, snapSineAmplitude, snapSinePeriod } from '../core/snap.ts';
 import { selectionMoveAnchor } from '../view/move-anchor.ts';
 import { enclosedObjects, includeGroupMembers, selectionUnit, withoutOuterGroup } from '../core/groups.ts';
 import { recoloredPaint, recolorSvg } from '../files/svg-edit.ts';
@@ -463,7 +463,9 @@ export class SelectTool implements Tool {
         const fixed=fromStart?end:start, moving=fromStart?start:end;
         // Привязываем вершину в координатах холста, сохраняя смещение пера от неё при захвате за основание.
         const raw={x:moving.x+(p.x-a.x),y:moving.y+(p.y-a.y)};
-        const target=snapSegment(fixed,raw,grid.step,gridStep!==null,this.app.input.held('gesture.angle',s)).end;
+        const angle=this.app.input.held('gesture.angle',s);
+        const midpoint=gridStep!==null&&!angle?rectangleMidpoint(this.app.doc,raw,grid.step,view.scale):undefined;
+        const target=midpoint??snapSegment(fixed,raw,grid.step,gridStep!==null,angle).end;
         if(unchanged||Math.hypot(target.x-moving.x,target.y-moving.y)*view.scale<1e-7){
           this.applyStrokeDrag();
           this.pivot=this.initialManualPivot?this.initialPivot:null;

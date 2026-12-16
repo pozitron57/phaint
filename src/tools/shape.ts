@@ -9,7 +9,7 @@ import { matApply, matInvert, type Pt } from '../core/geom.ts';
 import type { DocChange } from '../core/doc.ts';
 import { bendable, nextControlIndex, drawBezierControls, withoutControlAt } from './bezier.ts';
 import type { PenSample, Tool } from './tool.ts';
-import { gridSnap, snapPoint, snapRadius, snapSegment } from '../core/snap.ts';
+import { gridSnap, rectangleMidpoint, snapPoint, snapRadius, snapSegment } from '../core/snap.ts';
 import { pvAxes, type PvAxes } from '../core/pv.ts';
 import { drawPvGuide, pvEnd, pvStart } from './pv.ts';
 
@@ -22,6 +22,7 @@ export class ShapeTool implements Tool {
   private ctrl=false;
   private alt=false;
   private origin:Pt|null=null;
+  private midpoint?:Pt;
   private parabolaEnd:Pt|null=null;
   private shape:ShapeData;
   private lastId:number|null=null;
@@ -30,21 +31,41 @@ export class ShapeTool implements Tool {
   private curveGroup:object={};
   private showControls=false;
   private intersection=false;
-  constructor(app:App,id:ShapeKind){this.app=app;this.id=id;this.shape=shapeData(id);}
+  constructor(app:App,id:ShapeKind){
+    this.app=app;this.id=id;this.shape=shapeData(id);
+    this.refreshMidpoint();
+  }
   get pending():boolean{return this.start!==null;}
   get axes():PvAxes|undefined {
     if((this.id==='hyperbola'||this.id==='adiabat')&&this.app.curveAxesId!==undefined){
       return pvAxes(this.app.doc.get(this.app.curveAxesId));
     }
   }
+  private get isLine():boolean{return this.id==='line'||this.id==='arrow';}
+  private lineMidpoint(p:Pt):Pt|undefined {
+    return rectangleMidpoint(this.app.doc,p,this.app.settings.grid.step,this.app.view.scale);
+  }
+  private refreshMidpoint(sample?:PenSample):void {
+    if(!this.isLine||this.start||this.showControls)return;
+    const {input,settings,view}=this.app,hover=input.hoverPoint;
+    // После отпускания клавиши в последнем отсчёте пера ещё может оставаться старый модификатор.
+    const snap=hover&&gridSnap(settings.snapToGrid,input.held('gesture.grid',sample))&&
+      !input.held('gesture.select',sample)&&!input.held('gesture.bezier',sample);
+    const point=snap?this.lineMidpoint(view.toWorld(hover.x,hover.y)):undefined;
+    if(point?.x===this.midpoint?.x&&point?.y===this.midpoint?.y)return;
+    this.midpoint=point;
+    this.app.renderer.setLive(point?this.draw:null);
+  }
   hover(s:PenSample|null):void {
+    if(this.isLine){this.refreshMidpoint(s??undefined);return;}
     if(this.start||!this.axes)return;
     this.readModifiers(s??undefined);
     this.app.renderer.setLive(this.draw);
   }
+  viewChanged():void {this.refreshMidpoint();}
   begin(s:PenSample):void {
     const last=this.lastId===null?undefined:this.app.doc.get(this.lastId);
-    if(this.app.input.held('gesture.bezier',s)&&(this.id==='line'||this.id==='arrow')&&bendable(last)){
+    if(this.app.input.held('gesture.bezier',s)&&this.isLine&&bendable(last)){
       this.curveOriginal=last;this.curveGroup={};
       this.curveIndex=nextControlIndex(this.app,last,s);
       this.showControls=true;this.app.renderer.settle();this.app.renderer.busy=true;this.app.renderer.setLive(this.draw);this.move([s]);return;
@@ -54,8 +75,10 @@ export class ShapeTool implements Tool {
     if(this.id==='parabola'&&this.stage===1){this.stage=2;this.move([s]);return;}
     this.start=this.app.view.toWorld(s.x,s.y);this.tip=this.start;this.stage=0;this.parabolaEnd=null;
     // Начало или центр фиксируется один раз. Поздний Alt меняет лишь привязку конца или радиуса.
-    this.origin=gridSnap(this.app.settings.snapToGrid,this.alt)?snapPoint(this.start,this.app.settings.grid.step):this.start;
-    if(this.id!=='line'&&this.id!=='arrow'&&this.id!=='coordinates')this.tip=this.origin;
+    const snap=gridSnap(this.app.settings.snapToGrid,this.alt);
+    const midpoint=snap&&this.isLine?this.lineMidpoint(this.start):undefined;
+    this.origin=midpoint??(snap?snapPoint(this.start,this.app.settings.grid.step):this.start);
+    if(!this.isLine&&this.id!=='coordinates')this.tip=this.origin;
     this.shape=shapeData(this.id,this.app.settings.grid.step);
     const axes=this.axes;
     if(axes){
@@ -97,6 +120,7 @@ export class ShapeTool implements Tool {
   private update():void {
     if(!this.start||!this.tip){
       if(this.axes)this.app.renderer.invalidateLive();
+      else this.refreshMidpoint();
       return;
     }
     const dx=this.tip.x-this.origin!.x,dy=this.tip.y-this.origin!.y,s=this.shape;
@@ -149,8 +173,9 @@ export class ShapeTool implements Tool {
       const end=snap?snapPoint(this.tip,this.app.settings.grid.step):this.tip;
       s.length=end.x-this.origin!.x;s.height=this.origin!.y-end.y;
     } else {
-      const ends=snapSegment(this.start,this.tip,this.app.settings.grid.step,snap,this.ctrl,this.origin!);
-      s.length=ends.end.x-ends.start.x;s.height=ends.end.y-ends.start.y;
+      this.midpoint=snap&&!this.ctrl?this.lineMidpoint(this.tip):undefined;
+      const end=this.midpoint??snapSegment(this.start,this.tip,this.app.settings.grid.step,snap,this.ctrl,this.origin!).end;
+      s.length=end.x-this.origin!.x;s.height=end.y-this.origin!.y;
     }
     if(this.id==='arrow'||this.id==='coordinates'){
       s.both=this.id==='arrow'&&this.app.settings.arrow.both;
@@ -181,12 +206,14 @@ export class ShapeTool implements Tool {
   cancel():void{
     if(this.curveOriginal)this.app.history.cancelGroup(this.curveGroup);
     this.curveOriginal=null;this.showControls=false;this.start=this.tip=this.parabolaEnd=this.origin=null;this.stage=0;this.intersection=false;
+    this.midpoint=undefined;
     this.app.renderer.busy=false;this.app.renderer.setLive(this.axes?this.draw:null);
   }
   changed(change:DocChange):void {
-    if(change.reset){this.lastId=null;this.showControls=false;this.app.renderer.setLive(null);}
+    if(change.reset){this.lastId=null;this.showControls=false;this.midpoint=undefined;this.app.renderer.setLive(null);}
     else if(!this.start&&(this.id==='hyperbola'||this.id==='adiabat'))this.app.renderer.setLive(this.axes?this.draw:null);
     else if(this.showControls)this.app.renderer.invalidateLive();
+    else this.refreshMidpoint();
   }
   private draw=(ctx:CanvasRenderingContext2D):void=>{
     if(this.showControls&&this.lastId!==null){const o=this.app.doc.get(this.lastId);if(bendable(o))drawBezierControls(ctx,this.app,o);return;}
@@ -198,6 +225,14 @@ export class ShapeTool implements Tool {
       const branch=this.start?this.shape:point?pvStart(this.app,axes,point,gamma,this.alt):undefined;
       drawPvGuide(ctx,this.app,axes,branch,gamma,this.intersection);
     }
-    if(!this.start)return;const o=this.object(0,0);this.app.renderer.place(ctx,o.ox,o.oy);ctx.fillStyle=o.color;ctx.fill(objPath(o));
+    if(this.start){
+      const o=this.object(0,0);this.app.renderer.place(ctx,o.ox,o.oy);ctx.fillStyle=o.color;ctx.fill(objPath(o));
+    }
+    if(this.midpoint){
+      const px=1/this.app.view.scale;
+      this.app.renderer.place(ctx,this.midpoint.x,this.midpoint.y);
+      ctx.beginPath();ctx.arc(0,0,4.5*px,0,2*Math.PI);
+      ctx.fillStyle='#ffd15c';ctx.fill();ctx.strokeStyle='#315ca8';ctx.lineWidth=1.5*px;ctx.stroke();
+    }
   };
 }

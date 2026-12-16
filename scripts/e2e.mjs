@@ -27,7 +27,7 @@ try {
   run('color-cycle',['--size=520x650']);
   run('stationary-cursor', [], false, 'test/offscreen-cursor.cjs');
   run('marker-first');run('marker-file');await verifyVectorPdf(run('ink-export').path,2);
-  run('pv');run('rectangle');run('ellipse');
+  run('pv');run('rectangle');run('rectangle-snap');run('ellipse');
   run('eraser-redraw'); run('vector-eraser');
   run('width'); run('pen-range');
   run('fountain-pen'); run('fountain-range',['--size=520x650']); run('fountain-digits');

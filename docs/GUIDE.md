@@ -53,6 +53,8 @@ Drag over the part of a line you want to erase. **Z** restores everything erased
 
 Drag from one endpoint to the other. Hold **Shift** to constrain the angle to 15° increments. To move one end later, select the line with **X** and drag the orange square at that end.
 
+To connect two rectangles drawn with **R**, hover over the midpoint of one side and drag to the midpoint of a side on the other rectangle. A yellow dot marks the snap point, even on a side just one grid cell long. Both lines and arrows snap to midpoints, including when you drag an endpoint with **X**. By default, holding **Option** turns snapping off.
+
 ### Arrow — A
 
 Start at the tail and lift the pen where you want the arrowhead. **Shift+A** selects a double-headed arrow. Press **B** to adjust the shape, length and width of the arrowhead. With **X**, drag either the tip or the square at the base of the arrowhead to move that end. **Ctrl+A** moves a single arrowhead to the opposite end.
