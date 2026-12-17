@@ -27,7 +27,9 @@ When you draw a shape, the first point snaps immediately. The shape follows the 
 
 ### Selection — X
 
-Click an object to select it, or drag from an empty spot to draw a box around several objects. **⌘-click** adds an object to the selection or removes it. **Esc** clears the selection.
+Press **X** and drag an object to move it, or drag from an empty spot to select several objects. To start a box on an object or handle, press **Option+X**, release the keys and drag. The box selects everything fully inside it. Press **X** to move the selection.
+
+While drawing, hold **⌘** and drag an object to move it. **⌘+Option-drag** starts a box anywhere. If the box fully encloses any selected objects, it removes them from the selection. Otherwise it adds the enclosed objects. In the selection tool, **⌘-click** adds or removes one object. **Esc** clears the selection.
 
 Drag inside the box to move the selection, drag a **white corner square** to resize it, or drag the **circle above the box** to rotate it. To see the colored handles on a line, arrow or graph, select that shape on its own.
 

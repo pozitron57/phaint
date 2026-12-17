@@ -67,6 +67,26 @@ for(const id of ['pen','select']){
 }
 tool('pen');await drag([805,503],[200,180],boxKeys);
 assert(app.tool.id==='select'&&app.selection.objects.length===2&&app.selection.objects.includes(secondLine)&&app.history.state===selectionState,'Cmd+Alt из ручки сразу строит рамку с объекта');
+tool('pen');test.key('AltLeft');test.key('KeyX',{altKey:true});upKey('KeyX');upKey('AltLeft');
+const live=document.getElementById('live');
+assert(app.tool.id==='select'&&live.style.cursor==='crosshair','Alt+X включает рамку из инструмента рисования');
+await drag([805,503],[200,180]);
+assert(app.selection.objects.length===2&&app.selection.objects.includes(firstLine)&&app.selection.objects.includes(secondLine),'после отпускания Alt обратная рамка начинается на третьей линии');
+test.key('KeyX');test.key('KeyX',{altKey:true});
+assert(app.selection.objects.length===2,'переключение X и Alt+X сохраняет группу');
+const boxCorner=app.selection.handles().find(h=>h.corner===0).point;
+pointer('pointerdown',boxCorner.x,boxCorner.y);pointer('pointermove',501,280);
+await test.idle();await test.shot('selection-box');
+pointer('pointerup',501,280);
+assert(app.selection.objects.length===1&&app.selection.selected===firstLine,'обычная рамка с ручки заменяет группу охваченной линией');
+assert(app.history.state===selectionState&&[firstLine,secondLine,thirdLine].every(o=>app.doc.get(o.id)===o),'рамка сохраняет геометрию и историю');
+await drag([300,226],[311,233],{metaKey:true});
+assert(app.doc.get(firstLine.id).ox===firstLine.ox+11,'Cmd переносит объект и в режиме рамки');
+app.undo();test.key('KeyX');
+assert(app.selection.selected===firstLine&&live.style.cursor==='default','X возвращает обычный курсор и сохраняет выбор');
+await drag([300,226],[311,233]);
+assert(app.doc.get(firstLine.id).oy===firstLine.oy+7,'после X обычный жест снова переносит объект');
+app.undo();
 app.selection.show(firstLine);await drag([320,328],[321,329],{metaKey:true});
 assert(app.selection.objects.length===2&&app.selection.objects.every(o=>o.ox===firstLine.ox+1),'Cmd добавляет объект и сразу переносит оба');
 app.undo();await drag([320,328],[321,329],{metaKey:true});

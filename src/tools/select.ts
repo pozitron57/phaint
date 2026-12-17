@@ -1,4 +1,4 @@
-// M: временная группа, рамка, перенос, размер, отражение, поворот, порядок и ручки фигур.
+// X и Alt+X: временная группа, рамка, перенос, размер, отражение, поворот, порядок и ручки фигур.
 import type { App } from '../app.ts';
 import type { Obj, StrokeObj } from '../core/types.ts';
 import { makeStroke, isLocked, isMarker, strokeBBox } from '../core/types.ts';
@@ -44,6 +44,7 @@ function withStrokeColor(o:StrokeObj,color:string):StrokeObj {
 }
 export class SelectTool implements Tool {
   readonly id='select';
+  dragMode:'object'|'box'='object';
   objects:Obj[]=[];
   private moveStarted=false;
   private imageSnap:ImageSnap|null=null;
@@ -52,6 +53,10 @@ export class SelectTool implements Tool {
   get selected():Obj|null{return this.objects[0]??null;}
   private app:App;
   private mode:Mode='none';
+  get boxCursor():boolean {
+    if(this.mode!=='none')return this.mode==='box';
+    return this.dragMode==='box'&&!this.app.input.held('gesture.addSelection');
+  }
   private start:Pt={x:0,y:0};
   private last:Pt={x:0,y:0};
   private originals:Obj[]=[];
@@ -255,7 +260,7 @@ export class SelectTool implements Tool {
     this.moveStarted=false;this.imageSnap=null;this.moveAnchor=undefined;this.lastResize=null;
     this.initialManualPivot=this.pivot!==null;
     this.start=this.last={x:s.x,y:s.y};this.group={};this.modifySelection=additive||forceBox;this.originals=[...this.objects];this.box=this.screenBox();this.initialPivot=this.objects.length?this.center():null;
-    if(forceBox){this.mode='box';this.app.renderer.setLive(this.draw);return;}
+    if(forceBox||(this.dragMode==='box'&&!additive)){this.beginBox();return;}
     const distance=(p:Pt)=>Math.hypot(p.x-s.x,p.y-s.y);
     const centerResize=this.app.input.held('gesture.resizeCenter',s);
     const additiveResize=additive&&this.app.input.held('gesture.resizeFree',s);
@@ -316,7 +321,12 @@ export class SelectTool implements Tool {
       }
     }else if(insideSelection){
       this.mode='move';
-    }else{this.mode='box';if(!additive)this.set([]);this.app.renderer.setLive(this.draw);}
+    }else this.beginBox();
+  }
+  private beginBox():void {
+    this.mode='box';
+    if(this.modifySelection)this.app.renderer.setLive(this.draw);
+    else this.set([]);
   }
   secondary(s:PenSample):void {
     if(this.mode!=='none'||this.objects.length!==1||!bendable(this.selected))return;

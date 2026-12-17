@@ -43,7 +43,8 @@ export function registerActions(app: App): void {
   add('style.dash',t('action.style.dash'),[],()=>app.cycleLinePattern());
   add('style.previous',t('action.style.previous'),['Shift+Digit2'],()=>app.cycleLinePattern(-1));
   add('style.perTool',t('action.style.perTool'),['F5'],()=>app.setStylePerTool(!app.settings.stylePerTool));
-  add('tool.select', t('action.tool.select'), ['KeyX'], () => app.selectTool('select'));
+  add('tool.select', t('action.tool.select'), ['KeyX'], () => app.selectTool('select','object'));
+  add('tool.selectBox', t('action.tool.selectBox'), ['Alt+KeyX'], () => app.selectTool('select','box'));
   add('tool.space',t('action.tool.space'),['Cmd+Shift+KeyV'],()=>app.selectTool('space'));
   add('edit.pasteImage', t('action.edit.pasteImage'), ['KeyV'], () => {void app.pasteImage();});
   add('edit.pasteImageFree', t('action.edit.pasteImageFree'), ['Alt+KeyV'], () => {void app.pasteImage('free');});

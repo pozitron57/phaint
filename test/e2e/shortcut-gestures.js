@@ -33,7 +33,11 @@ await drag([350,280],[350,220],{altKey:true});assert(near(last().shape.height,0)
 await reset();tool('ellipse');await drag([300,300],[350,300]);const first=last();await drag([550,300],[600,300]);const second=last();
 tool('select');app.selection.show(first);await drag([600,300],[600,300],{metaKey:true});assert(app.selection.objects.length===2,'новый модификатор добавляет объект');
 await drag([350,300],[350,300],{metaKey:true});assert(app.selection.objects.length===1&&app.selection.selected.id===second.id,'повторное касание убирает объект из группы');
-await app.applyShortcuts({...app.settings.keys,'gesture.selectionBox':['Ctrl+Alt']});
+await app.applyShortcuts({...app.settings.keys,'gesture.selectionBox':['Ctrl+Alt'],'tool.selectBox':['KeyJ']});
+tool('pen');test.key('KeyX',{altKey:true});assert(app.tool.id==='pen','прежнее сочетание Alt+X освободилось');
+test.key('KeyJ');
+test.pointer('pointerdown',550,354,.5,'mouse');test.pointer('pointermove',220,220,.5,'mouse');test.pointer('pointerup',220,220,0,'mouse');
+assert(app.selection?.selected===first,'новая клавиша включает обычную рамку мышью поверх второй окружности');
 tool('pen');await drag([600,300],[220,220],{ctrlKey:true,altKey:true});
 assert(app.tool.id==='select'&&app.selection.objects.length===0,'переназначенная рамка начинается на объекте из ручки');
 await drag([215,215],[375,375],{ctrlKey:true,altKey:true});

@@ -255,20 +255,26 @@ export class App {
     const fragment=this.selection?.selected;
     return (fragment?.kind==='svg'?svgColor(fragment):null)??this.inkStyle.color;
   }
-  selectTool(id: DrawingTool | 'eraser' | 'select' | 'space'): void {
-    if(this.input.blocked||this.tool.id===id)return;
-    this.input.finishCurrent();this.recentArrow=undefined;this.renderer.setLive(null);
-    if(this.tool.id==='select')this.renderer.prepareEdit(null);
+  selectTool(id: DrawingTool | 'eraser' | 'select' | 'space', dragMode?:SelectTool['dragMode']): void {
+    const changingTool=this.tool.id!==id;
+    const changingMode=id==='select'&&dragMode&&this.selection?.dragMode!==dragMode;
+    if(this.input.blocked||(!changingTool&&!changingMode))return;
+    this.input.finishCurrent();this.recentArrow=undefined;
     this.selection?.finishNudge();
-    if(id!=='eraser'&&id!=='select'&&id!=='space')this.lastDrawing=id;
-    if(id==='line'||id==='arrow')this.lineMode=id;
-    if(id==='hyperbola'||id==='adiabat'){
-      this.hyperbolaMode=id;
-      // Касание стрелки может выделить целую группу с подписями и графиками.
-      const axes=this.selection?.objects.filter(o=>o.kind==='stroke'&&o.shape?.kind==='coordinates');
-      if(axes?.length===1)this.curveAxesId=axes[0].id;
+    if(changingTool){
+      this.renderer.setLive(null);
+      if(this.selection)this.renderer.prepareEdit(null);
+      if(id!=='eraser'&&id!=='select'&&id!=='space')this.lastDrawing=id;
+      if(id==='line'||id==='arrow')this.lineMode=id;
+      if(id==='hyperbola'||id==='adiabat'){
+        this.hyperbolaMode=id;
+        // Касание стрелки может выделить целую группу с подписями и графиками.
+        const axes=this.selection?.objects.filter(o=>o.kind==='stroke'&&o.shape?.kind==='coordinates');
+        if(axes?.length===1)this.curveAxesId=axes[0].id;
+      }
+      this.tool=id==='pen'||id==='fountain'||id==='marker'?new PenTool(this,id):id==='eraser'?new EraserTool(this):id==='select'?new SelectTool(this):id==='space'?new SpaceTool(this):new ShapeTool(this,id);
     }
-    this.tool=id==='pen'||id==='fountain'||id==='marker'?new PenTool(this,id):id==='eraser'?new EraserTool(this):id==='select'?new SelectTool(this):id==='space'?new SpaceTool(this):new ShapeTool(this,id);
+    if(dragMode&&this.selection)this.selection.dragMode=dragMode;
     if((id==='pen'||id==='fountain')&&this.settings.writingTool!==id){
       this.settings.writingTool=id;
       this.settingsChanged();
@@ -279,6 +285,7 @@ export class App {
     const snap=hint('gesture.grid',this.settings.snapToGrid?t('tool.noSnapping'):t('tool.grid'));
     const names:Record<string,string>={pen:t('action.tool.pen'),fountain:t('action.tool.fountain'),line:`${t('action.tool.line')}${snap}`,arrow:`${this.settings.arrow.both?t('action.tool.arrowBoth'):t('action.tool.arrow')}${snap}`,coordinates:`${t('tool.axesHint')}${snap}`,ellipse:`${t('tool.circle')}${hint('gesture.ellipse',t('tool.ellipse'))}${snap}`,sine:`${t('action.tool.sine')}${snap}`,parabola:`${t('tool.parabolaSetTheEndpoints')}${snap}`,hyperbola:`${t('tool.hyperbolaHint')}${snap}`,adiabat:`${t('tool.adiabatHint')}${hint('ui.brush','γ')}${snap}`,marker:`${t('action.tool.marker')}${hint('gesture.marker',t('tool.straightLine'))}`,eraser:t('action.tool.eraser'),select:t('tool.selectionHint')};
     names.space=t('tool.spaceHint');
+    if(this.selection?.dragMode==='box')names.select=t('action.tool.selectBox');
     names.rectangle=t('action.tool.rectangle')+hint('gesture.square',t('tool.square'))+snap;
     if(this.tool instanceof ShapeTool&&this.tool.axes){
       this.tool.hover(this.input.hoverPoint);
@@ -550,7 +557,7 @@ export class App {
     if(this.input?.held('gesture.selectionBox')&&!this.input.drawing){style.cursor='crosshair';return;}
     if(this.tool.id==='space'){style.cursor='ns-resize';return;}
     if(this.input?.held('gesture.select')&&!this.input.drawing&&this.tool.id!=='select'){style.cursor='pointer';return;}
-    if(this.tool.id==='select') {style.cursor='default';return;}
+    if(this.selection) {style.cursor=this.selection.boxCursor?'crosshair':'default';return;}
     const eraser = this.tool.id === 'eraser';
     const width = eraser ? this.settings.eraser.width : this.inkWidth;
     style.cursor = brushCursor(width * this.view.scale, this.view.dpr, eraser ? undefined : this.inkStyle.color, {

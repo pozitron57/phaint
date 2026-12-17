@@ -11,7 +11,7 @@ export function shortcutInfo(id:string):{group:string;description?:LabelKey} {
   if(id.startsWith('selection.move'))return {group:'selection',description:'help.moveSelection'};
   const descriptions:Partial<Record<string,LabelKey>>={
     'tool.pen':'help.tool.pen', 'tool.fountain':'help.tool.fountain', 'tool.select':'help.tool.select',
-    'tool.space':'help.tool.space',
+    'tool.selectBox':'help.tool.selectBox', 'tool.space':'help.tool.space',
     'tool.ellipse':'help.tool.ellipse',
     'tool.rectangle':'help.tool.rectangle',
     'tool.hyperbola':'help.tool.hyperbola',

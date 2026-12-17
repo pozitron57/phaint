@@ -99,6 +99,10 @@ export class Toolbar {
         const free=app.actions.hint('edit.pasteImageFree');
         if(free)b.el.title+=t('tool.pasteAtPointer', {shortcut:free});
       }
+      if(b.action==='tool.select'){
+        const box=app.actions.hint('tool.selectBox');
+        if(box)b.el.title+=` · ${t('action.tool.selectBox')} (${box})`;
+      }
       if(['tool.line','tool.select'].includes(b.action)&&app.actions.hint('gesture.bezier'))b.el.title+=` · ${app.actions.hint('gesture.bezier')}+${t('toolbar.dragForBezierControlPoints')}`;
     }
   }
