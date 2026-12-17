@@ -67,6 +67,8 @@ check(app.selection.selected,760,340,80,40,'перенос за ближайши
 app.undo();test.key('Escape');
 
 test.key('KeyR');test.pointer('pointerdown',662,400,.5);test.pointer('pointermove',683,482,.5);
+check(app.tool.object(0,0),660,400,23,82,'прямоугольник тянется до пера без округления размеров');
+await test.sleep(230);
 check(app.tool.object(0,0),660,400,40,80,'вертикальный резистор, конец рядом с обычным узлом');
 test.key('AltLeft');check(app.tool.object(0,0),660,400,23,82,'Alt после касания освобождает только второй угол');
 up('AltLeft');test.pointer('pointerup',683,482,0);

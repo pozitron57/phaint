@@ -13,6 +13,9 @@ import { cellTarget, gridSnap, lineTarget, snapPoint, snapRadius, snapSegment, u
 import { pvAxes, type PvAxes } from '../core/pv.ts';
 import { drawPvGuide, pvEnd, pvStart } from './pv.ts';
 
+const SNAP_PAUSE_MS=200;
+const PEN_JITTER_PX=1.5;
+
 export class ShapeTool implements Tool {
   readonly id: ShapeKind;
   private app:App;
@@ -24,6 +27,8 @@ export class ShapeTool implements Tool {
   private origin:Pt|null=null;
   private snappedStart=false;
   private snapGuide?:Pt;
+  private lastMotion?:Pt;
+  private snapTimer?:number;
   private parabolaEnd:Pt|null=null;
   private shape:ShapeData;
   private lastId:number|null=null;
@@ -107,7 +112,25 @@ export class ShapeTool implements Tool {
     }
     if(!this.start)return;
     this.readModifiers(s);
+    if(s.released)this.clearMotion();
+    else if(usesCellTargets(this.id)||this.id==='coordinates'||this.shape.pv)this.trackMotion(s);
     this.tip=this.app.view.toWorld(s.x,s.y);this.update();
+  }
+  /** Считаем смещение от последнего заметного движения в экранных пикселях.
+   * Изменение нажима и дрожание пера не отодвигают привязку, медленное движение накапливается. */
+  private trackMotion(s:PenSample):void {
+    const p=this.lastMotion;
+    if(p&&Math.hypot(s.x-p.x,s.y-p.y)<PEN_JITTER_PX)return;
+    this.lastMotion={x:s.x,y:s.y};
+    window.clearTimeout(this.snapTimer);
+    this.snapTimer=window.setTimeout(()=>{
+      this.snapTimer=undefined;
+      this.update();
+    },SNAP_PAUSE_MS);
+  }
+  private clearMotion():void {
+    window.clearTimeout(this.snapTimer);
+    this.snapTimer=undefined;this.lastMotion=undefined;
   }
   private readModifiers(s?:PenSample):void {
     this.ctrl=this.app.input.held(this.id==='ellipse'?'gesture.ellipse':this.id==='rectangle'?'gesture.square':this.id==='parabola'?'gesture.parabola':'gesture.angle',s);
@@ -127,7 +150,8 @@ export class ShapeTool implements Tool {
       return;
     }
     const dx=this.tip.x-this.origin!.x,dy=this.tip.y-this.origin!.y,s=this.shape;
-    const snap=gridSnap(this.app.settings.snapToGrid,this.alt);
+    const settled=this.snapTimer===undefined;
+    const snap=settled&&gridSnap(this.app.settings.snapToGrid,this.alt);
     if(this.id==='parabola'&&this.stage>0){
       s.length=this.parabolaEnd!.x;s.height=this.ctrl?0:this.parabolaEnd!.y;
       const t=Math.max(.1,Math.min(.9,Math.abs(s.length)>.01?dx/s.length:.5));
@@ -163,7 +187,7 @@ export class ShapeTool implements Tool {
         const frame={...s.frame,e:this.origin!.x,f:this.origin!.y};
         const local=matApply(matInvert(s.frame),dx,dy);
         const atStart=Math.hypot(this.tip.x-this.start.x,this.tip.y-this.start.y)*this.app.view.scale<.5;
-        const end=atStart?{ratio:s.pv.start,snapped:false}:pvEnd(this.app,frame,s.pv,s.gamma??1,local,this.alt);
+        const end=atStart?{ratio:s.pv.start,snapped:false}:pvEnd(this.app,frame,s.pv,s.gamma??1,local,this.alt||!settled);
         s.pv={...s.pv,end:end.ratio};
         this.intersection=end.snapped;
       }else{
@@ -203,6 +227,8 @@ export class ShapeTool implements Tool {
   }
   finishPending():void {
     if(!this.start)return;
+    // Быстрый отрыв, потеря захвата и смена инструмента фиксируют точную геометрию без ожидания.
+    if(this.snapTimer!==undefined){this.clearMotion();this.update();}
     if((this.id==='rectangle'||this.id==='ellipse')&&(!this.shape.length||!this.shape.height)){this.cancel();return;}
     if(this.shape.pv&&Math.abs(this.shape.pv.end/this.shape.pv.start-1)<1e-9){this.cancel();return;}
     const {doc,history}=this.app,o=this.object(doc.nextId(),doc.topZ());history.commit({added:[o],removed:[]});this.cancel();this.lastId=o.id;
@@ -210,13 +236,14 @@ export class ShapeTool implements Tool {
     if(this.id==='coordinates')this.app.curveAxesId=o.id;
   }
   cancel():void{
+    this.clearMotion();
     if(this.curveOriginal)this.app.history.cancelGroup(this.curveGroup);
     this.curveOriginal=null;this.showControls=false;this.start=this.tip=this.parabolaEnd=this.origin=null;this.stage=0;this.intersection=false;
     this.snapGuide=undefined;
     this.app.renderer.busy=false;this.app.renderer.setLive(this.axes?this.draw:null);
   }
   changed(change:DocChange):void {
-    if(change.reset){this.lastId=null;this.showControls=false;this.snapGuide=undefined;this.app.renderer.setLive(null);}
+    if(change.reset){this.clearMotion();this.lastId=null;this.showControls=false;this.snapGuide=undefined;this.app.renderer.setLive(null);}
     else if(!this.start&&(this.id==='hyperbola'||this.id==='adiabat'))this.app.renderer.setLive(this.axes?this.draw:null);
     else if(this.showControls)this.app.renderer.invalidateLive();
     else this.refreshGuide();

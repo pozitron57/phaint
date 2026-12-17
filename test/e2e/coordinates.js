@@ -42,11 +42,14 @@ assert(close(last().pts[2],app.settings.arrow.width)&&last().color===app.current
 test.key('KeyZ');assert(app.doc.size===4,'оси отменяются целиком');
 // Alt фиксирует первую точку только при касании; отпускание не сдвигает её.
 app.settings.grid.step=24;test.key('AltLeft');pointer('pointerdown',1021,201);pointer('pointermove',1191,493);
-let preview=app.tool.object(0,0);assert(preview.ox===1032&&preview.oy===504&&preview.pts[7]+preview.oy===192,'обе точки и ноль на сетке');
+let preview=app.tool.object(0,0);
+assert(preview.ox===1032&&preview.oy===493&&preview.pts[7]+preview.oy===192,'второй наконечник следует за пером');
+await test.sleep(230);preview=app.tool.object(0,0);
+assert(preview.ox===1032&&preview.oy===504&&preview.pts[7]+preview.oy===192,'обе точки и ноль на сетке');
 up('AltLeft');pointer('pointermove',1193,497);preview=app.tool.object(0,0);
 assert(preview.ox===1032&&preview.oy===497&&preview.pts[7]+preview.oy===192,'первый наконечник остаётся привязанным');
 pointer('pointerup',1193,497);await test.idle();test.key('KeyZ');
-pointer('pointerdown',1021,201);pointer('pointermove',1191,493);test.key('AltLeft');preview=app.tool.object(0,0);
+pointer('pointerdown',1021,201);pointer('pointermove',1191,493);test.key('AltLeft');await test.sleep(230);preview=app.tool.object(0,0);
 assert(preview.ox===1021&&preview.pts[7]+preview.oy===201&&preview.oy===504,'поздний Alt не двигает первый наконечник');
 pointer('pointerup',1191,493);up('AltLeft');await test.idle();test.key('KeyZ');
 

@@ -45,7 +45,12 @@ assert(cold.shape.pv&&same(ends(cold)[1],xy(768,60)),'следующая изо�
 test.key('KeyH',{shiftKey:true});app.chooseColor('#209768');
 const corners=[144,360].map(x=>{const v=x*1.5**1.5;return xy(v,46080/v);});
 const [D,C]=corners;
-await drag(offset(A,2,4),offset(D,3,-1));const left=last();
+const nearD=offset(D,3,-1);
+pointer('pointerdown',offset(A,2,4));pointer('pointermove',nearD);
+assert(!same(ends(app.tool.object(0,0))[1],D),'при движении дуга заканчивается у пера');
+await test.sleep(230);
+assert(same(ends(app.tool.object(0,0))[1],D),'после паузы конец дуги в точке пересечения');
+pointer('pointerup',nearD);await test.idle();const left=last();
 await drag(C,offset(B,-3,1));const right=last();
 assert(same(ends(left)[0],A)&&same(ends(left)[1],D),'адиабата попадает в точное пересечение');
 assert(same(ends(right)[0],C)&&same(ends(right)[1],B),'обратный ход от холодной изотермы между клетками');

@@ -13,9 +13,11 @@ const check=(o,x,y,rx,ry,message)=>{
 app.view.restore({x:app.view.width/app.view.dpr/2,y:app.view.height/app.view.dpr/2,scale:1,rotSteps:0});
 test.key('KeyO');
 start(253,230,349,290);
+const r=Math.hypot(85,50);
+check(preview(),264,240,r,r,'радиус меняется плавно от привязанного центра');
+await test.sleep(230);
 check(preview(),264,240,96,96,'диагональный жест от узла даёт четыре края на сетке');
 test.key('AltLeft');
-const r=Math.hypot(85,50);
 check(preview(),264,240,r,r,'Alt освобождает радиус и сохраняет центр');
 up('AltLeft');
 check(end(349,290),264,240,96,96,'отпускание Alt возвращает привязку');
@@ -23,6 +25,7 @@ check(end(349,290),264,240,96,96,'отпускание Alt возвращает 
 test.key('AltLeft');start(603,232,683,271);
 check(preview(),603,232,89,89,'с Alt свободны и центр, и радиус');
 up('AltLeft');
+await test.sleep(230);
 check(preview(),603,232,88,88,'верхняя точка попала на y = 144');
 check(end(683,271),603,232,88,88,'центр между узлами сохранился');
 

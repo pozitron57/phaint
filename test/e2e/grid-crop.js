@@ -32,6 +32,8 @@ for(const id of ['line','arrow','coordinates','ellipse']){
   test.key('ShiftLeft');
   preview=app.tool.object(0,0);const snappedAngle=Math.atan2(preview.pts[4],preview.pts[3]);up('AltLeft');
   preview=app.tool.object(0,0);assert(near(snappedAngle,Math.PI/12)&&near(Math.atan2(preview.pts[4],preview.pts[3]),snappedAngle),'Shift держит 15° при переключении сетки');
+  assert(near(Math.hypot(preview.pts[3],preview.pts[4]),Math.hypot(148,51)),'при движении с Shift длина свободна');
+  await test.sleep(230);preview=app.tool.object(0,0);
   assert(near(Math.hypot(preview.pts[3],preview.pts[4]),168),'длина с Shift кратна клетке');up('ShiftLeft');
  }else if(id==='ellipse'){
   test.key('ShiftLeft');preview=app.tool.object(0,0);

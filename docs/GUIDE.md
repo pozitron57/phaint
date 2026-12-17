@@ -23,6 +23,8 @@ Choose your language, press **D** and draw your first line with a pen or mouse. 
 
 ## Tools
 
+When you draw a shape, the first point snaps immediately. The shape follows the pen smoothly as you drag. Pause for 0.2 seconds to preview where it will snap. Start moving again to keep adjusting the shape. You can also lift the pen without pausing. The shape snaps as you lift.
+
 ### Selection — X
 
 Click an object to select it, or drag from an empty spot to draw a box around several objects. **⌘-click** adds an object to the selection or removes it. **Esc** clears the selection.
@@ -67,7 +69,7 @@ Draw a line or an arrow. Hold **Ctrl**, touch the canvas and drag to bend the li
 
 For a circle, drag from the center to the edge. For an ellipse, hold **Shift** and drag from the center to a corner of the imaginary rectangle that encloses it.
 
-By default, the center snaps to grid intersections and the midpoints of cell edges. The radius changes in half-cell steps, so you can draw a pulley three cells across. For an ellipse, each radius snaps independently.
+By default, the center snaps to grid intersections and the midpoints of cell edges. When you pause or lift the pen, the radius rounds to the nearest half cell, so you can draw a pulley three cells across. For an ellipse, each radius snaps independently.
 
 Hold **Option** after touching down to adjust the size freely. To place the center anywhere, hold **Option** as you touch down. Release **Option** and the point closest to a grid line snaps to it. The center stays put.
 
@@ -75,7 +77,7 @@ Hold **Option** after touching down to adjust the size freely. To place the cent
 
 Drag from one corner to the opposite corner. Hold **Shift** for a square. Press **B** to round the corners or fill the rectangle with the line color.
 
-The first corner sets the position. Width and height change in whole cells.
+The first corner sets the position. Width and height round to whole cells when you pause or lift the pen.
 
 - **Weight and string.** Start at a grid intersection and draw a weight one cell tall. Use **L** to draw the string from the midpoint of the short side.
 - **Resistor.** For a horizontal wire, start half a cell above the wire, midway along a vertical cell edge. With the yellow dot visible, drag two cells right and one cell down. The ends of the resistor meet the wire at grid intersections. For a vertical wire, start half a cell to its left.
