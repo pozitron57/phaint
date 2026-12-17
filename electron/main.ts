@@ -19,7 +19,7 @@ import { installClipboard, type TextRecognitionNative } from './clipboard.ts';
 import { languages, multilingual, preferredLanguage, isLanguage, currentLanguage, setLanguage, t } from '../src/core/language.ts';
 import { WindowSettings } from './settings.ts';
 import { sharedSettings } from '../src/core/settings.ts';
-import { recoverySlots } from './recovery.ts';
+import { recoverySlots, startupWindows } from './recovery.ts';
 import { cascadeBounds } from './window-position.ts';
 import { menuAccelerator, validCombo } from '../src/core/actions.ts';
 
@@ -489,10 +489,10 @@ void app.whenReady().then(async () => {
   }
   if (testing && !visible) app.dock?.hide();
   const slots=await recoverySlots(app.getPath('userData'));
-  const win = createWindow(slots[0], profile.startFullscreen,slots.length?undefined:openingPaths.shift());
-  for(const slot of slots.slice(1))createWindow(slot);
-  acceptFiles=true;
-  for(const path of openingPaths.splice(0))createWindow(undefined,false,path);
+  const [first, ...others] = startupWindows(slots, openingPaths.splice(0));
+  acceptFiles = true;
+  const win = createWindow(first.recoverySlot, profile.startFullscreen, first.initialPath);
+  for (const {recoverySlot, initialPath} of others) createWindow(recoverySlot, false, initialPath);
   // loadFile уже запущен: пока рендерер загружает интерфейс, AppKit готовит файловую панель.
   // В автоматических сценариях диалоги подменены, поэтому лишняя инициализация не нужна.
   if(!testing&&native)try{native.prepareFileDialogs();}catch(error){console.warn(t('debug.filePanel',{error:String(error)}));}

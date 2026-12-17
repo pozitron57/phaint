@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WindowSettings } from '../electron/settings.ts';
-import { recoverySlots } from '../electron/recovery.ts';
+import { recoverySlots, startupWindows } from '../electron/recovery.ts';
 import { mergeSettings, sharedSettings } from '../src/core/settings.ts';
 
 test('окна: старый снимок настроек сохраняет независимые изменения соседнего окна', async () => {
@@ -30,12 +30,26 @@ test('окна: старый снимок настроек сохраняет н
 test('окна: восстановление подхватывает все рисунки и прежний recovery.json', async () => {
   const root=await mkdtemp(join(tmpdir(),'phaint-recoveries-'));
   try {
-    assert.deepEqual(await recoverySlots(root),['recovery.json']);
+    const empty=await recoverySlots(root);
+    assert.deepEqual(empty,[]);
+    assert.deepEqual(startupWindows(empty,['урок.phaint']),[{initialPath:'урок.phaint'}],
+      'при открытии файла из vifm нет лишнего пустого окна');
     for(const name of ['recovery.json','recovery-abcd-1234.json','settings.json','.recovery-dead.json.tmp'])await writeFile(join(root,name),'{}');
     assert.deepEqual(await recoverySlots(root),['recovery.json','recovery-abcd-1234.json']);
     await rm(join(root,'recovery.json'));
     assert.deepEqual(await recoverySlots(root),['recovery-abcd-1234.json']);
   } finally { await rm(root,{recursive:true,force:true}); }
+});
+
+test('окна: отдельный холст для каждого файла macOS и каждой реальной копии после сбоя',()=>{
+  assert.deepEqual(startupWindows([],[]),[{recoverySlot:'recovery.json'}],'обычный запуск с одним пустым холстом');
+  const paths=['первый урок.phaint','схема.svg','копия.svgz'];
+  const files=paths.map(initialPath=>({initialPath}));
+  assert.deepEqual(startupWindows([],paths),files);
+  const slots=['recovery.json','recovery-abcd-1234.json'];
+  const recovered=slots.map(recoverySlot=>({recoverySlot}));
+  assert.deepEqual(startupWindows(slots,[]),recovered);
+  assert.deepEqual(startupWindows(slots,paths),[...recovered,...files]);
 });
 
 test('язык: прежний профиль, соседнее окно и повторный запуск', async () => {
