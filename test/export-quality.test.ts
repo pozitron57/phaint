@@ -24,6 +24,22 @@ test('настройки качества независимы у формато
   const clamped=mergeSettings({export:{png:{width:1e6,compression:50},jpg:{width:-1}}}).export;
   assert.equal(clamped.png.width,12000);assert.equal(clamped.png.compression,9);assert.equal(clamped.jpg.width,0);
 });
+test('SVGZ, допуск Безье и толщина рукописи хранятся отдельно от сжатия фигур',()=>{
+  const defaults=vectorOptions();
+  assert.equal(defaults.inkMode,'pressure');assert.equal(defaults.inkTolerance,.12);assert.equal(defaults.inkWidth,2.9);
+  const saved=defaultExportSettings();
+  Object.assign(saved.svg,{gzip:true,compression:20,inkMode:'uniform',inkWidth:3.4,inkTolerance:0});
+  Object.assign(saved.pdf,{compression:0,inkMode:'mixed',inkWidth:1.6,inkTolerance:.25});
+  assert.deepEqual(mergeSettings({export:saved}).export,saved);
+  assert.equal(vectorOptions(saved.svg).inkTolerance,0);assert.equal(vectorOptions(saved.pdf).inkTolerance,.25);
+  saved.svg.gzip=false;saved.svg.inkMode='per-stroke';
+  assert.deepEqual(mergeSettings({export:saved}).export,saved);
+  const limits=mergeSettings({export:{svg:{inkTolerance:20,inkWidth:-2},pdf:{inkTolerance:-1,inkWidth:200}}}).export;
+  assert.equal(limits.svg.inkTolerance,.5);assert.equal(limits.svg.inkWidth,.1);
+  assert.equal(limits.pdf.inkTolerance,0);assert.equal(limits.pdf.inkWidth,24);
+  const bad={inkMode:'toString',inkWidth:NaN,inkTolerance:Infinity,gzip:'true'};
+  assert.deepEqual(mergeSettings({export:{svg:bad,pdf:bad}}).export,defaultExportSettings());
+});
 test('целые уровни 0–20: старые настройки переводятся, новый край сильнее прежнего',()=>{
   assert.equal(compressionLevel(-1),0);assert.equal(compressionLevel(100),20);assert.equal(compressionLevel(8.8),9);
   for(let level=0;level<=20;level++){

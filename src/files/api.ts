@@ -1,18 +1,19 @@
 // Общие типы файлового моста: никаких Electron-зависимостей в рендерере.
 export interface FileRef { handle: string; name: string }
 import type { PdfExportRequest, PdfPaperExport } from './pdf-types.ts';
-export type OpenFile = FileRef & ({type?:'svg';text:string}|{type:'image';bytes:Uint8Array;mime:string}|{type:'pdf';bytes:Uint8Array;mime:string});
+export type OpenFile = FileRef & ({type?:'svg';text:string}|{type:'phaint';bytes:Uint8Array}|{type:'svgz';bytes:Uint8Array}|{type:'image';bytes:Uint8Array;mime:string}|{type:'pdf';bytes:Uint8Array;mime:string});
 export type UnsavedChoice = 'save' | 'discard' | 'cancel';
-export type ExportFormat = 'svg' | 'pdf' | 'png' | 'jpg';
+export type ExportFormat = 'svg' | 'svgz' | 'pdf' | 'png' | 'jpg';
 export type ExportFormats = { drawing?: ExportFormat; selection?: ExportFormat };
 export interface RecoveryFile { data: string; name: string; savedAt: string }
 export interface FileApi {
   open(): Promise<OpenFile | null>;
+  initialFile?():Promise<FileRef|null>;
   /** Последний рабочий файл. Путь хранится в оболочке, рендерер видит только ссылку. */
   recent?():Promise<FileRef|null>;
   read?(file:FileRef):Promise<OpenFile>;
   remember?(file:FileRef, action:'open'|'save'):Promise<void>;
-  chooseSave(current: FileRef | null, saveAs: boolean, selection?:boolean, whiteBackground?:boolean): Promise<(FileRef & {whiteBackground?:boolean}) | null>;
+  chooseSave(current: FileRef | null, saveAs: boolean, selection?:boolean, whiteBackground?:boolean, gzip?:boolean): Promise<(FileRef & {whiteBackground?:boolean}) | null>;
   chooseExport(current: FileRef | null, format: ExportFormat, selection: boolean, previous?: FileRef): Promise<FileRef | null>;
   exportFormats?(current: FileRef): Promise<ExportFormats>;
   rememberExport?(current: FileRef, selected: boolean, target: FileRef): Promise<void>;

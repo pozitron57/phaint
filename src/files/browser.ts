@@ -2,7 +2,8 @@
 import { languages, multilingual, type Language, t } from '../core/language.ts';
 import type { FileApi, RecoveryFile, UnsavedChoice } from './api.ts';
 import { imageTypes } from './binary.ts';
-import { exportName, repeatExportName, workingName } from './names.ts';
+import { exportName, repeatExportName, workingName,workingFormat } from './names.ts';
+import { MAX_FILE_BYTES } from './codec.ts';
 import { h } from '../ui/dom.ts';
 
 async function recovery(write: boolean, value?: RecoveryFile | null): Promise<RecoveryFile | null> {
@@ -49,22 +50,30 @@ export function browserFiles(): FileApi {
   window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
   return {
     open: () => new Promise((resolve, reject) => {
-      const input = document.createElement('input'); input.type = 'file'; input.accept = '.svg,.pdf,'+Object.keys(imageTypes).map(s=>'.'+s).join(',');
+      const input = document.createElement('input'); input.type = 'file'; input.accept = '.phaint,.svg,.svgz,.pdf,'+Object.keys(imageTypes).map(s=>'.'+s).join(',');
       input.onchange = () => {
         const file = input.files?.[0];
         if (!file) { resolve(null); return; }
+        if(file.size>MAX_FILE_BYTES){reject(new Error(t('file.theFileIsLargerThan256Mb')));return;}
         const extension=file.name.split('.').pop()!.toLowerCase(),ref={name:file.name,handle:crypto.randomUUID()};
-        if(extension==='svg')void file.text().then(text=>resolve({...ref,text}),reject);
+        if(extension==='svg')void file.text().then(text=>resolve({...ref,type:'svg',text}),reject);
+        else if(extension==='phaint'||extension==='svgz')void file.arrayBuffer().then(buffer=>resolve({...ref,type:extension,bytes:new Uint8Array(buffer)}),reject);
         else void file.arrayBuffer().then(buffer=>resolve({...ref,type:extension==='pdf'?'pdf':'image',mime:extension==='pdf'?'application/pdf':imageTypes[extension],bytes:new Uint8Array(buffer)}),reject);
       };
       input.oncancel = () => resolve(null);
       input.click();
     }),
-    chooseSave: async (current, saveAs, selection, whiteBackground=false) => {
-      if (current && !saveAs&&!selection&&/\.svg$/i.test(current.name)) return current;
-      const name=h('input',{type:'text',required:true,value:selection?exportName(current?.name,'svg',true):workingName(current?.name)});
+    chooseSave: async (current, saveAs, selection, whiteBackground=false,gzip=false) => {
+      if (current && !saveAs&&!selection&&workingFormat(current.name)) return current;
+      const svg=gzip?'svgz':'svg';
+      const name=h('input',{type:'text',required:true,value:selection?exportName(current?.name,svg,true):workingName(current?.name)});
+      const format=h('select',{},...['phaint','svg','svgz'].map(ext=>h('option',{value:ext},ext==='phaint'?'Phaint':ext.toUpperCase())));
+      format.value=workingFormat(name.value)!;
+      format.onchange=()=>{name.value=name.value.replace(/\.(phaint|svgz?)$/i,'')+'.'+format.value;};
+      name.oninput=()=>{if(!selection)format.value=workingFormat(name.value)??format.value;};
       const background=h('input',{type:'checkbox',checked:whiteBackground});
-      const form=h('form',{method:'dialog'},h('label',{},t('file.svgFileName'),name),
+      const form=h('form',{method:'dialog'},h('label',{},t('file.fileName'),name),
+        !selection&&h('label',{},t('file.format'),format),
         !selection&&h('label',{},background,t('file.saveWhiteBackground')),
         h('button',{class:'btn',type:'button',onclick:()=>dialog.close()},t('settings.cancel')),
         h('button',{class:'btn',type:'submit',value:'save'},t('settings.save')));
@@ -72,7 +81,8 @@ export function browserFiles(): FileApi {
       return new Promise(resolve=>{
         dialog.onclose=()=>{
           const text=name.value.trim();dialog.remove();
-          resolve(dialog.returnValue==='save'&&text?{handle:crypto.randomUUID(),name:/\.svg$/i.test(text)?text:text+'.svg',whiteBackground:background.checked}:null);
+          const ext=selection?svg:format.value;
+          resolve(dialog.returnValue==='save'&&text?{handle:crypto.randomUUID(),name:text.toLowerCase().endsWith('.'+ext)?text:text+'.'+ext,whiteBackground:background.checked}:null);
         };
         document.body.append(dialog);dialog.showModal();name.select();
       });

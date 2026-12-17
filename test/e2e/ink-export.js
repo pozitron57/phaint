@@ -36,7 +36,7 @@ for(const [format,name] of [['svg','ink.svg'],['pdf','ink.pdf']]){
   dialog.querySelector('[data-format="'+format+'"]').click();
   const edit=dialog.querySelector('[aria-label="Сохранить редактирование в Phaint"]');
   if(format==='svg'&&edit.checked)edit.click();
-  const slider=dialog.querySelector('[aria-label="Сжатие"]');slider.value='0';slider.dispatchEvent(new Event('input'));
+  assert(dialog.querySelector('#inkTolerance').valueAsNumber===.12&&dialog.querySelector('#inkMode').value==='pressure','по умолчанию сохраняется нажим с допуском 0,12');
   dialog.querySelector('button.btn:last-child').click();
   assert(await pending,'экспорт '+format);paths[format]=app.files.lastWrite.bytes;
 }

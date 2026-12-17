@@ -7,10 +7,11 @@ import type { ImageTextSource } from '../src/platform.ts';
 
 const files: FileApi = {
   open: () => ipcRenderer.invoke('files:open'),
+  initialFile:()=>ipcRenderer.invoke('files:initial'),
   recent:()=>ipcRenderer.invoke('files:recent'),
   read:file=>ipcRenderer.invoke('files:read',file),
   remember:(file,action)=>ipcRenderer.invoke('files:remember',file,action),
-  chooseSave: (current, saveAs, selection, whiteBackground) => ipcRenderer.invoke('files:choose-save', current, saveAs, selection, whiteBackground),
+  chooseSave: (current, saveAs, selection, whiteBackground, gzip) => ipcRenderer.invoke('files:choose-save', current, saveAs, selection, whiteBackground, gzip),
   chooseExport: (current, format, selection, previous) => ipcRenderer.invoke('files:choose-export', current, format, selection, previous),
   exportFormats: current => ipcRenderer.invoke('files:export-formats', current),
   rememberExport: (current, selected, target) => ipcRenderer.invoke('files:remember-export', current, selected, target),

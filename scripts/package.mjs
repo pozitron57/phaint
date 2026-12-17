@@ -26,6 +26,18 @@ const [appDir] = await packager({
   out,
   overwrite: true,
   appBundleId: 'local.phaint',
+  extendInfo: {
+    UTExportedTypeDeclarations: [{
+      UTTypeIdentifier: 'local.phaint.drawing', UTTypeDescription: 'Phaint drawing',
+      UTTypeConformsTo: ['public.data'], UTTypeTagSpecification: {'public.filename-extension': ['phaint']},
+    }],
+    CFBundleDocumentTypes: [
+      { CFBundleTypeName: 'Phaint', CFBundleTypeRole: 'Editor', LSHandlerRank: 'Owner',
+        LSItemContentTypes: ['local.phaint.drawing'], CFBundleTypeExtensions: ['phaint'] },
+      { CFBundleTypeName: 'SVG', CFBundleTypeRole: 'Editor', LSHandlerRank: 'Alternate',
+        CFBundleTypeExtensions: ['svg','svgz'] },
+    ],
+  },
   appCategoryType: 'public.app-category.graphics-design',
   icon: existsSync('assets/icon.icns') ? 'assets/icon.icns' : undefined,
   prune: true,

@@ -16,7 +16,7 @@ for(const extension of ['png','jpg']){
  assert(await app.files.open(),'открытие '+extension);const image=[...app.doc.values()][0];assert(image.kind==='image'&&image.width===400&&image.height===180&&!image.pdfPage,'картинка с исходными пропорциями');
  assert(near(image.bbox.maxX-image.bbox.minX,.8*windowWidth)&&app.view.scale===1&&app.settings.grid.step===gridStep,'картинка вписана по ширине, клетка исходного размера');
  app.selectTool('select',false);app.selection.selectAll();assert(app.selection.objects.length===1,'обычная картинка выбирается M');app.selection.show(null);
- await choices({saves:['картинкаp.svg']});assert(await app.files.save(true),'картинка сохраняется рабочим SVG');assert((await native.testFiles('lastDialog')).defaultPath.endsWith('/картинкаp.svg'),'имя рабочей копии картинки');
+ await choices({saves:['картинкаp.svg']});assert(await app.files.save(true),'картинка сохраняется рабочим SVG');assert((await native.testFiles('lastDialog')).defaultPath.endsWith('/картинка.phaint'),'имя рабочей копии картинки');
 }
 const openMode=async mode=>{
  await choices({opens:['источник.pdf'],unsaved:['discard']});

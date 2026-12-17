@@ -3,7 +3,7 @@
 import { t } from '../src/core/language.ts';
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { ExportHistory } from './export-history.ts';
-import { exportFormat, exportName, repeatExportName, workingName } from '../src/files/names.ts';
+import { exportFormat, exportName, repeatExportName, workingName,workingFormat } from '../src/files/names.ts';
 import { basename, join, dirname, resolve, isAbsolute } from 'node:path';
 import { mkdir, rm, stat, realpath, readFile, writeFile, readdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -29,6 +29,7 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
   const entries = new Map<string, Entry>();
   const queue = new WriteQueue();
   const recoveryPaths = new WeakMap<Electron.WebContents, string>();
+  const initialPaths = new WeakMap<Electron.WebContents, string>();
   const recoveryPath = (event: { sender: Electron.WebContents }): string => {
     const path = recoveryPaths.get(event.sender);
     if (!path) throw new Error(t('error.windowClosed'));
@@ -57,14 +58,28 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     entries.set(handle, { path, stamp: await stamp(path) });
     return { handle, name: basename(path) };
   };
+  // Если к выбранному имени пришлось дописать расширение, панель ещё не
+  // подтверждала замену файла по итоговому пути.
+  const destination=async(win:BrowserWindow,path:string,chosen:string):Promise<FileRef|null>=>{
+    const ref=await register(path);
+    if(path!==chosen&&entries.get(ref.handle)!.stamp!==null){
+      const replace=!testing&&(await dialog.showMessageBox(win,{type:'warning',
+        message:t('file.saveDrawing'),detail:basename(path),buttons:[t('settings.cancel'),t('file.replaceExisting')],
+        defaultId:0,cancelId:0})).response===1;
+      if(!replace){entries.delete(ref.handle);return null;}
+    }
+    return ref;
+  };
   const testPath = (name: string): string => {
-    if (!/^(?:[\wа-яА-ЯёЁ -]+\/)*[\wа-яА-ЯёЁ .-]+\.(svg|pdf|png|jpe?g|webp|gif|bmp)$/i.test(name) || name.includes('..')) throw new Error(t('error.testFileName'));
+    if (!/^(?:[\wа-яА-ЯёЁ -]+\/)*[\wа-яА-ЯёЁ .-]+\.(phaint|svgz?|pdf|png|jpe?g|webp|gif|bmp)$/i.test(name) || name.includes('..')) throw new Error(t('error.testFileName'));
     return join(testRoot, name);
   };
   const openPath=async(path:string):Promise<OpenFile>=>{
     const ref=await register(path),extension=path.split('.').pop()!.toLowerCase();
     if((await stat(path)).size>MAX_FILE_BYTES)throw new Error(t('file.theFileIsLargerThan256Mb'));
-    const content=extension==='svg'?{type:'svg' as const,text:await readLimited(path)}:extension==='pdf'
+    const content=extension==='svg'?{type:'svg' as const,text:await readLimited(path)}
+      :extension==='phaint'||extension==='svgz'?{type:extension as 'phaint'|'svgz',bytes:new Uint8Array(await readFile(path))}
+      :extension==='pdf'
       ?{type:'pdf' as const,mime:'application/pdf',bytes:new Uint8Array(await readFile(path))}
       :{type:'image' as const,mime:imageTypes[extension],bytes:new Uint8Array(await readFile(path))};
     if(content.type==='image'&&!content.mime)throw new Error(t('file.unsupportedImage'));
@@ -81,6 +96,10 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     const openDirectory=value.version===1?dirname(value.path):value.openDirectory;
     return {path:value.path,openDirectory:absolutePath(openDirectory)?openDirectory:undefined};
   };
+  ipcMain.handle('files:initial',e=>{
+    const path=initialPaths.get(e.sender);initialPaths.delete(e.sender);
+    return path?register(path):null;
+  });
   ipcMain.handle('files:recent',async()=>queue.run(async()=>{
     const recent=await readRecent();
     return recent?register(recent.path):null;
@@ -106,18 +125,20 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     let path: string | undefined;
     if (testing) { lastDialog={format:'open',defaultPath:defaultPath??''};const name = choices.opens?.shift(); if (name) path = testPath(name); }
     else {
-      const result = await dialog.showOpenDialog(win, { title: t('file.openDrawingOrPdf'), buttonLabel: t('file.open'), defaultPath, filters: [{ name: t('file.drawingsAndPdfs'), extensions: ['svg','pdf',...Object.keys(imageTypes)] },{name:'SVG',extensions:['svg']},{name:t('file.images'),extensions:Object.keys(imageTypes)},{name:'PDF',extensions:['pdf']}], properties: ['openFile'] });
+      const result = await dialog.showOpenDialog(win, { title: t('file.openDrawingOrPdf'), buttonLabel: t('file.open'), defaultPath, filters: [{ name: t('file.drawingsAndPdfs'), extensions: ['phaint','svg','svgz','pdf',...Object.keys(imageTypes)] },{name:'Phaint',extensions:['phaint']},{name:'SVG / SVGZ',extensions:['svg','svgz']},{name:t('file.images'),extensions:Object.keys(imageTypes)},{name:'PDF',extensions:['pdf']}], properties: ['openFile'] });
       if (!result.canceled) path = result.filePaths[0];
     }
     if (!path) return null;
     return openPath(path);
   });
-  ipcMain.handle('files:choose-save', async (e, current: FileRef | null, saveAs: boolean, selection=false, whiteBackground=false) => {
+  ipcMain.handle('files:choose-save', async (e, current: FileRef | null, saveAs: boolean, selection=false, whiteBackground=false, gzip=false) => {
     const win = windowOf(e);
-    if (!saveAs && !selection && current && entries.has(current.handle) && /\.svg$/i.test(current.name)) return current;
     const previous = current ? entries.get(current.handle)?.path : undefined;
-    const defaultPath=join(previous?dirname(previous):'',selection?exportName(current?.name,'svg',true):workingName(current?.name));
-    if(testing)lastDialog={defaultPath,format:'svg'};
+    if (!saveAs && !selection && current && previous && workingFormat(previous))return {handle:current.handle,name:basename(previous)};
+    const svg=gzip?'svgz':'svg';
+    const defaultPath=join(previous?dirname(previous):'',selection?exportName(current?.name,svg,true):workingName(current?.name));
+    let format=workingFormat(defaultPath)!;
+    if(testing)lastDialog={defaultPath,format};
     let path: string | undefined;
     if (testing) {
       const name = choices.saves?.shift(); if (name) path = testPath(name);
@@ -129,22 +150,25 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
       path=result.path??undefined;whiteBackground=result.checked;
     } else {
       if(!selection){
-        const options=await dialog.showMessageBox(win,{message:t('file.saveDrawing'),buttons:[t('settings.save'),t('settings.cancel')],
-          cancelId:1,checkboxLabel:t('file.saveWhiteBackground'),checkboxChecked:whiteBackground===true});
-        if(options.response===1)return null;
+        const formats=['phaint','svg','svgz'] as const;
+        const options=await dialog.showMessageBox(win,{message:t('file.saveDrawing'),buttons:['Phaint','SVG','SVGZ',t('settings.cancel')],
+          defaultId:formats.indexOf(format),cancelId:3,checkboxLabel:t('file.saveWhiteBackground'),checkboxChecked:whiteBackground===true});
+        if(options.response===3)return null;
+        format=formats[options.response];
         whiteBackground=options.checkboxChecked;
       }
-      const result = await dialog.showSaveDialog(win, { title: selection?t('file.saveSelectionAs'):t('file.saveDrawing'), buttonLabel: t('settings.save'), defaultPath, filters: [{ name: t('file.svgDrawing'), extensions: ['svg'] }], properties: ['createDirectory', 'showOverwriteConfirmation'] });
+      const result = await dialog.showSaveDialog(win, { title: selection?t('file.saveSelectionAs'):t('file.saveDrawing'), buttonLabel: t('settings.save'), defaultPath:defaultPath.replace(/\.[^.]+$/,'.'+format), filters: [{ name: format.toUpperCase(), extensions: [format] }], properties: ['createDirectory', 'showOverwriteConfirmation'] });
       if (!result.canceled) path = result.filePath;
     }
     if (!path) return null;
-    if (!/\.svg$/i.test(path)) path += '.svg';
+    const chosen=path;
+    if (selection?!path.toLowerCase().endsWith('.'+svg):!workingFormat(path))path+='.'+format;
     if(selection&&previous){
       const [target,source]=await Promise.all([realpath(path).catch(()=>resolve(path!)),realpath(previous).catch(()=>resolve(previous))]);
       if(target===source)throw new Error(t('file.selectionOverwritesSource'));
     }
-    const ref=await register(path);
-    return selection?ref:{...ref,whiteBackground};
+    const ref=await destination(win,path,chosen);
+    return selection||!ref?ref:{...ref,whiteBackground};
   });
   ipcMain.handle('files:export-formats', async (_e, current: FileRef) => {
     const source = entries.get(current.handle)?.path;
@@ -157,7 +181,7 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     if (source && entry?.stamp && exportFormat(entry.path)) await exports.write(source, selected, entry.path);
   }));
   ipcMain.handle('files:choose-export',async(e,current:FileRef|null,format:ExportFormat,selection:boolean,last?:FileRef)=>{
-    if(!['svg','pdf','png','jpg'].includes(format))throw new Error(t('error.unknownFormat'));
+    if(!['svg','svgz','pdf','png','jpg'].includes(format))throw new Error(t('error.unknownFormat'));
     const win=windowOf(e),previous=current?entries.get(current.handle)?.path:undefined;
     const remembered = previous ? await exports.read(previous, selection) : null;
     const lastPath = remembered ?? (last && entries.get(last.handle)?.path);
@@ -172,12 +196,13 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
       if(!result.canceled)path=result.filePath;
     }
     if(!path)return null;
+    const chosen=path;
     if(!path.toLowerCase().endsWith(`.${format}`))path+=`.${format}`;
-    if(previous&&format===previous.split('.').pop()?.toLowerCase()){
+    if(previous){
       const [target,source]=await Promise.all([realpath(path).catch(()=>resolve(path!)),realpath(previous).catch(()=>resolve(previous))]);
       if(target===source)throw new Error(t('file.exportOverwritesSource'));
     }
-    return register(path);
+    return destination(win,path,chosen);
   });
   const pdfJobs=new Map<string,{owner:Electron.WebContents;controller:AbortController;done:Promise<Uint8Array>}>();
   const pdfJob=(owner:Electron.WebContents,id:unknown,run:(signal:AbortSignal)=>Promise<Uint8Array>)=>{
@@ -198,13 +223,13 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
   });
   ipcMain.handle('files:write-binary',async(_e,ref:FileRef,bytes:Uint8Array)=>queue.run(async()=>{
     const entry=entries.get(ref?.handle);
-    if(!entry||!(/\.(pdf|png|jpg)$/i.test(entry.path)))throw new Error(t('error.chooseExport'));
+    if(!entry||!(/\.(phaint|svgz|pdf|png|jpg)$/i.test(entry.path)))throw new Error(t('error.chooseExport'));
     if(!(bytes instanceof Uint8Array)||bytes.byteLength>MAX_FILE_BYTES)throw new Error(t('error.fileTooLarge'));
-    if(await stamp(entry.path)!==entry.stamp)throw new Error(t('file.exportConflict'));
+    if(await stamp(entry.path)!==entry.stamp)throw new Error(t(workingFormat(entry.path)?'file.changedBeforeSave':'file.exportConflict'));
     const writer=await AtomicWriter.create(entry.path);
     try{
       await writer.write(bytes);
-      if(await stamp(entry.path)!==entry.stamp)throw new Error(t('file.changedDuringExport'));
+      if(await stamp(entry.path)!==entry.stamp)throw new Error(t(workingFormat(entry.path)?'file.changedDuringSave':'file.changedDuringExport'));
       await writer.commit();entry.stamp=await stamp(entry.path);
     }finally{await writer.abort();}
   }));
@@ -322,8 +347,9 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     return null;
   });
   return {
-    attach(win: BrowserWindow, slot = `recovery-${randomUUID()}.json`) {
+    attach(win: BrowserWindow, slot = `recovery-${randomUUID()}.json`,initialPath?:string) {
       const contents = win.webContents;
+      if(initialPath)initialPaths.set(contents,initialPath);
       recoveryPaths.set(contents, join(app.getPath('userData'), slot));
       win.on('closed', () => {
         settleClose(win, true);

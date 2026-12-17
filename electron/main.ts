@@ -14,6 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { installFiles, type SvgSaveNative } from './files.ts';
+import { workingFormat } from '../src/files/names.ts';
 import { installClipboard, type TextRecognitionNative } from './clipboard.ts';
 import { languages, multilingual, preferredLanguage, isLanguage, currentLanguage, setLanguage, t } from '../src/core/language.ts';
 import { WindowSettings } from './settings.ts';
@@ -75,6 +76,16 @@ let menuWindow: BrowserWindow | null = null;
 let openingEnabled = false;
 let quitting: Promise<void> | null = null;
 let quitAllowed = false;
+// Finder может прислать open-file ещё до ready. У каждого такого документа своё
+// окно: ни несохранённый рисунок, ни отложенное восстановление не заменяются.
+const openingPaths:string[]=[];
+let acceptFiles=false;
+app.on('open-file',(event,path)=>{
+  if(testing||!workingFormat(path)||quitting||quitAllowed)return;
+  event.preventDefault();
+  if(acceptFiles)createWindow(undefined,false,path);
+  else openingPaths.push(path);
+});
 
 const settingsFile = (): string => join(app.getPath('userData'), 'settings.json');
 const settings = new WindowSettings(settingsFile());
@@ -246,7 +257,7 @@ function syncFullscreen(win: BrowserWindow): void {
   win.webContents.send('window:fullscreen', on);
 }
 
-function createWindow(recoverySlot?: string, startFullscreen = false): BrowserWindow {
+function createWindow(recoverySlot?: string, startFullscreen = false,initialPath?:string): BrowserWindow {
   const offscreen = testing && !visible;
   const previous=menuWindow??[...documentWindows].at(-1);
   const bounds=previous?.getNormalBounds();
@@ -291,7 +302,7 @@ function createWindow(recoverySlot?: string, startFullscreen = false): BrowserWi
   // В фокусе холста клавиши обрабатывает единый реестр по KeyboardEvent.code.
   // Меню показывает те же назначения, но не перехватывает их, в том числе при записи.
   win.webContents.setIgnoreMenuShortcuts(true);
-  files.attach(win, recoverySlot);
+  files.attach(win, recoverySlot,initialPath);
   win.once('ready-to-show', () => {
     openingEnabled = true;
     if (!testing) win.show();
@@ -478,8 +489,10 @@ void app.whenReady().then(async () => {
   }
   if (testing && !visible) app.dock?.hide();
   const slots=await recoverySlots(app.getPath('userData'));
-  const win = createWindow(slots[0], profile.startFullscreen);
+  const win = createWindow(slots[0], profile.startFullscreen,slots.length?undefined:openingPaths.shift());
   for(const slot of slots.slice(1))createWindow(slot);
+  acceptFiles=true;
+  for(const path of openingPaths.splice(0))createWindow(undefined,false,path);
   // loadFile уже запущен: пока рендерер загружает интерфейс, AppKit готовит файловую панель.
   // В автоматических сценариях диалоги подменены, поэтому лишняя инициализация не нужна.
   if(!testing&&native)try{native.prepareFileDialogs();}catch(error){console.warn(t('debug.filePanel',{error:String(error)}));}

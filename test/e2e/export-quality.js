@@ -39,6 +39,8 @@ const begin=async(format,name,save=false)=>{
   assert([...version.querySelectorAll('button')].map(b=>b.textContent).join('|')==='SVG 1.1|SVG 2.0','две отдельные кнопки версий');
   if(!save)assert(version.querySelector('button[aria-checked=true]').value===app.settings.svgVersion,'нажата кнопка последней версии экспорта');
   assert(dialog.querySelector('.export-compression').hidden===(format==='png'||format==='jpg'),'настройки качества зависят от формата');
+  assert(dialog.querySelector('#gzip').closest('.export-svg').hidden===(format!=='svg'),'упаковка SVGZ доступна только для SVG');
+  if(!save)assert(dialog.querySelector('.export-ink').hidden===(format==='png'||format==='jpg'),'параметры рукописи доступны в SVG и PDF');
   const images=dialog.querySelector('.export-images');
   if(images)assert(images.hidden===(format==='png'||format==='jpg'),'параметры вставленных картинок только в SVG/PDF');
   assert(dialog.querySelector('[aria-label="Качество JPG"]').closest('label').hidden===(format!=='jpg'),'ползунок только у JPG');
@@ -65,6 +67,7 @@ for(const quality of ['maximum','high','compact']){
   assert(svg.includes('<pattern '),'сетка сохранена шаблоном');
 }
 assert(sizes.maximum>sizes.high&&sizes.high>sizes.compact,'качество уменьшает размер SVG');
+assert(app.settings.export.svg.inkMode==='pressure'&&app.settings.export.svg.inkTolerance===.12&&app.settings.export.svg.inkWidth===2.9,'нажим и допуск по умолчанию переданы без изменения бегунков');
 let job=await begin('svg','контуры.svg');job.dialog.querySelector('[aria-label="Сохранить редактирование в Phaint"]').click();await finish(job);
 const plain=await read('контуры.svg');assert(!plain.includes('<metadata')&&await app.files.worker.run('native',plain)===null,'без редактирования записаны обычные контуры');
 assert(new TextEncoder().encode(plain).length<sizes.compact,'метаданные можно исключить для меньшего файла');
@@ -99,6 +102,7 @@ assert(picture.width===originalPhoto.width&&(await decodeImage(custom.objects[1]
 assert(app.settings.export.svg.imageMaxSide===640&&app.settings.export.svg.imageQuality===100,'сохранены настройки картинок SVG');
 job=await begin('pdf','картинки.pdf');
 assert([...job.dialog.querySelectorAll('.export-images input[type=checkbox]')].every(box=>box.checked),'у PDF свой режим авто');
+change(job.dialog,'Толщина','mixed');change(job.dialog,'Допуск Безье',.06);
 imageSide(job.dialog,480);change(job.dialog,'Качество',55);
 const workerClass=Object.getPrototypeOf(app.files.worker),run=workerClass.run;let printed='';
 workerClass.run=async function(...args){const result=await run.apply(this,args);if(args[0]==='visual')printed=result;return result;};
@@ -107,9 +111,20 @@ const embedded=new DOMParser().parseFromString(printed,'image/svg+xml').querySel
 const pdfImage=await decodeImage(embedded.getAttribute('xlink:href')||embedded.getAttribute('href'));
 assert(pdfImage.width===480&&app.settings.export.pdf.imageQuality===55,'настройки картинок дошли до печати PDF');
 job=await begin('svg','авто.svg');
+const mode=job.dialog.querySelector('#inkMode'),width=job.dialog.querySelector('#inkWidth');
+assert([...mode.options].map(o=>o.value).join('|')==='pressure|mixed|per-stroke|uniform','четыре режима толщины');
+assert(mode.value==='pressure'&&width.closest('label').hidden,'по умолчанию нажим, ручная ширина скрыта');
+change(job.dialog,'Толщина','uniform');
+assert(!width.closest('label').hidden&&width.valueAsNumber===2.9,'ручная ширина доступна при единой толщине');
+change(job.dialog,'Ширина штриха',3.4);change(job.dialog,'Допуск Безье',0);
+change(job.dialog,'Формат','pdf');
+assert(mode.value==='mixed'&&width.closest('label').hidden&&job.dialog.querySelector('#inkTolerance').valueAsNumber===.06,'параметры почерка PDF независимы от SVG');
+change(job.dialog,'Формат','svg');
 for(const box of job.dialog.querySelectorAll('.export-images input[type=checkbox]'))box.click();
 job.dialog.querySelector('[aria-label="Сохранить редактирование в Phaint"]').click();
+await test.shot('ink-settings');
 await finish(job);
+assert(app.settings.export.svg.inkMode==='uniform'&&app.settings.export.svg.inkWidth===3.4&&app.settings.export.svg.inkTolerance===0,'единая толщина и отключение упрощения сохранились');
 assert(app.settings.export.svg.imageMaxSide===undefined&&app.settings.export.svg.imageQuality===undefined&&app.settings.export.pdf.imageMaxSide===480,'авто сбрасывает только параметры картинок текущего формата');
 const rasterImages={};
 for(const quality of [25,95]){
@@ -139,7 +154,7 @@ assert(app.history.state===state&&app.files.dirty===dirty&&app.files.file===file
 assert(await read('рабочий.svg')===original,'исходный файл не перезаписан');
 // Выбранный объект: Cmd+S спрашивает качество, но не меняет последний формат Cmd+E.
 tool('select');app.selection.show(arrow);job=await begin('svg','стрелка.svg',true);assert(job.dialog.querySelector('[data-format="pdf"]').disabled,'формат выделения фиксирован SVG');
-assert(!job.dialog.querySelector('.export-images'),'для выделения без растра параметры картинок не нужны');await finish(job);
+assert(!job.dialog.querySelector('.export-images,.export-ink'),'для отдельной стрелки не нужны параметры картинок и рукописи');await finish(job);
 assert(app.settings.export.format==='png'&&!((await read('стрелка.svg')).includes('<metadata')),'SVG выделения использует свой пресет, формат Cmd+E сохранён');
 // Обычное сохранение всегда содержит полный исходник, независимо от качества экспорта.
 tool('pen');assert(await app.files.save(),'обычное сохранение без окна экспорта');assert(await read('рабочий.svg')===original,'полное сохранение сохраняет максимальную точность и картинки');
@@ -148,10 +163,12 @@ job=await begin('svg','рабочий.svg');change(job.dialog,'Версия SVG'
 assert(errors.length===1&&errors[0].includes('другое имя')&&await read('рабочий.svg')===original,'экспорт защищает рабочий исходник');
 assert(app.settings.svgVersion==='2.0','ошибка экспорта сохраняет прежнюю версию');
 job=await begin('svg','отмена-версии.svg');
+job.dialog.querySelector('#gzip').click();change(job.dialog,'Толщина','per-stroke');change(job.dialog,'Допуск Безье',.5);
 const buttons=job.dialog.querySelectorAll('.export-version button');
 buttons[1].focus();buttons[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
 assert(document.activeElement===buttons[0]&&buttons[0].tabIndex===0&&buttons[0].getAttribute('aria-checked')==='true'&&buttons[1].tabIndex===-1,'стрелка переносит фокус и выбирает SVG 1.1');
 job.dialog.querySelector('.export-cancel').click();assert(!await job.pending&&app.settings.svgVersion==='2.0','отмена диалога сохраняет прежнюю версию');
+assert(!app.settings.export.svg.gzip&&app.settings.export.svg.inkMode==='uniform'&&app.settings.export.svg.inkTolerance===0,'отмена сохраняет прежние настройки SVGZ и рукописи');
 await choose({saves:[null]});assert(!await app.files.save(true)&&app.settings.saveSvgVersion==='1.1','отмена имени файла сохраняет прежнюю версию');
 tool('select');app.selection.show(originalAlpha);job=await begin('svg','картинка.svg',true);
 const side=job.dialog.querySelector('[aria-label="Длинная сторона"]');

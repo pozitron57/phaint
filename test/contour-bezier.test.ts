@@ -45,6 +45,17 @@ test('Безье: сокращает сложный контур, огранич
     bothWays(reference(loops),samples(curves),()=>tolerance+.002);
   }
 });
+test('поиск короткой записи D/F экономит контрольные точки с тем же двусторонним допуском',()=>{
+  const loop=Float32Array.from(Array.from({length:96},(_,i)=>{const a=i*Math.PI/48;return [Math.cos(a)*25,Math.sin(a)*16+3*Math.sin(a*7)];}).flat());
+  const cost=(curves:Curve[][])=>curves.flat().reduce((n,c)=>n+(c.line?1:c.quadratic?2:3),0);
+  const original=reference([loop]);
+  for(const tolerance of [.06,.12,.25,.5]){
+    const seed=contourCurves([loop],tolerance);
+    const compact=contourCurves([loop],tolerance,undefined,false,0,true);
+    assert.ok(cost(compact)<cost(seed));
+    bothWays(original,samples(compact),()=>tolerance);
+  }
+});
 test('тонкий кончик защищён локально, толстая часть сохраняет большой допуск',()=>{
   const pts=Float32Array.from(Array.from({length:61},(_,i)=>[i*3,Math.sin(i/8)*12,i<45?10:10-(i-45)*9.85/15]).flat()),stroke=makeStroke(1,1,0,0,pts,'#000');
   const loops=strokeLoops(stroke),curves=contourCurves(loops,3,pts),limit=widthLimit(pts,3);

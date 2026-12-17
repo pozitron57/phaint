@@ -11,7 +11,7 @@ const watch = process.argv.includes('--watch');
 // Тот же источник версии, что у пакета приложения; доступен и браузерной сборке.
 const {version}=JSON.parse(await readFile(new URL('./package.json',import.meta.url),'utf8'));
 // SVGO не разбирается при обычном сохранении: отдельный модуль загружается по галочке.
-const lazySvg = {name:'lazy-files',setup(build){build.onResolve({filter:/\/(svg-optimize|marker-export|pdf-render|pdf-svg)\.ts$/},args=>args.kind==='entry-point'?undefined:({path:'./'+args.path.split('/').pop().replace('.ts','.js'),external:true}));}};
+const lazySvg = {name:'lazy-files',setup(build){build.onResolve({filter:/\/(svg-optimize|marker-export|pdf-render|pdf-svg|webp-lossless)\.ts$/},args=>args.kind==='entry-point'?undefined:({path:'./'+args.path.split('/').pop().replace('.ts','.js'),external:true}));}};
 // В приложении нет доступа к исходникам. Включаем все переводы и следим за новыми файлами в --watch.
 const localeDirectory=new URL('./src/locales/',import.meta.url);
 const locales={name:'locales',setup(build){
@@ -32,6 +32,8 @@ const configs = [
   { ...node, entryPoints: ['electron/pdf-compose-worker.ts'], outfile: 'dist/pdf-compose-worker.cjs' },
   { ...common, entryPoints: ['src/main.ts'], outfile: 'dist/renderer/app.js', platform: 'browser', format: 'iife', target: 'es2022' },
   { ...common, entryPoints: ['src/files/worker.ts'], outfile: 'dist/renderer/document-worker.js', platform: 'browser', format: 'iife', target: 'es2022' },
+  { ...common, entryPoints:['src/files/webp-lossless.ts'], outfile:'dist/renderer/webp-lossless.js', platform:'browser',format:'esm',
+    target:'es2022',loader:{'.wasm':'binary'},minify:true },
   // PathKit загружается только после стирания контура. Встроенный WASM работает и через file://.
   { ...common, entryPoints: ['src/files/eraser-worker.ts'], outfile: 'dist/renderer/eraser-worker.js', platform: 'browser', format: 'iife', target: 'es2022',
     loader:{'.wasm':'binary'}, define:{process:'undefined'}, minify:true },

@@ -5,7 +5,7 @@ import {unzlibSync,zlibSync} from 'fflate';
 
 const signature=[137,80,78,71,13,10,26,10];
 const crcTable=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
-function crc32(bytes:Uint8Array):number {let crc=0xffffffff;for(const byte of bytes)crc=crcTable[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;}
+export function crc32(bytes:Uint8Array):number {let crc=0xffffffff;for(const byte of bytes)crc=crcTable[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;}
 function pngChunk(type:string,data:Uint8Array):Uint8Array {
   const chunk=new Uint8Array(data.length+12),view=new DataView(chunk.buffer);
   view.setUint32(0,data.length);
@@ -14,14 +14,17 @@ function pngChunk(type:string,data:Uint8Array):Uint8Array {
   return chunk;
 }
 
-function readPng(bytes:Uint8Array) {
+export function readPng(bytes:Uint8Array,strict=false) {
   if(!signature.every((b,i)=>bytes[i]===b))throw new Error(t('error.pngDamaged'));
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),chunks:Array<{type:string;start:number;end:number}>=[],idats:Uint8Array[]=[];
   let total=0,expected=0,finished=false;
   for(let at=8;at<bytes.length;){
     if(at+12>bytes.length)throw new Error(t('error.pngDamaged'));
     const length=view.getUint32(at),end=at+length+12;if(end>bytes.length)throw new Error(t('error.pngDamaged'));
-    const type=String.fromCharCode(...bytes.subarray(at+4,at+8));chunks.push({type,start:at,end});
+    const type=String.fromCharCode(...bytes.subarray(at+4,at+8));
+    if(strict&&((at===8)!==(type==='IHDR')||type==='acTL'||type==='fcTL'||type==='fdAT'||
+      view.getUint32(end-4)!==crc32(bytes.subarray(at+4,end-4))))throw new Error(t('error.pngDamaged'));
+    chunks.push({type,start:at,end});
     if(type==='IHDR'){
       const w=view.getUint32(at+8),h=view.getUint32(at+12),depth=bytes[at+16],color=bytes[at+17];
       const channels=({0:1,2:3,3:1,4:2,6:4} as Record<number,number>)[color];
@@ -58,28 +61,26 @@ function paeth(left:number,above:number,corner:number):number {
   return a<=b&&a<=c?left:b<=c?above:corner;
 }
 
-/** На скриншотах целые буквы хорошо повторяются без предсказания по соседним
- * строкам. Цветовой профиль, DPI, альфа и прочие блоки остаются байт в байт. */
-export async function compactEmbeddedPng(bytes:Uint8Array):Promise<Uint8Array> {
+/** Сырые строки с фильтром 0. Не отрисовываем PNG на Canvas, чтобы избежать
+ * преобразования цветов P3 в sRGB и округления полупрозрачных пикселей. */
+export async function pngRows(bytes:Uint8Array,strict=false) {
+  const {compressed,expected,replace}=readPng(bytes,strict);
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-  if(bytes.length<8192||bytes.length>8*1024*1024||bytes[24]!==8||![2,6].includes(bytes[25]))return bytes;
   const w=view.getUint32(16),h=view.getUint32(20),channels=bytes[25]===6?4:3,stride=w*channels+1;
-  if(w*h>16000000||bytes.length>w*h)return bytes;
-  const {compressed,expected,replace}=readPng(bytes);
-  if(expected!==stride*h)return bytes;
+  if(bytes[24]!==8||![2,6].includes(bytes[25])||expected!==stride*h)throw new Error(t('error.pngFormat'));
   // Поток проверяет контрольную сумму zlib. Размер вывода ограничиваем до распаковки.
   const reader=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
   const raw=new Uint8Array(expected);let pos=0;
   for(;;){
     const {value,done}=await reader.read();if(done)break;
-    if(pos+value.length>expected){await reader.cancel();return bytes;}
+    if(pos+value.length>expected){await reader.cancel();throw new Error(t('error.pngLength'));}
     raw.set(value,pos);pos+=value.length;
   }
-  if(pos!==expected)return bytes;
+  if(pos!==expected)throw new Error(t('error.pngLength'));
   let changed=false;
   for(let start=0;start<expected;start+=stride){
     const filter=raw[start];if(!filter)continue;
-    if(filter>4)return bytes;
+    if(filter>4)throw new Error(t('error.pngFormat'));
     changed=true;raw[start]=0;
     for(let i=start+1;i<start+stride;i++){
       const left=i>start+channels?raw[i-channels]:0,above=start?raw[i-stride]:0;
@@ -87,6 +88,17 @@ export async function compactEmbeddedPng(bytes:Uint8Array):Promise<Uint8Array> {
       raw[i]+=filter===1?left:filter===2?above:filter===3?(left+above)>>1:paeth(left,above,corner);
     }
   }
+  return {raw,w,h,channels,changed,compressed,replace};
+}
+
+/** На скриншотах целые буквы хорошо повторяются без предсказания по соседним
+ * строкам. Цветовой профиль, DPI, альфа и прочие блоки остаются байт в байт. */
+export async function compactEmbeddedPng(bytes:Uint8Array):Promise<Uint8Array> {
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  if(bytes.length<8192||bytes.length>8*1024*1024||bytes[24]!==8||![2,6].includes(bytes[25]))return bytes;
+  const w=view.getUint32(16),h=view.getUint32(20);
+  if(w*h>16000000||bytes.length>w*h)return bytes;
+  const {raw,changed,compressed,replace}=await pngRows(bytes);
   if(!changed)return bytes;
   const stream=new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'));
   const packed=new Uint8Array(await new Response(stream).arrayBuffer());

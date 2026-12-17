@@ -8,8 +8,18 @@ const STRIDE = 3 * Float32Array.BYTES_PER_ELEMENT;
 export function packInkPoints(pts:Float32Array):Uint8Array|undefined {
   const count=pts.length/3;
   if(count<64)return;
-  const words=new Uint32Array(pts.buffer,pts.byteOffset,pts.length);
   const planes=new Uint8Array(pts.byteLength);
+  writeInkPlanes(pts,planes,0);
+  const packed=deflateSync(planes,{level:4});
+  // Обычная metadata уже сжимается целиком. Вводим отдельный поток только
+  // при существенном выигрыше, учитывая длину и формат его полей.
+  if(packed.length+20<pts.byteLength*.65)return packed;
+}
+
+/** У SVG 12 плоскостей на штрих, у .phaint — на весь документ. Начало и длина в тройках. */
+export function writeInkPlanes(pts:Float32Array,planes:Uint8Array,offset:number):void {
+  const total=planes.length/STRIDE,count=pts.length/3;
+  const words=new Uint32Array(pts.buffer,pts.byteOffset,pts.length);
   const prediction=new Float32Array(1),bits=new Uint32Array(prediction.buffer);
   for(let axis=0;axis<3;axis++){
     let previous=0,older=0;
@@ -17,14 +27,10 @@ export function packInkPoints(pts:Float32Array):Uint8Array|undefined {
       const at=3*i+axis;
       prediction[0]=2*previous-older;
       const delta=(words[at]-bits[0])|0,code=(delta<<1)^(delta>>31);
-      for(let j=0;j<4;j++)planes[(4*axis+j)*count+i]=code>>>(8*j);
+      for(let j=0;j<4;j++)planes[(4*axis+j)*total+offset+i]=code>>>(8*j);
       older=previous;previous=pts[at];
     }
   }
-  const packed=deflateSync(planes,{level:4});
-  // Обычная metadata уже сжимается целиком. Вводим отдельный поток только
-  // при существенном выигрыше, учитывая длину и формат его полей.
-  if(packed.length+20<pts.byteLength*.65)return packed;
 }
 
 export function unpackInkPoints(packed:Uint8Array,count:number):Float32Array {
@@ -33,6 +39,13 @@ export function unpackInkPoints(packed:Uint8Array,count:number):Float32Array {
   const length=count*STRIDE;
   const planes=inflateSync(packed,{out:new Uint8Array(length+1)});
   if(planes.length!==length)throw new Error('Invalid ink sample count');
+  return readInkPlanes(planes,0,count);
+}
+
+export function readInkPlanes(planes:Uint8Array,offset:number,count:number):Float32Array {
+  const total=planes.length/STRIDE;
+  if(!Number.isInteger(total)||!Number.isInteger(offset)||offset<0||!Number.isInteger(count)||count<1||offset+count>total)
+    throw new Error('Invalid ink sample count');
   const pts=new Float32Array(3*count),words=new Uint32Array(pts.buffer);
   const prediction=new Float32Array(1),bits=new Uint32Array(prediction.buffer);
   for(let axis=0;axis<3;axis++){
@@ -40,7 +53,7 @@ export function unpackInkPoints(packed:Uint8Array,count:number):Float32Array {
     for(let i=0;i<count;i++){
       const at=3*i+axis;
       let code=0;
-      for(let j=0;j<4;j++)code|=planes[(4*axis+j)*count+i]<<(8*j);
+      for(let j=0;j<4;j++)code|=planes[(4*axis+j)*total+offset+i]<<(8*j);
       prediction[0]=2*previous-older;
       words[at]=bits[0]+((code>>>1)^-(code&1));
       older=previous;previous=pts[at];

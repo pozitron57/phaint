@@ -13,22 +13,22 @@ import { defaultSettings, mergeSettings } from '../src/core/settings.ts';
 test('имена экспорта и рабочей копии: p.svg, изображения, PDF и защита исходного имени',()=>{
   assert.equal(exportName('1889p.svg','svg'),'1889.svg');assert.equal(exportName('1889p.svg','png'),'1889.png');
   assert.equal(preferredExport('1889p.svg','jpg'),'svg');assert.equal(exportName('1889.pdf','pdf'),'1889 — пометки.pdf');
-  assert.equal(workingName('задача.png'),'задачаp.svg');assert.equal(workingName('задача.pdf'),'задачаp.svg');
+  assert.equal(workingName('задача.png'),'задача.phaint');assert.equal(workingName('задача.pdf'),'задача.phaint');
   assert.equal(exportName('1889p.svg','svg',true),'1889-part.svg');
   assert.equal(exportName('file.svg','svg',true),'file-part.svg');
   assert.equal(exportName('file.pdf','png',true),'file-part.png');
 });
 test('новый рисунок: местная дата в имени, ведущие нули и смена дня без перезапуска',context=>{
   context.mock.timers.enable({apis:['Date'],now:new Date(2026,0,2,0,5).getTime()});
-  assert.equal(workingName(),'2026-01-02.svg');
-  for(const format of ['svg','pdf','png','jpg'] as const){
+  assert.equal(workingName(),'2026-01-02.phaint');
+  for(const format of ['svg','svgz','pdf','png','jpg'] as const){
     assert.equal(exportName(undefined,format),`2026-01-02.${format}`);
     assert.equal(exportName(undefined,format,true),`2026-01-02-part.${format}`);
   }
   context.mock.timers.setTime(new Date(2026,11,31,23,59).getTime());
-  assert.equal(workingName(),'2026-12-31.svg');
+  assert.equal(workingName(),'2026-12-31.phaint');
   context.mock.timers.tick(120000);
-  assert.equal(workingName(),'2027-01-01.svg');
+  assert.equal(workingName(),'2027-01-01.phaint');
   assert.equal(exportName(undefined,'pdf'),'2027-01-01.pdf');
   assert.equal(workingName('2026-11-18.svg'),'2026-11-18.svg');
   assert.equal(exportName('2026-11-18.svg','pdf'),'2026-11-18.pdf');

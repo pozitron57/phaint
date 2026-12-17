@@ -4,7 +4,7 @@ const assert=(v,m)=>{if(!v)throw new Error(m);};
 // Стандартное имя нового рисунка — местная дата; расширение соответствует формату.
 const now=new Date(),date=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
 await app.platform.files.chooseSave(null,false);
-assert((await native.testFiles('lastDialog')).defaultPath===`${date}.svg`,'сохранение нового рисунка предлагает дату');
+assert((await native.testFiles('lastDialog')).defaultPath===`${date}.phaint`,'сохранение нового рисунка предлагает дату');
 for(const format of ['svg','pdf','png','jpg']){
   await app.platform.files.chooseExport(null,format,false);
   assert((await native.testFiles('lastDialog')).defaultPath===`${date}.${format}`,'экспорт нового рисунка предлагает дату: '+format);

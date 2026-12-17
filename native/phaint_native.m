@@ -87,6 +87,24 @@ static NSString *StringArgument(napi_env env, napi_value value) {
   return [[NSString alloc] initWithBytes:data.bytes length:size encoding:NSUTF8StringEncoding];
 }
 
+// В панели сохранения тип файла меняется вместе с расширением. AppKit проверит
+// замену именно того файла, который будет записан после подтверждения.
+@interface PhaintFormatPicker : NSPopUpButton
+@property(nonatomic,weak) NSSavePanel *panel;
+@end
+@implementation PhaintFormatPicker
+- (void)selectFormat:(id)sender {
+  NSSavePanel *panel=self.panel;
+  NSString *ext=self.selectedItem.representedObject;
+  NSString *name=panel.nameFieldStringValue;
+  NSString *old=name.pathExtension.lowercaseString;
+  if([@[@"phaint",@"svg",@"svgz"] containsObject:old])name=name.stringByDeletingPathExtension;
+  UTType *type=[ext isEqualToString:@"svg"]?UTTypeSVG:[UTType typeWithFilenameExtension:ext conformingToType:UTTypeData];
+  panel.allowedContentTypes=@[type];
+  panel.nameFieldStringValue=[name stringByAppendingPathExtension:ext];
+}
+@end
+
 // AppKit завершает лист вне вызова JS. Передаём выбор обратно в цикл Node.
 static void SvgSaveFinished(napi_env env,napi_value callback,void *context,void *data) {
   NSArray *choice=CFBridgingRelease(data);
@@ -110,12 +128,25 @@ static napi_value ShowSvgSavePanel(napi_env env,napi_callback_info info) {
     napi_throw_type_error(env,NULL,"Invalid SVG save options");return NULL;
   }
   NSSavePanel *panel=[NSSavePanel savePanel];
-  panel.title=title;panel.prompt=prompt;panel.allowedContentTypes=@[UTTypeSVG];
+  panel.title=title;panel.prompt=prompt;panel.extensionHidden=NO;
   panel.canCreateDirectories=YES;panel.nameFieldStringValue=path.lastPathComponent;
   if(path.isAbsolutePath)panel.directoryURL=[NSURL fileURLWithPath:path.stringByDeletingLastPathComponent isDirectory:YES];
   NSButton *background=[NSButton checkboxWithTitle:label target:nil action:nil];
   background.state=checked?NSControlStateValueOn:NSControlStateValueOff;
-  [background sizeToFit];panel.accessoryView=background;
+  PhaintFormatPicker *format=[[PhaintFormatPicker alloc] initWithFrame:NSZeroRect pullsDown:NO];
+  format.panel=panel;format.target=format;format.action=@selector(selectFormat:);
+  for(NSString *ext in @[@"phaint",@"svg",@"svgz"]){
+    NSString *caption=[ext isEqualToString:@"phaint"]?@"Phaint":ext.uppercaseString;
+    [format addItemWithTitle:[NSString stringWithFormat:@"%@ (.%@)",caption,ext]];
+    format.lastItem.representedObject=ext;
+    if([path.pathExtension.lowercaseString isEqualToString:ext])[format selectItem:format.lastItem];
+  }
+  [format selectFormat:nil];
+  [format sizeToFit];[background sizeToFit];
+  NSStackView *options=[NSStackView stackViewWithViews:@[format,background]];
+  options.orientation=NSUserInterfaceLayoutOrientationVertical;
+  options.alignment=NSLayoutAttributeLeading;options.spacing=8;
+  [options setFrameSize:options.fittingSize];panel.accessoryView=options;
 
   napi_threadsafe_function completion;
   napi_create_string_utf8(env,"Phaint SVG save panel",NAPI_AUTO_LENGTH,&name);

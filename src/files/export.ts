@@ -1,9 +1,10 @@
 // Выбор формата и растровый экспорт. PDF печатается векторным в системном мосте;
 // браузер использует свою печать. Размер растра ограничен, чтобы не перегружать память.
-import { t } from '../core/language.ts';
+import { currentLanguage, t } from '../core/language.ts';
 import { abortable, cancellationPoint, checkCancelled } from '../core/cancel.ts';
 import { h } from '../ui/dom.ts';
-import { vectorOptions, vectorCompression, compressionLevel, MAX_VECTOR_COMPRESSION, rasterSize, rasterWidthLimit, exportHasGrid, DETAIL_LOSS_TOLERANCE, MAX_IMAGE_SIDE, VECTOR_QUALITY, type ExportSettings } from './export-options.ts';
+import { vectorOptions, vectorCompression, compressionLevel, MAX_VECTOR_COMPRESSION, rasterSize, rasterWidthLimit, exportHasGrid, DETAIL_LOSS_TOLERANCE, MAX_IMAGE_SIDE, VECTOR_QUALITY, type ExportSettings,
+  inkOptions, MAX_INK_TOLERANCE, MIN_INK_WIDTH, MAX_INK_WIDTH, type InkMode } from './export-options.ts';
 import { SVG_VERSIONS, type SvgVersion } from './svg-version.ts';
 export {rasterSize} from './export-options.ts';
 
@@ -57,6 +58,51 @@ function optionButtons<T extends string>(label:string,values:readonly T[],title:
 
 export type ExportChoice = ExportSettings & {svgVersion:SvgVersion};
 
+/** Упрощение рукописи независимо от сжатия фигур и плотности картинок. */
+function inkControls(draft:ExportChoice,signal:AbortSignal){
+  const group=h('fieldset',{class:'export-ink'},h('legend',{},t('export.ink')));
+  const modes:Record<InkMode,string>={
+    pressure:t('export.inkPressure'),mixed:t('export.inkMixed'),
+    'per-stroke':t('export.inkPerStroke'),uniform:t('export.inkUniform'),
+  };
+  const mode=h('select',{id:'inkMode','aria-label':t('export.inkMode')},
+    ...Object.entries(modes).map(([value,label])=>h('option',{value},label)));
+  group.append(h('label',{htmlFor:mode.id},t('export.inkMode'),mode));
+  mode.onchange=()=>{
+    if(draft.format==='svg'||draft.format==='pdf')draft[draft.format].inkMode=mode.value as InkMode;
+    sync();
+  };
+  const number=new Intl.NumberFormat(currentLanguage(),{maximumFractionDigits:2});
+  const row=(key:'inkWidth'|'inkTolerance',label:string,min:number,max:number,step:number)=>{
+    const slider=h('input',{id:key,type:'range',min,max,step,'aria-label':label});
+    const value=h('output',{'aria-live':'polite'});
+    const line=h('label',{htmlFor:key},label,slider,value);
+    group.append(line);captureSlider(slider,signal);
+    slider.oninput=()=>{
+      if(draft.format==='svg'||draft.format==='pdf')draft[draft.format][key]=slider.valueAsNumber;
+      sync();
+    };
+    return (n:number,visible=true)=>{
+      line.hidden=!visible;
+      slider.valueAsNumber=n;
+      const text=number.format(n)+' px';value.textContent=text;slider.setAttribute('aria-valuetext',text);
+    };
+  };
+  const width=row('inkWidth',t('export.inkWidth'),MIN_INK_WIDTH,MAX_INK_WIDTH,.1);
+  const tolerance=row('inkTolerance',t('export.inkTolerance'),0,MAX_INK_TOLERANCE,.01);
+  const hint=h('p',{class:'export-ink-hint'});group.append(hint);
+  function sync(){
+    const f=draft.format;
+    if(f!=='svg'&&f!=='pdf'){group.hidden=true;return;}
+    group.hidden=false;
+    const {inkMode,inkWidth,inkTolerance}=inkOptions(draft[f]);
+    mode.value=inkMode;
+    width(inkWidth,inkMode==='uniform');tolerance(inkTolerance);
+    hint.textContent=inkMode==='mixed'?t('export.inkMixedHint'):t('export.inkToleranceHint');
+  }
+  return {group,sync};
+}
+
 /** Частые размеры скриншотов занимают большую часть шкалы. Справа — исходные пиксели. */
 const imageSides=[128,256,320,480,600,640,720,800,900,960,1024,1100,1200,1280,1400,1440,1500,1600,
   1800,1920,2000,2048,2200,2400,2560,2800,3000,3200,3840,4096,5000,6000,8000,10000,MAX_IMAGE_SIDE,0];
@@ -102,11 +148,11 @@ function imageControls(draft:ExportChoice,longest:number,signal:AbortSignal){
   return {group,sync};
 }
 
-export function chooseExport(width:number,height:number,selected:number,settings:ExportChoice,svgOnly=false,grid?:{visible:boolean;width:number;height:number},pdfPages=0,originalPdf=false,longestImage=0):Promise<ExportChoice|null> {
+export function chooseExport(width:number,height:number,selected:number,settings:ExportChoice,svgOnly=false,grid?:{visible:boolean;width:number;height:number},pdfPages=0,originalPdf=false,longestImage=0,hasInk=true,hasOther=true):Promise<ExportChoice|null> {
   return new Promise(resolve=>{
     const withoutGrid={width,height};
     const draft=structuredClone(settings);if(svgOnly)draft.format='svg';
-    for(const f of ['svg','pdf'] as const)draft[f].compression=vectorCompression(draft[f]);
+    for(const f of ['svg','pdf'] as const)Object.assign(draft[f],{compression:vectorCompression(draft[f])},inkOptions(draft[f]));
     const events=new AbortController();
     const dialog=document.createElement('dialog');dialog.className='file-dialog export-dialog';
     dialog.setAttribute('aria-label',t('file.exportDrawing'));
@@ -126,7 +172,11 @@ export function chooseExport(width:number,height:number,selected:number,settings
     const versionRow=document.createElement('div');versionRow.className='export-version';
     const versionLabel=document.createElement('span');versionLabel.textContent=t('file.svgVersion');
     const versions=optionButtons(versionLabel.textContent,SVG_VERSIONS,v=>'SVG '+v,v=>{draft.svgVersion=v;sync();});
-    versionRow.append(versionLabel,versions.group);dialog.append(versionRow);
+    versionRow.append(versionLabel,versions.group);
+    const gzip=h('input',{id:'gzip',type:'checkbox',checked:draft.svg.gzip,'aria-label':t('export.gzip')});
+    gzip.onchange=()=>{draft.svg.gzip=gzip.checked;};
+    const gzipLabel=h('label',{class:'export-editable',title:t('export.gzipHint')},gzip,svgOnly?t('export.gzip'):'SVGZ');
+    const svgRow=h('div',{class:'export-svg'},versionRow,gzipLabel);dialog.append(svgRow);
     const pdfLayout=select(t('export.pdfPages'),[['pages',t('export.originalPages', {count:pdfPages})],['sheet',t('export.oneLongPage')]]);
     pdfLayout.input.value=draft.pdf.layout;pdfLayout.input.addEventListener('change',()=>{draft.pdf.layout=pdfLayout.input.value as 'pages'|'sheet';sync();});
     const gridLabel=document.createElement('label');gridLabel.className='export-editable';
@@ -138,13 +188,17 @@ export function chooseExport(width:number,height:number,selected:number,settings
     backgroundLabel.append(background,t('file.saveWhiteBackground'));
     const pageOptions=document.createElement('div');pageOptions.className='export-page-options';pageOptions.append(gridLabel,backgroundLabel);dialog.append(pageOptions);
     const compressionGroup=document.createElement('div');compressionGroup.className='export-compression';
-    const compressionLabel=document.createElement('label');compressionLabel.textContent=t('export.compression');compressionLabel.htmlFor='export-compression';
+    const compressionLabel=document.createElement('label');
+    compressionLabel.textContent=!hasInk?t('export.compression'):longestImage?t('export.shapeImageCompression'):t('export.shapeCompression');
+    compressionLabel.htmlFor='export-compression';
     const compressionValue=document.createElement('output');compressionValue.setAttribute('aria-live','polite');compressionLabel.append(compressionValue);
     const compression=document.createElement('input');compression.id='export-compression';compression.type='range';compression.min='0';compression.max=String(MAX_VECTOR_COMPRESSION);compression.step='1';compression.setAttribute('aria-label',t('export.compression'));
     const compressionEnds=document.createElement('div');compressionEnds.className='export-range-ends';
     for(const text of [t('export.0MoreDetail'),t('export.20SmallerFile')]){const span=document.createElement('span');span.textContent=text;compressionEnds.append(span);}
     compressionGroup.append(compressionLabel,compression,compressionEnds);dialog.append(compressionGroup);
     const geometryNote=document.createElement('p');geometryNote.className='export-description';dialog.append(geometryNote);
+    const ink=hasInk?inkControls(draft,events.signal):null;
+    if(ink){dialog.classList.add('with-ink');if(!hasOther)dialog.classList.add('ink-only');dialog.append(ink.group);}
     const images=longestImage?imageControls(draft,longestImage,events.signal):null;
     if(images){dialog.classList.add('with-images');dialog.append(images.group);}
     const widthLabel=document.createElement('label');widthLabel.textContent=t('export.widthPx');
@@ -168,15 +222,15 @@ export function chooseExport(width:number,height:number,selected:number,settings
     content.append(...dialog.childNodes);dialog.append(content);
     const sync=()=>{
       const f=draft.format,vector=f==='svg'||f==='pdf';
-      formats.select(f);versions.select(draft.svgVersion);images?.sync();
+      formats.select(f);versions.select(draft.svgVersion);images?.sync();ink?.sync();
       const originalPages=f==='pdf'&&pdfPages>0&&draft.pdf.layout==='pages',gridIncluded=exportHasGrid(draft,grid?.visible??false,pdfPages);
       ({width,height}=gridIncluded&&grid?grid:withoutGrid);
       includeGrid.disabled=!grid?.visible||originalPages;includeGrid.checked=gridIncluded;gridLabel.style.opacity=includeGrid.disabled?'.5':'';
       includeGrid.title=originalPages?t('export.gridUnavailableForPages'):!grid?.visible?t('export.theGridIsHiddenPressGOnThe'):'';
       widthSlider.max=widthNumber.max=String(rasterWidthLimit(width,height));
-      versionRow.hidden=svgOnly||f!=='svg';pdfLayout.label.hidden=f!=='pdf'||!pdfPages;
+      svgRow.hidden=f!=='svg';versionRow.hidden=svgOnly||f!=='svg';pdfLayout.label.hidden=f!=='pdf'||!pdfPages;
       backgroundLabel.hidden=f!=='svg';
-      compressionGroup.hidden=geometryNote.hidden=!vector;widthLabel.hidden=vector;jpegLabel.hidden=f!=='jpg';pngLabel.hidden=f!=='png';editLabel.hidden=svgoLabel.hidden=editingNote.hidden=f!=='svg';
+      compressionGroup.hidden=geometryNote.hidden=!vector||!hasOther;widthLabel.hidden=vector;jpegLabel.hidden=f!=='jpg';pngLabel.hidden=f!=='png';editLabel.hidden=svgoLabel.hidden=editingNote.hidden=f!=='svg';
       if(vector){
         const options=draft[f],level=vectorCompression(options),values=vectorOptions(options);
         compression.value=String(level);compressionValue.textContent=`${level} / ${MAX_VECTOR_COMPRESSION}`;

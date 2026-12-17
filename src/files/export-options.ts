@@ -1,18 +1,21 @@
 // Качество экспорта. SVG/PDF остаются векторными, растр обрабатывается только в копии.
 export type VectorQuality='maximum'|'high'|'compact';
+export type InkMode='pressure'|'mixed'|'per-stroke'|'uniform';
 export interface VectorOptions {
   quality:VectorQuality; compression?:number; precision?:number; tolerance?:number; compactThin?:boolean;
+  /** Видимые штрихи D/F в экспортной копии. Допуск и ширина — в единицах холста. */
+  inkMode?:InkMode; inkTolerance?:number; inkWidth?:number;
   /** Для каждого пропущенного параметра действует прежняя настройка по уровню сжатия. */
   imageMaxSide?:number; // Длинная сторона в пикселях, 0 — исходное разрешение.
   imageQuality?:number; // 10–100 %, 100 — кодирование без потерь.
 }
-export interface SvgExportOptions extends VectorOptions { editable:boolean; svgo?:boolean; grid?:'paths'; vectorMasks?:boolean }
+export interface SvgExportOptions extends VectorOptions { editable:boolean; svgo?:boolean; gzip?:boolean; grid?:'paths'; vectorMasks?:boolean }
 export interface RasterOptions { width:number; /** Только миграция прежнего размера до первого экспорта. */ scale?:number }
 export interface ExportSettings {
   format:'svg'|'pdf'|'png'|'jpg';
   includeGrid:boolean;
   svgWhiteBackground:boolean;
-  svg:VectorOptions & {editable:boolean;svgo:boolean};
+  svg:VectorOptions & {editable:boolean;svgo:boolean;gzip?:boolean};
   pdf:VectorOptions & {layout:'pages'|'sheet'};
   png:RasterOptions & {compression:number};
   jpg:RasterOptions & {quality:number};
@@ -26,6 +29,9 @@ export const DETAIL_LOSS_TOLERANCE=3;
 export const MAX_CONTOUR_TOLERANCE=14;
 export const MAX_VECTOR_COMPRESSION=20;
 export const MAX_IMAGE_SIDE=12000;
+export const MAX_INK_TOLERANCE=.5;
+export const MIN_INK_WIDTH=.1;
+export const MAX_INK_WIDTH=24;
 /** Старые допуски до 12 не меняются; новый край немного сильнее ослабляет защиту. */
 export const contourDetailLoss=(tolerance:number):number=>Math.min(1.1,Math.max(0,(tolerance-DETAIL_LOSS_TOLERANCE)/9));
 // Уровень сжатия — целое число, не пиксели. Положения бегунка равномерны;
@@ -39,13 +45,25 @@ export function vectorCompression(options:VectorOptions):number {
   for(let i=1;i<COMPRESSION_TOLERANCE.length;i++)if(Math.abs(COMPRESSION_TOLERANCE[i]-tolerance)<Math.abs(COMPRESSION_TOLERANCE[best]-tolerance))best=i;
   return best;
 }
-export function vectorOptions(options?:VectorOptions):{precision:number;tolerance:number;compactThin:boolean;quality:VectorQuality} {
+function validInkMode(value:unknown):value is InkMode {
+  return value==='pressure'||value==='mixed'||value==='per-stroke'||value==='uniform';
+}
+/** В старых профилях полей ещё нет. Явно передаём их при подтверждении экспорта. */
+export function inkOptions(options?:VectorOptions):{inkMode:InkMode;inkTolerance:number;inkWidth:number} {
+  const {inkMode,inkTolerance,inkWidth}=options??{};
+  return {
+    inkMode:validInkMode(inkMode)?inkMode:'pressure',
+    inkTolerance:typeof inkTolerance==='number'&&Number.isFinite(inkTolerance)?Math.max(0,Math.min(MAX_INK_TOLERANCE,inkTolerance)):.12,
+    inkWidth:typeof inkWidth==='number'&&Number.isFinite(inkWidth)?Math.max(MIN_INK_WIDTH,Math.min(MAX_INK_WIDTH,inkWidth)):2.9,
+  };
+}
+export function vectorOptions(options?:VectorOptions):{precision:number;tolerance:number;compactThin:boolean;quality:VectorQuality}&ReturnType<typeof inkOptions> {
   if(Number.isFinite(options?.compression)){
     const level=compressionLevel(options!.compression!);
-    return {precision:level===0?3:level<4?2:level<14?1:0,tolerance:COMPRESSION_TOLERANCE[level],compactThin:level>=5,quality:level===0?'maximum':level<4?'high':'compact'};
+    return {...inkOptions(options),precision:level===0?3:level<4?2:level<14?1:0,tolerance:COMPRESSION_TOLERANCE[level],compactThin:level>=5,quality:level===0?'maximum':level<4?'high':'compact'};
   }
   const preset=VECTOR_QUALITY[options?.quality??'maximum'];
-  return {precision:Number.isFinite(options?.precision)?Math.min(4,Math.max(0,Math.round(options!.precision!))):preset.precision,
+  return {...inkOptions(options),precision:Number.isFinite(options?.precision)?Math.min(4,Math.max(0,Math.round(options!.precision!))):preset.precision,
     tolerance:Number.isFinite(options?.tolerance)?Math.min(MAX_CONTOUR_TOLERANCE,Math.max(0,options!.tolerance!)):preset.tolerance,
     compactThin:options?.compactThin===true,quality:options?.quality??'maximum'};
 }
@@ -63,20 +81,25 @@ export function normalizeExportSettings(settings:ExportSettings,raw?:unknown):vo
   for(const field of ['svg','pdf'] as const)if(!Object.hasOwn(VECTOR_QUALITY,settings[field].quality))settings[field].quality='maximum';
   for(const field of ['svg','pdf'] as const){
     const source=raw&&typeof raw==='object'?(raw as Record<string,unknown>)[field]:undefined;
-    const compression=source&&typeof source==='object'?(source as Record<string,unknown>).compression:undefined;
+    const saved=source&&typeof source==='object'?source as Record<string,unknown>:{};
+    if(field==='svg'&&typeof saved.gzip==='boolean')settings.svg.gzip=saved.gzip;
+    if(validInkMode(saved.inkMode))settings[field].inkMode=saved.inkMode;
+    const compression=saved.compression;
     if(typeof compression==='number'&&Number.isFinite(compression))settings[field].compression=compressionLevel(compression);
     else delete settings[field].compression;
     for(const key of ['imageMaxSide','imageQuality'] as const){
-      const value=source&&typeof source==='object'?(source as Record<string,unknown>)[key]:undefined;
+      const value=saved[key];
       if(typeof value!=='number'||!Number.isFinite(value))delete settings[field][key];
       else settings[field][key]=key==='imageMaxSide'?Math.round(Math.max(0,Math.min(MAX_IMAGE_SIDE,value))):Math.round(Math.max(10,Math.min(100,value)));
     }
-    if(source&&typeof source==='object'&&(source as Record<string,unknown>).compactThin===true)settings[field].compactThin=true;
+    if(saved.compactThin===true)settings[field].compactThin=true;
     else delete settings[field].compactThin;
-    if(source&&typeof source==='object')for(const key of ['precision','tolerance'] as const){
-      const value=(source as Record<string,unknown>)[key];if(typeof value==='number'&&Number.isFinite(value))settings[field][key]=value;
+    const numericKeys=['precision','tolerance','inkWidth','inkTolerance'] as const;
+    for(const key of numericKeys){
+      const value=saved[key];if(typeof value==='number'&&Number.isFinite(value))settings[field][key]=value;
     }
-    const values=vectorOptions(settings[field]);for(const key of ['precision','tolerance'] as const)if(settings[field][key]!==undefined)settings[field][key]=values[key];
+    const values=vectorOptions(settings[field]);
+    for(const key of numericKeys)if(settings[field][key]!==undefined)settings[field][key]=values[key];
   }
   for(const field of ['png','jpg'] as const){
     const options=settings[field];options.width=Math.round(Math.max(0,Math.min(12000,options.width)));

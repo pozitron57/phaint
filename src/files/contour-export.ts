@@ -4,7 +4,7 @@
 // выше 3 px их защита ослабляется постепенно, только в экспортной копии.
 import type { Loops } from '../core/outline.ts';
 import ClipperLib from 'clipper-lib';
-import {fitContour,curvesSvg,type Curve} from './contour-fit.ts';
+import {fitContour,fitInkContour,curvesSvg,type Curve} from './contour-fit.ts';
 import {widthLimit,protectGaps} from './contour-limits.ts';
 import {contourDetailLoss} from './export-options.ts';
 
@@ -12,11 +12,12 @@ function distance2(x:number,y:number,ax:number,ay:number,bx:number,by:number):nu
   const dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1)));
   return (x-ax-t*dx)**2+(y-ay-t*dy)**2;
 }
-function flattenContour(loop:Float32Array,errorAt:(x:number,y:number)=>number):number[] {
+function flattenContour(loop:Float32Array,errorAt:(x:number,y:number)=>number,maxPoints=Infinity):number[] {
   const n=loop.length/2;if(n<3)return [];
   let x=(loop[0]+loop[loop.length-2])/2,y=(loop[1]+loop[loop.length-1])/2;
   const points:number[]=[x,y];
   const flatten=(ax:number,ay:number,cx:number,cy:number,bx:number,by:number,depth=0):void=>{
+    if(points.length/2>maxPoints)return;
     const allowed=Math.min(errorAt(ax,ay),errorAt(cx,cy),errorAt(bx,by));
     // Выпуклость расстояния до отрезка даёт предел 2t(1−t)·distance(control, chord).
     const error=Math.sqrt(distance2(cx,cy,ax,ay,bx,by))/2;
@@ -30,13 +31,22 @@ function flattenContour(loop:Float32Array,errorAt:(x:number,y:number)=>number):n
     const j=(i+1)%n,cx=loop[2*i],cy=loop[2*i+1],bx=(cx+loop[2*j])/2,by=(cy+loop[2*j+1])/2;
     flatten(x,y,cx,cy,bx,by);x=bx;y=by;
   }
-  if(Math.hypot(points[0]-points.at(-2)!,points[1]-points.at(-1)!)<1e-9)points.splice(-2);
+  if(points.length/2<=maxPoints&&Math.hypot(points[0]-points.at(-2)!,points[1]-points.at(-1)!)<1e-9)points.splice(-2);
   return points;
 }
-export function contourCurves(loops:Loops,tolerance:number,pts?:Float32Array,compactThin=false,detailLoss=contourDetailLoss(tolerance)):Curve[][] {
+export function contourCurves(loops:Loops,tolerance:number,pts?:Float32Array,compactThin=false,detailLoss=contourDetailLoss(tolerance),shorten=false):Curve[][] {
   const limit=widthLimit(pts,tolerance,compactThin,detailLoss);
   const errorAt=(x:number,y:number)=>Math.min(.005,limit(x,y)*.06);
-  const polygons=loops.map(loop=>flattenContour(loop,errorAt)).filter(p=>p.length>=6);
+  const polygons:number[][]=[];
+  // При аномальном растяжении или множестве пересечений исходный контур дешевле.
+  let remaining=shorten?32768:Infinity;
+  for(const loop of loops){
+    const p=flattenContour(loop,errorAt,remaining);
+    if(shorten&&p.length<6)return [];
+    if(p.length>=6)polygons.push(p);
+    remaining-=p.length/2;
+    if(remaining<0)return [];
+  }
   // Ручка закрывает тесные завитки перекрывающимися дисками. Их внутренние границы
   // не видны: объединение внутри одного штриха убирает большую часть записи.
   let max=1;for(const p of polygons)for(const v of p)max=Math.max(max,Math.abs(v));
@@ -45,7 +55,7 @@ export function contourCurves(loops:Loops,tolerance:number,pts?:Float32Array,com
   if(polygons.length&&scale*tolerance>100){
     merged=unionPolygons(polygons,scale,true)??polygons;
   }
-  return protectGaps(merged,limit,detailLoss).map(fitContour);
+  return protectGaps(merged,limit,detailLoss).map(shorten?fitInkContour:fitContour);
 }
 
 function unionPaths(paths:ClipperLib.Paths,checkWinding=false):ClipperLib.Paths|undefined {

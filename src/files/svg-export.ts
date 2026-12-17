@@ -32,7 +32,8 @@ export async function serializeSvg(data:DocumentData,editable:boolean):Promise<S
     // Передаём только id отдельных импортированных контуров, пока SVGO их не удалил.
     const imported=new Set<string>();
     for(const o of data.objects)if(o.kind==='vector'&&!o.native&&!o.marker)imported.add(prefix+o.id);
-    return optimizeSvg(artwork,precision,tolerance>0,finish,imported);
+    const preserveGeometry=tolerance>0||options.inkMode!==undefined||options.inkTolerance!==undefined||options.inkWidth!==undefined;
+    return optimizeSvg(artwork,precision,preserveGeometry,finish,imported);
   }catch(e){
     const text=finish(artwork);
     return {text,processing:{name:'SVGO',before:utf8Size(text),after:null,used:false,error:e instanceof Error?e.message:String(e)}};

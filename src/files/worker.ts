@@ -5,12 +5,25 @@ import { decodeData, encodeData, nativeSvgData, type DocumentData } from './code
 import { recompressPng } from './png-compression.ts';
 import { serializeSvg } from './svg-export.ts';
 import { utf8Size } from './file-stats.ts';
+import { encodeSvgz,decodeSvgz } from './svgz.ts';
+import { encodePhaint,decodePhaint } from './phaint.ts';
+import { phaintPng } from './phaint-png.ts';
 
 interface Job { id: number; kind: string; data: DocumentData; stream: boolean }
 const jobs = new Map<number, Job>();
 const acknowledgements = new Map<number, { resolve(): void; reject(error: Error): void }>();
 async function run(id: number, kind: string, data: unknown, stream = false): Promise<void> {
   try {
+    if(kind==='open-phaint'||kind==='open-svgz'){
+      const result=kind==='open-phaint'?await decodePhaint(data as Uint8Array,phaintPng):await decodeSvgz(data as Uint8Array);
+      self.postMessage({id,result});return;
+    }
+    if(kind==='phaint'||kind==='svgz'){
+      const doc=data as DocumentData;
+      const svg=kind==='svgz'?await serializeSvg(doc,true):undefined;
+      const bytes=svg?await encodeSvgz(svg.text):await encodePhaint(doc,phaintPng);
+      self.postMessage({id,result:{bytes,processing:svg?.processing}},{transfer:[bytes.buffer]});return;
+    }
     if(kind==='pdf-pages'){
       const {readPdfArtwork}=await import('./pdf-svg.ts');
       self.postMessage({id,result:readPdfArtwork(data as Uint8Array)});return;

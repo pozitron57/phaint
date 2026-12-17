@@ -5,6 +5,7 @@ app.settings.snapToGrid=false;app.settings.grid.enabled=app.settings.grid.save=t
 app.view.restore({x:app.view.width/app.view.dpr/2,y:app.view.height/app.view.dpr/2,scale:1,rotSteps:0});
 app.selectTool('pen',false);
 await test.pen(Array.from({length:180},(_,i)=>[50+i*2,150+Math.sin(i*.05)*45,.1+.65*Math.sin(i/180*Math.PI)]),0);
+app.selectTool('line',false);await test.pen([[50,240,.5],[410,240,.5]],1);
 const data=app.files.snapshot(),original=await app.files.worker.run('svg',data),objects=[...app.doc.values()];
 const start=async(format,name)=>{
  await native.testFiles('choices',{choices:{saves:[name]}});const pending=app.files.export(),dialog=document.querySelector('.export-dialog');
@@ -28,9 +29,9 @@ for(let i=0;i<=20;i++){
  assert(Number(slider.value)===i&&output.textContent===`${i} / 20`,'равные расстояния дают целые значения: '+i);
 }
 fire('pointerup',rect.right-8,rect.top-80);
-assert(slider.getAttribute('aria-valuetext').includes('с потерями')&&job.dialog.textContent.includes('Сжатие с потерями:'),'верх шкалы объясняет потери');
+assert(slider.getAttribute('aria-valuetext').includes('с потерями')&&job.dialog.textContent.includes('Сжатие с потерями'),'верх шкалы объясняет потери');
 await test.frames(3);await test.shot('settings');
-set(job.dialog,3);assert(!job.dialog.textContent.includes('Сжатие с потерями:'),'малое сжатие сохраняет точный режим');
+set(job.dialog,3);assert(!job.dialog.textContent.includes('Сжатие с потерями'),'малое сжатие сохраняет точный режим');
 set(job.dialog,20);slider.focus();slider.dispatchEvent(new KeyboardEvent('keydown',{code:'Enter',key:'Enter',bubbles:true,cancelable:true}));
 assert(await job.pending&&app.settings.export.svg.compression===20,'Enter подтверждает положение бегунка');
 const svg=await native.testFiles('read',{name:'безье.svg'}),restored=await app.files.worker.run('native',svg);
@@ -44,6 +45,7 @@ job=await start('png','растр.png');assert(job.dialog.querySelector('.export
 assert(await app.files.worker.run('svg',app.files.snapshot())===original&&objects.every(o=>app.doc.get(o.id)===o),'экспорт не меняет рисунок и обычное сохранение');
 app.selectTool('select',false);app.selection.show(objects[0]);await native.testFiles('choices',{choices:{saves:[]}});
 const saving=app.files.save(),dialog=document.querySelector('.export-dialog');
+assert(dialog.querySelector('.export-compression').hidden&&!dialog.querySelector('.export-ink').hidden,'для рукописи без фигур нужен только допуск Безье');
 assert(dialog.querySelector('[data-format="svg"]').getAttribute('aria-checked')==='true'&&[...dialog.querySelectorAll('[data-format]')].filter(b=>b.disabled).length===3,'сохранение выделения ограничено SVG');
 dialog.querySelector('.export-cancel').click();assert(!await saving,'отмена выделения');
 const path=await native.testFiles('prepare',{name:'проверка.pdf',text:''});

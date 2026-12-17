@@ -17,7 +17,7 @@ import { exportSize } from './codec.ts';
 import { browserPdf, chooseExport, rasterExport, type ExportChoice } from './export.ts';
 import { VECTOR_QUALITY, vectorOptions, matrixScale, exportHasGrid } from './export-options.ts';
 import type { FileWriteStats, LastFileWrite, SvgFileResult } from './file-stats.ts';
-import { preferredExport } from './names.ts';
+import { preferredExport,workingFormat } from './names.ts';
 import { openImage } from './image-import.ts';
 import { PdfView } from './pdf-view.ts';
 import type { PdfSource, PdfExportRequest, PdfLayer, PdfPaper, PdfPaperExport } from './pdf-types.ts';
@@ -71,7 +71,12 @@ export class DocumentSession {
       else if (command === 'export') void this.export();
       else void this.save(command === 'saveAs');
     });
-    this.ready = this.initialize();
+    this.ready = this.initialize().then(async()=>{
+      try{
+        const initial=await app.platform.files.initialFile?.();
+        if(initial)await this.open(false,initial);
+      }catch(error){await app.platform.files.error(error instanceof Error?error.message:String(error));}
+    });
   }
 
   get name(): string { return this.file?.name ?? t('file.untitled'); }
@@ -179,14 +184,19 @@ export class DocumentSession {
   private async exportData(data:DocumentData,selected:number,svgOnly=false):Promise<boolean> {
     const scope = selected ? 'selection' : 'drawing';
     const {settings}=this.app;
+    const previous=this.exportFormats[scope];
+    const preferred=previous??preferredExport(this.file?.name,settings.export.format);
     const initial={...settings.export,svgVersion:svgOnly?settings.saveSvgVersion:settings.svgVersion,
-      format:this.exportFormats[scope] ?? preferredExport(this.file?.name,settings.export.format)};
+      svg:!svgOnly&&(previous==='svgz'||previous==='svg')?{...settings.export.svg,gzip:previous==='svgz'}:settings.export.svg,
+      format:preferred==='svgz'?'svg' as const:preferred};
     const pageCount=data.pdf?data.objects.filter(isPdfPage).length:data.pdfPaper?.length??0;
     const pdfPages=this.app.platform.files.annotatedPdf?pageCount:0;
     const withoutGrid=exportSize({...data,grid:{...data.grid,save:false}}),withGrid=exportSize({...data,grid:{...data.grid,save:true}});
     let longestImage=0;
     for(const o of data.objects)if(o.kind==='image'&&!o.pdfPage)longestImage=Math.max(longestImage,Math.max(o.width,o.height)*matrixScale(o.matrix));
-    const choice=await chooseExport(withoutGrid.width,withoutGrid.height,selected,initial,svgOnly,{visible:data.grid.enabled,...withGrid},pdfPages,!!data.pdf&&pdfPages>0,longestImage);
+    const ink=(o:Obj)=>o.kind==='stroke'&&!o.shape&&!o.marker;
+    const hasInk=data.objects.some(ink),hasOther=!hasInk||data.objects.some(o=>!ink(o));
+    const choice=await chooseExport(withoutGrid.width,withoutGrid.height,selected,initial,svgOnly,{visible:data.grid.enabled,...withGrid},pdfPages,!!data.pdf&&pdfPages>0,longestImage,hasInk,hasOther);
     if(!choice)return false;
     data={...data,whiteBackground:choice.format==='svg'&&choice.svgWhiteBackground,grid:{...data.grid,save:exportHasGrid(choice,data.grid.enabled,pdfPages)}};
     const {width,height}=exportSize(data);
@@ -201,8 +211,9 @@ export class DocumentSession {
       });
       await this.rememberExport(choice,svgOnly);return true;
     }
-    const file = svgOnly ? await api.chooseSave(this.file, true, true)
-      : await api.chooseExport(this.file, format, !!selected, this.exportTargets[scope]);
+    const extension=format==='svg'&&choice.svg.gzip?'svgz':format;
+    const file = svgOnly ? await api.chooseSave(this.file, true, true, false, extension==='svgz')
+      : await api.chooseExport(this.file, extension, !!selected, this.exportTargets[scope]);
     if (!file) return false;
     return this.process(t('file.exporting'), async op => {
       if(data.pdf&&format!=='svg'&&(format!=='pdf'||!api.annotatedPdf)){
@@ -227,7 +238,7 @@ export class DocumentSession {
       }
       if (!svgOnly) {
         this.exportTargets[scope] = file;
-        this.exportFormats[scope] = format;
+        this.exportFormats[scope] = extension;
         if (this.file) await this.persistExport(this.file, !!selected, file);
       }
       this.lastWrite={...stats,name:file.name,action:'export'};
@@ -306,6 +317,12 @@ export class DocumentSession {
   }
   private async write(file:FileRef,data:DocumentData,op:FileProcessing):Promise<FileWriteStats> {
     const api = this.app.platform.files;
+    const format=workingFormat(file.name);
+    if(format==='phaint'||format==='svgz'){
+      const {bytes,processing}=await op.worker.run<{bytes:Uint8Array;processing?:FileWriteStats['processing']}>(format,data,op.signal);
+      op.seal();await api.writeBinary(file,bytes);
+      return {bytes:bytes.byteLength,processing};
+    }
     if (api.beginWrite) {
       const ticket = await api.beginWrite(file);
       try {
@@ -338,10 +355,11 @@ export class DocumentSession {
     try{await this.app.platform.files.remember?.({handle:file.handle,name:file.name},action);}catch(error){console.warn(t('debug.recentFile',{error:String(error)}));}
   }
 
-  open(recent=false): Promise<boolean> {
+  open(recent=false,initial?:FileRef): Promise<boolean> {
     return this.run(async () => {
       const api=this.app.platform.files;let file:OpenFile|null;
-      if(recent){
+      if(initial&&api.read)file=await api.read(initial);
+      else if(recent){
         if(!api.recent||!api.read){this.app.hud.toast(t('file.useCmdOToChooseAFileIn'));return false;}
         const ref=await api.recent();
         if(!ref){this.app.hud.toast(t('file.noRecentFileYetOpenOrSaveA'));return false;}
@@ -365,7 +383,13 @@ export class DocumentSession {
             data=await openPdf(file.bytes,file.name,settings.grid,w,h,text=>op.update(text),op.signal);
           }
         }else if(file.type==='image')data=await openImage(file.bytes,file.mime,settings.grid,w,h,op.signal);
-        else data=await openSvg(file.text,op.worker,settings.grid,w,h,{signal:op.signal});
+        else if(file.type==='phaint'){
+          data=await op.worker.run<DocumentData>('open-phaint',file.bytes,op.signal);
+          await sanitizeSvgObjects(data.objects,op.signal);
+        }else{
+          const text=file.type==='svgz'?await op.worker.run<string>('open-svgz',file.bytes,op.signal):file.text;
+          data=await openSvg(text,op.worker,settings.grid,w,h,{signal:op.signal});
+        }
         await prepareObjects(data.objects,op.signal);
         return data;
       });
@@ -373,7 +397,7 @@ export class DocumentSession {
       await this.clearRecovery();
       const ref = {handle:file.handle,name:file.name};
       this.replace(data, ref, false);
-      if((file.type==='svg'||pdfMode==='originals')&&data.objects.length>1)this.app.renderer.presentTogether();
+      if((workingFormat(file.name)||pdfMode==='originals')&&data.objects.length>1)this.app.renderer.presentTogether();
       this.exportFormats = await this.readExportFormats(ref);
       await this.rememberFile(file,'open');
       return true;

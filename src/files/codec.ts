@@ -14,6 +14,7 @@ import { polygonArea, insideClip, withClipBounds } from '../core/clip.ts';
 import { gridSvg } from './grid-svg.ts';
 import { matrixScale, vectorOptions, contourDetailLoss, type SvgExportOptions } from './export-options.ts';
 import { compactContours, inkBoundary, retracesInk } from './contour-export.ts';
+import { inkExporter } from './ink-export.ts';
 import { packInkPoints, unpackInkPoints } from './ink-points.ts';
 import { utf8Size } from './file-stats.ts';
 import type { PdfPaper, PdfSource } from './pdf-types.ts';
@@ -128,11 +129,22 @@ function packedAxes(objects:Obj[]):Map<number,string> {
   return axes;
 }
 
-function metadataJson(data:DocumentData,references:boolean,vectorPrefix:string,axes:Map<number,string>|undefined,images=sharedImages(data.objects),preciseMarkers?:Map<number,string>):string {
+/** В .phaint все оси, включая маркеры и фигуры, пишутся в общий двоичный блок.
+ * В описании остаётся число троек. Никаких промежуточных строк base64 для них. */
+export function phaintManifest(data:DocumentData) {
+  return documentFields(data,false,'phaint-','binary');
+}
+
+function metadataJson(...args:Parameters<typeof documentFields>):string {
+  return JSON.stringify(documentFields(...args));
+}
+
+function documentFields(data:DocumentData,references:boolean,vectorPrefix:string,axes:Map<number,string>|undefined|'binary',images=sharedImages(data.objects),preciseMarkers?:Map<number,string>) {
   let version=dataVersion(data);
   const objects=data.objects.map(o=>{
     const {bbox,...fields}=o;
     if(o.kind==='stroke'){
+      if(axes==='binary')return {...fields,pts:o.pts.length/3};
       // Старый SVG может содержать ось, построенную по другим правилам. Сокращаем
       // запись только при точном совпадении всех Float32, включая толщину.
       if(o.shape&&o.pts.length>15){
@@ -164,8 +176,8 @@ function metadataJson(data:DocumentData,references:boolean,vectorPrefix:string,a
     }
     return {...fields,source:references?undefined:o.source,asset:references?(owner?.id??o.id):undefined};
   });
-  return JSON.stringify({version,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,pdfPaper:data.pdfPaper,whiteBackground:data.whiteBackground||undefined,
-    vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,objects});
+  return {version,grid:data.grid,view:data.view,baseScale:data.baseScale,emptyBounds:data.emptyBounds,pdf:data.pdf,pdfPaper:data.pdfPaper,whiteBackground:data.whiteBackground||undefined,
+    vectorPrefix:references&&vectorPrefix!=='phaint-'?vectorPrefix:undefined,objects};
 }
 
 function finite(v: unknown, min = -1e12, max = 1e12): number {
@@ -187,7 +199,8 @@ export function decodeData(text: string): DocumentData {
   return readDocument(object(JSON.parse(text)));
 }
 
-function readDocument(raw:Record<string,unknown>):DocumentData {
+/** Единая проверка восстановленных полей SVG, резервной копии и .phaint. */
+export function readDocument(raw:Record<string,unknown>):DocumentData {
   const version = raw.version;
   if (typeof version!=='number'||!Number.isInteger(version)||version<1||version>19) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
@@ -262,7 +275,8 @@ function readDocument(raw:Record<string,unknown>):DocumentData {
         }
       }
       let pts:Float32Array;
-      if(typeof o.pts==='string')pts=decodePoints(o.pts);
+      if(o.pts instanceof Float32Array&&o.pts.length&&o.pts.length%3===0)pts=o.pts;
+      else if(typeof o.pts==='string')pts=decodePoints(o.pts);
       else if(version>=18&&typeof o.ink==='string'&&!extra.shape&&!extra.marker){
         const count=finite(o.samples,1,Math.floor((MAX_FILE_BYTES-pointBytes)/16));
         if(!Number.isInteger(count)||o.ink.length>count*16)throw new Error(t('error.pointLimit'));
@@ -449,10 +463,15 @@ export async function svgArtwork(data:DocumentData,precision:number) {
     parts.push('</defs>');
   }
   const erase=data.exportOptions?.vectorMasks?vectorErasedSvg:maskedSvg;
-  const areaTransform=area?` transform="${transform(area.matrix,exportPrecision)}"`:'';
+  const opt=data.exportOptions;
+  const ink=!data.rasterOutput&&opt&&(opt.inkMode!==undefined||opt.inkTolerance!==undefined||opt.inkWidth!==undefined)
+    ?inkExporter(options,matrixScale(area?.matrix),loopsToSvg):undefined;
+  const areaTransform=area?` transform="${transform(area.matrix,ink?undefined:exportPrecision)}"`:'';
   if(area)parts.push(`<g${areaTransform}>`);
   let vectorTransform:string|null=null;
   const closeVectors=()=>{if(vectorTransform!==null){parts.push('</g>');vectorTransform=null;}};
+  let inkStyle='';
+  const closeInk=()=>{if(inkStyle){parts.push('</g>');inkStyle='';}};
   const grid=data.grid.enabled&&data.grid.save
     ?`<g data-phaint-layer="grid"${areaTransform}>${gridSvg(area?.bounds??{minX:x,minY:y,maxX:x+width,maxY:y+height},data.grid.step,`${prefix}grid`,data.exportOptions?.grid==='paths')}</g>\n`:'';
   let openGroups:readonly string[]=[];
@@ -460,7 +479,7 @@ export async function svgArtwork(data:DocumentData,precision:number) {
     let common=0;
     while(common<openGroups.length&&common<groups.length&&openGroups[common]===groups[common])common++;
     if(common===openGroups.length&&common===groups.length)return;
-    closeVectors();
+    closeVectors();closeInk();
     parts.push('</g>'.repeat(openGroups.length-common),'<g>'.repeat(groups.length-common));
     openGroups=groups;
   };
@@ -470,6 +489,29 @@ export async function svgArtwork(data:DocumentData,precision:number) {
   for (const o of [...data.objects].sort((a,b) => a.z-b.z)) {
     if(o.groups||openGroups.length)setGroups(o.groups??[]);
     if(o.kind!=='vector')closeVectors();
+    if(ink&&o.kind==='stroke'&&!o.shape&&!o.marker){
+      const {d,width,units,world,pad}=ink(o);
+      if(!d)continue;
+      const color=esc(o.color);
+      const paint=width===undefined?`fill="${color}"`:`fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round"`;
+      const weight=width===undefined?'':` stroke-width="${Number((width*units).toFixed(6))||width*units}"`;
+      const local=units===1?'':` transform="scale(${1/units})"`;
+      if(world){
+        // Общие атрибуты только соседних путей. Заливки штрихов не объединяются.
+        const uniform=options.inkMode==='uniform',style=paint+(uniform?weight:'')+local;
+        if(style!==inkStyle){closeInk();parts.push(`<g ${style}>`);inkStyle=style;}
+        parts.push(`<path${uniform?'':weight} d="${d}"/>`);
+      }else{
+        closeInk();
+        const pose=o.matrix?transform(objectMatrix(o)):`translate(${o.ox} ${o.oy})`;
+        const path=`<path ${paint}${weight}${local} d="${d}"/>`;
+        const b=strokeBBox(0,0,o.pts);
+        const body=erase(path,b.maxX-b.minX+2*pad,b.maxY-b.minY+2*pad,o.erasures,`${prefix}mask-${o.id}`,b.minX-pad,b.minY-pad,matrixScale(o.matrix));
+        parts.push(`<g${o.opacity===undefined?'':` opacity="${o.opacity}"`} transform="${pose}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
+      }
+      continue;
+    }
+    closeInk();
     if (o.kind === 'stroke') {
       const scale=matrixScale(o.matrix)||1,digits=Math.min(8,precision+Math.max(0,Math.ceil(Math.log10(scale))));
       const tolerance=options.tolerance;
@@ -533,7 +575,7 @@ export async function svgArtwork(data:DocumentData,precision:number) {
       parts.push(`<g${o.kind==='svg'&&o.multiply?multiplyStyle:''} transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
     }
   }
-  closeVectors();
+  closeVectors();closeInk();
   setGroups([]);
   if(area)parts.push('</g>');
   const background=data.whiteBackground

@@ -282,8 +282,10 @@ input[type='range'] {
 .pdf-mode span { display:block; margin-top:3px; font-size:12px; line-height:1.4; }
 .svg-save-dialog label { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
 /* Высота самого полного SVG-варианта; на маленьком экране прокручивается содержимое. */
-.export-dialog { width:430px; max-width:calc(100vw - 32px); height:588px; max-height:calc(100vh - 32px); overflow:hidden; }
-.export-dialog.with-images { height:676px; }
+.export-dialog { width:430px; max-width:calc(100vw - 32px); height:calc(588px + var(--images-height,0px) + var(--ink-height,0px)); max-height:calc(100vh - 32px); overflow:hidden; }
+.export-dialog.with-images { --images-height:88px; }
+.export-dialog.with-ink { --ink-height:116px; }
+.export-dialog.ink-only { --ink-height:12px; }
 .export-dialog[open] { display:flex; flex-direction:column; }
 .export-content { flex:1; min-height:0; overflow:auto; }
 .export-actions { display:flex; flex:none; gap:8px; padding-top:8px; }
@@ -304,8 +306,14 @@ input[type='range'] {
 .export-compression output { font-variant-numeric:tabular-nums; }
 .export-compression input[type=range] { width:100%; margin:2px 0; }
 .export-range-ends { display:flex; justify-content:space-between; color:var(--ui-muted); font-size:12px; }
-.export-images { min-width:0; margin:8px 0; border:solid var(--ui-border); border-width:1px 0; padding:4px 0 8px; }
-.export-images legend { font-weight:600; padding:0 8px 0 0; }
+.export-images,.export-ink { min-width:0; margin:8px 0; border:solid var(--ui-border); border-width:1px 0; padding:4px 0 8px; }
+.export-ink:has(+ .export-images) { border-bottom:0; padding-bottom:0; }
+.export-dialog legend { font-weight:600; padding:0 8px 0 0; }
+.export-ink label { display:grid; grid-template-columns:116px minmax(0,1fr) 64px; gap:6px; margin:6px 0; }
+.export-ink select { grid-column:2 / -1; min-width:0; font:inherit; }
+.export-ink input { min-width:0; }
+.export-ink output { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.export-ink-hint { margin:6px 0 0; }
 .export-images > div { display:grid; grid-template-columns:116px minmax(0,1fr) 76px auto; align-items:center; gap:6px; }
 .export-images label { margin:3px 0; gap:4px; }
 .export-images input[type=range] { min-width:0; }
@@ -314,8 +322,10 @@ input[type='range'] {
 .export-page-options { display:flex; flex-wrap:wrap; gap:6px 16px; margin:12px 0; }
 .export-page-options label { margin:0; }
 .export-description[hidden] { display:none; }
-.export-description { color:var(--ui-muted); font-size:13px; }
-.with-images .export-description { margin:8px 0; }
+.export-description,.export-ink-hint { color:var(--ui-muted); font-size:13px; }
+.with-images .export-description,.with-ink .export-description { margin:8px 0; }
+.with-ink .export-editable { margin:8px 0; }
+.with-ink .export-page-options label { margin:0; }
 
 /* Быстрый выбор цвета: вне рабочей области под пером, доступен и в полном экране. */
 .palette {
@@ -482,7 +492,10 @@ input[type='range'] {
 .export-option-buttons button[aria-checked=true] { background:#3266ad; border-color:#3266ad; color:white; }
 .export-option-buttons button:disabled { opacity:.35; cursor:default; }
 .export-option-buttons button:focus-visible { outline:2px solid #3266ad; outline-offset:2px; }
-.export-version { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:12px 0; }
+.export-svg,.export-version { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 16px; }
+.export-svg { margin:12px 0; }
+.export-svg .export-editable { margin:0; }
+.export-version { flex:1; }
 .export-version .export-option-buttons { min-width:160px; }
 .export-version button { padding:5px 10px; }
 .file-progress {

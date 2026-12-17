@@ -26,7 +26,7 @@ try {
   run('start-fullscreen',['--size=520x650']);
   run('color-cycle',['--size=520x650']);
   run('stationary-cursor', [], false, 'test/offscreen-cursor.cjs');
-  run('marker-first');run('marker-file');await verifyVectorPdf(run('ink-export').path,2);
+  run('marker-first');run('marker-file');run('phaint');await verifyVectorPdf(run('ink-export').path,2);
   run('pv');run('rectangle');run('rectangle-snap');run('ellipse');run('cell-snap');run('snap-pause');
   run('eraser-redraw'); run('vector-eraser');
   run('width'); run('pen-range');

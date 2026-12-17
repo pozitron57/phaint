@@ -3,7 +3,8 @@ import { currentLanguage, t } from '../core/language.ts';
 import type { DocumentData } from './codec.ts';
 import type { FileWriteStats } from './file-stats.ts';
 import { cancelled, checkCancelled } from '../core/cancel.ts';
-type Kind = 'svg' | 'svg-file' | 'visual' | 'recovery' | 'decode' | 'native' | 'png' | 'erase' | 'pdf-pages';
+type Kind = 'svg' | 'svg-file' | 'visual' | 'recovery' | 'decode' | 'native' | 'png' | 'erase' | 'pdf-pages'
+  | 'phaint' | 'svgz' | 'open-phaint' | 'open-svgz';
 interface Pending { resolve(value: unknown): void; reject(error: Error): void; clean(): void; chunk?: (data: Uint8Array) => Promise<void> }
 
 export class DocumentWorker {
@@ -63,7 +64,7 @@ export class DocumentWorker {
   }
 
   private async send(worker: Worker, id: number, kind: Kind, data: unknown, stream: boolean): Promise<void> {
-    if ((kind === 'svg' || kind === 'svg-file' || kind === 'visual' || kind === 'recovery') && (data as DocumentData).objects.length > 256) {
+    if (['svg','svg-file','svgz','phaint','visual','recovery'].includes(kind) && (data as DocumentData).objects.length > 256) {
       const { objects, ...fields } = data as DocumentData;
       worker.postMessage({ id, kind, language:currentLanguage(), phase: 'start', data: fields, stream });
       for (let at = 0; at < objects.length; at += 256) {

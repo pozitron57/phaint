@@ -46,14 +46,14 @@ function quadratic(c:Curve,p:ContourPoint[],a:number,b:number,u:number[]):Curve 
   return {...c,p1:mix(c.p0,q,2/3),p2:mix(c.p3,q,2/3),quadratic:q};
 }
 /** Сопоставление целых дуг, а не только отсчётов: каждый участок остаётся в своей трубке. */
-function error(c:Curve,p:ContourPoint[],a:number,b:number,u:number[]):{ratio:number;split:number} {
+function error(c:Curve,p:ContourPoint[],a:number,b:number,u:number[],stopAbove=Infinity):{ratio:number;split:number} {
   let ratio=0,split=(a+b)>>1;
   for(let i=a;i<b;i++){
     const part=curvePart(c,u[i-a],u[i+1-a]),start=p[i],end=p[i+1],limit=Math.min(start.tolerance,end.tolerance)*.72;
     const source=[start,mix(start,end,1/3),mix(start,end,2/3),end],target=[part.p0,part.p1,part.p2,part.p3];
     for(let k=0;k<4;k++){
       const r=Math.hypot(source[k].x-target[k].x,source[k].y-target[k].y)/Math.max(1e-12,limit);
-      if(r>ratio){ratio=r;split=Math.max(a+1,Math.min(b-1,i+(k>1?1:0)));}
+      if(r>ratio){ratio=r;split=Math.max(a+1,Math.min(b-1,i+(k>1?1:0)));if(ratio>stopAbove)return {ratio,split};}
     }
   }
   return {ratio,split};
@@ -68,7 +68,86 @@ function reparameterize(c:Curve,p:ContourPoint[],a:number,b:number,u:number[]):n
   }
   result.push(1);return result;
 }
-export function fitContour(points:ContourPoint[]):Curve[] {
+/** На пологой дуге разрешаем контрольным точкам менять направление касательных.
+ * Метод наименьших квадратов по x и y даёт две системы с одной матрицей. */
+function freeCubic(c:Curve,p:ContourPoint[],a:number,b:number,u:number[]):Curve|undefined {
+  let aa=0,ab=0,bb=0,ax=0,ay=0,bx=0,by=0;
+  for(let i=a+1;i<b;i++){
+    const t=u[i-a],s=1-t,l=3*s*s*t,r=3*s*t*t;
+    const x=p[i].x-s*s*s*c.p0.x-t*t*t*c.p3.x,y=p[i].y-s*s*s*c.p0.y-t*t*t*c.p3.y;
+    aa+=l*l;ab+=l*r;bb+=r*r;ax+=l*x;ay+=l*y;bx+=r*x;by+=r*y;
+  }
+  const det=aa*bb-ab*ab;if(det<=1e-8)return;
+  return {...c,p1:point((ax*bb-ab*bx)/det,(ay*bb-ab*by)/det),p2:point((aa*bx-ab*ax)/det,(aa*by-ab*ay)/det)};
+}
+
+function straight(p0:ContourPoint,p3:ContourPoint,tolerance:number):Curve {
+  return {p0,p3,p1:mix(p0,p3,1/3),p2:mix(p0,p3,2/3),line:true,tolerance};
+}
+
+function candidate(p:ContourPoint[],a:number,b:number,maxDegree:number,iterations:number):Curve|undefined {
+  const p0=p[a],p3=p[b],dx=p3.x-p0.x,dy=p3.y-p0.y,length2=dx*dx+dy*dy;
+  let tolerance=Infinity;
+  for(let i=a;i<=b;i++)tolerance=Math.min(tolerance,p[i].tolerance);
+  const line=straight(p0,p3,tolerance);
+  // Для прямой достаточно ортогональных проекций в порядке обхода.
+  if(length2>0){
+    let previous=0,ok=true;
+    for(let i=a+1;i<b;i++){
+      const x=p[i].x-p0.x,y=p[i].y-p0.y,t=(x*dx+y*dy)/length2;
+      if(t<previous||t>1||Math.hypot(x-t*dx,y-t*dy)>.72*tolerance){ok=false;break;}
+      previous=t;
+    }
+    if(ok)return line;
+  }
+  if(maxDegree<2)return;
+  const seed={...line,line:false},initial=parameters(p,a,b);
+  for(let degree=2;degree<=maxDegree;degree++){
+    let u=initial;
+    for(let i=0;i<iterations;i++){
+      const c=degree===2?quadratic(seed,p,a,b,u):freeCubic(seed,p,a,b,u);
+      if(!c)break;
+      const {ratio}=error(c,p,a,b,u,4);
+      if(ratio<=1)return c;
+      if(ratio>4||i+1===iterations)break;
+      const next=reparameterize(c,p,a,b,u);if(!next)break;
+      u=next;
+    }
+  }
+}
+
+/** Кратчайшая запись в числе пар координат на узлах исходной разбивки.
+ * На оси узлы — отсчёты, на замкнутом контуре — концы подобранных ранее дуг.
+ * Ограничиваем поиск и по узлам, и по числу проверяемых отсчётов. */
+function shortest(p:ContourPoint[],knots:number[],seed:Curve[],axis:boolean):Curve[] {
+  const cost=[0],prev=[0],best:Curve[]=[];
+  // При равном числе координат предпочитаем меньше команд.
+  const weight=(c:Curve)=>c.line?101:c.quadratic?201:301;
+  for(let j=1;j<knots.length;j++){
+    const c=seed[j-1];prev[j]=j-1;best[j]=c;
+    cost[j]=cost[j-1]+weight(c);
+    for(let i=j-1;i>=Math.max(0,j-(axis?24:7));i--){
+      if(knots[j]-knots[i]>150)break;
+      const degree=Math.min(3,Math.floor((cost[j]-cost[i]-2)/100));
+      if(degree<1)continue;
+      const next=candidate(p,knots[i],knots[j],degree,axis?1:4);
+      if(!next)continue;
+      prev[j]=i;best[j]=next;cost[j]=cost[i]+weight(next);
+    }
+  }
+  const result:Curve[]=[];
+  for(let j=knots.length-1;j>0;j=prev[j])result.push(best[j]);
+  return result.reverse();
+}
+
+export function fitInkAxis(points:ContourPoint[]):Curve[] {
+  const seed=points.slice(1).map((next,i)=>straight(points[i],next,Math.min(points[i].tolerance,next.tolerance)));
+  return shortest(points,points.map((_,i)=>i),seed,true);
+}
+
+export function fitContour(points:ContourPoint[]):Curve[] {return fitClosed(points,false);}
+export function fitInkContour(points:ContourPoint[]):Curve[] {return fitClosed(points,true);}
+function fitClosed(points:ContourPoint[],shorten:boolean):Curve[] {
   const n=points.length;if(n<3)return [];
   const p=[...points,points[0]],corners=new Set<number>(),breaks=new Set([0,n]);
   // Экстремумы фиксированы: кривая не перескакивает через петлю целиком.
@@ -83,23 +162,31 @@ export function fitContour(points:ContourPoint[]):Curve[] {
     const at=i%n,prev=p[(at+n-1)%n],next=p[(at+1)%n],a=unit(p[at].x-prev.x,p[at].y-prev.y),b=unit(next.x-p[at].x,next.y-p[at].y);
     return corners.has(at)?(outgoing?b:a):unit(a.x+b.x,a.y+b.y);
   };
-  const result:Curve[]=[];
+  const result:Curve[]=[],knots:number[]=[];
   const fit=(a:number,b:number,depth=0):void=>{
     let u=parameters(p,a,b),curve=generate(p,a,b,u,tangent(a,true),tangent(b,false));
-    const line={...curve,p1:mix(p[a],p[b],1/3),p2:mix(p[a],p[b],2/3),line:true};
-    if(b===a+1||error(line,p,a,b,u).ratio<=1){result.push(line);return;}
+    const line=straight(p[a],p[b],curve.tolerance);
+    if(b===a+1||error(line,p,a,b,u).ratio<=1){result.push(line);if(shorten)knots.push(a);return;}
     // Квадратичная Безье короче в SVG; допустима лишь с той же проверкой всей дуги.
-    const q=quadratic(curve,p,a,b,u);if(error(q,p,a,b,u).ratio<=1){result.push(q);return;}
+    const q=quadratic(curve,p,a,b,u);if(error(q,p,a,b,u).ratio<=1){result.push(q);if(shorten)knots.push(a);return;}
     let failure=error(curve,p,a,b,u);
     for(let i=0;i<3&&failure.ratio>1&&failure.ratio<16;i++){
       const next=reparameterize(curve,p,a,b,u);if(!next)break;
       u=next;curve=generate(p,a,b,u,tangent(a,true),tangent(b,false));failure=error(curve,p,a,b,u);
     }
-    if(failure.ratio<=1){result.push(curve);return;}
+    if(failure.ratio<=1){result.push(curve);if(shorten)knots.push(a);return;}
     const split=depth<24?failure.split:(a+b)>>1;fit(a,split,depth+1);fit(split,b,depth+1);
   };
-  const indices=[...breaks].sort((a,b)=>a-b);for(let i=1;i<indices.length;i++)if(indices[i]>indices[i-1])fit(indices[i-1],indices[i]);
-  return result;
+  const indices=[...breaks].sort((a,b)=>a-b),short:Curve[]=[];
+  for(let i=1;i<indices.length;i++){
+    fit(indices[i-1],indices[i]);
+    if(shorten){
+      knots.push(indices[i]);
+      for(const c of shortest(p,knots,result,false))short.push(c);
+      result.length=knots.length=0;
+    }
+  }
+  return shorten?short:result;
 }
 
 /** Координаты округляются до перевода в относительные; тонкие места получают больше знаков. */
