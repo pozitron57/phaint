@@ -105,8 +105,9 @@ board.style.cssText='position:fixed;left:100px;top:80px;width:720px;height:300px
 document.body.append(board);
 const g=board.getContext('2d');g.scale(2,2);g.fillStyle='#eef1f6';g.fillRect(0,0,720,300);
 const dpr=app.view.dpr;let count=0;
+const setDensity=density=>app.view.setSize(app.view.width,app.view.height,density);
 for(const density of [1,2])for(const both of [false,true])for(const [i,pattern] of ['solid','dash','dots'].entries()){
-  app.settings.arrow.both=both;app.view.dpr=density;app.setLinePattern(pattern);
+  app.settings.arrow.both=both;setDensity(density);app.setLinePattern(pattern);
   for(const width of [6,16,48,100]){
     app.settings.arrow.width=width;app.updateCursor();
     const url=cursor().match(/url\(["']?(data:image\/png;base64,[A-Za-z0-9+/=]+)/)?.[1];assert(url,'курсор принят');
@@ -119,5 +120,5 @@ for(const density of [1,2])for(const both of [false,true])for(const [i,pattern] 
     count++;
   }
 }
-await test.shot('cursors');board.remove();app.view.dpr=dpr;app.settings.arrow.width=6;app.setLinePattern('solid');
+await test.shot('cursors');board.remove();setDensity(dpr);app.settings.arrow.width=6;app.setLinePattern('solid');
 await test.idle();await test.shot('arrows');return {ok:true,cursors:count};
