@@ -1,26 +1,50 @@
 // Общий режим сетки: Alt временно обращает настройку; начало/центр фиксируются при касании.
 import { insideClip } from './clip.ts';
 import type { Doc } from './doc.ts';
-import { matApply, type Mat, type Pt } from './geom.ts';
+import { ellipseExtrema, matApply, type Mat, type Pt } from './geom.ts';
+import type { Settings } from './settings.ts';
+import type { ShapeKind } from './shapes.ts';
 
 export const DEFAULT_GRID_STEP = 24;
 
 export function gridSnap(defaultOn:boolean,alt:boolean):boolean {return defaultOn!==alt;}
 
-export function snapPoint(p:Pt,step:number):Pt {
-  return {x:Math.round(p.x/step)*step||0,y:Math.round(p.y/step)*step||0};
+export function snapPoint(p:Pt,step:number,origin?:Pt):Pt {
+  const x=origin?.x??0,y=origin?.y??0;
+  return {x:x+Math.round((p.x-x)/step)*step,y:y+Math.round((p.y-y)/step)*step};
 }
 
-/** У короткой стороны ближайший узел (обычно угол) должен оставаться доступным.
- * Середины считаем по оси обводки, в том числе у повёрнутых и скруглённых фигур. */
-export function rectangleMidpoint(doc:Doc,p:Pt,step:number,scale:number):Pt|undefined {
-  const node=snapPoint(p,step);
-  const radius=Math.min(9/scale,Math.hypot(node.x-p.x,node.y-p.y));
-  let best:Pt|undefined,distance=radius;
+type CellSettings=Pick<Settings,'grid'|'snapToCellMidpoints'|'snapToCellCenters'>;
+
+export function usesCellTargets(kind:ShapeKind):boolean {
+  return kind==='line'||kind==='arrow'||kind==='rectangle'||kind==='ellipse';
+}
+
+/** У дополнительных точек небольшой допуск. В остальной части клетки сохраняем обычный узел. */
+export function cellTarget(p:Pt,settings:CellSettings):Pt|undefined {
+  const {grid:{step},snapToCellMidpoints,snapToCellCenters}=settings;
+  if(!snapToCellMidpoints&&!snapToCellCenters)return;
+  const x=Math.round(2*p.x/step),y=Math.round(2*p.y/step);
+  const halfX=x%2!==0,halfY=y%2!==0;
+  if(!halfX&&!halfY)return;
+  if(!(halfX&&halfY?snapToCellCenters:snapToCellMidpoints))return;
+  const point={x:x*step/2||0,y:y*step/2||0};
+  if(Math.hypot(point.x-p.x,point.y-p.y)<=step/5)return point;
+}
+
+/** Для L/A сравниваем сетку с реальными точками фигур. При равном расстоянии
+ * подсвечиваем фигуру даже в узле. Учитываем скругление, поворот и обрезку. */
+export function lineTarget(doc:Doc,p:Pt,settings:CellSettings,scale:number):Pt|undefined {
+  let best=cellTarget(p,settings);
+  const grid=best??snapPoint(p,settings.grid.step);
+  const radius=Math.min(9/scale,Math.hypot(grid.x-p.x,grid.y-p.y));
+  let distance=radius;
   for(const o of doc.query({minX:p.x-radius,minY:p.y-radius,maxX:p.x+radius,maxY:p.y+radius})){
-    if(o.kind!=='stroke'||o.shape?.kind!=='rectangle')continue;
+    if(o.kind!=='stroke'||(o.shape?.kind!=='rectangle'&&o.shape?.kind!=='ellipse'))continue;
     const {frame,length:w,height:h}=o.shape;
-    for(const q of [matApply(frame,w/2,0),matApply(frame,w/2,h),matApply(frame,0,h/2),matApply(frame,w,h/2)]){
+    const points=o.shape.kind==='ellipse'?ellipseExtrema(frame,w,h):
+      [matApply(frame,w/2,0),matApply(frame,w/2,h),matApply(frame,0,h/2),matApply(frame,w,h/2)];
+    for(const q of points){
       if(o.clip&&!insideClip(o.clip,q))continue;
       const x=o.ox+q.x,y=o.oy+q.y,d=Math.hypot(x-p.x,y-p.y);
       if(d<=distance){best={x,y};distance=d;}

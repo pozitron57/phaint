@@ -53,7 +53,7 @@ Drag over the part of a line you want to erase. **Z** restores everything erased
 
 Drag from one endpoint to the other. Hold **Shift** to constrain the angle to 15° increments. To move one end later, select the line with **X** and drag the orange square at that end.
 
-To connect two rectangles drawn with **R**, hover over the midpoint of one side and drag to the midpoint of a side on the other rectangle. A yellow dot marks the snap point, even on a side just one grid cell long. Both lines and arrows snap to midpoints, including when you drag an endpoint with **X**. By default, holding **Option** turns snapping off.
+To connect two rectangles drawn with **R**, hover over the midpoint of one side and drag to the midpoint of a side on the other rectangle. A yellow dot marks the snap point. You can also snap to the top, bottom, left or right edge of a circle or ellipse drawn with **O**. This works for lines and arrows, including when you drag an endpoint with **X**. By default, holding **Option** turns snapping off.
 
 ### Arrow — A
 
@@ -67,11 +67,20 @@ Draw a line or an arrow. Hold **Ctrl**, touch the canvas and drag to bend the li
 
 For a circle, drag from the center to the edge. For an ellipse, hold **Shift** and drag from the center to a corner of the imaginary rectangle that encloses it.
 
-By default, the center and the top, bottom, left and right points snap to grid intersections. Hold **Option** after touching down to adjust the size freely. To place the center between intersections, hold **Option** as you touch down. Release **Option** and the point closest to a grid line snaps to it. The center stays put. For an ellipse, each radius snaps independently.
+By default, the center snaps to grid intersections and the midpoints of cell edges. The radius changes in half-cell steps, so you can draw a pulley three cells across. For an ellipse, each radius snaps independently.
+
+Hold **Option** after touching down to adjust the size freely. To place the center anywhere, hold **Option** as you touch down. Release **Option** and the point closest to a grid line snaps to it. The center stays put.
 
 ### Rectangle — R
 
 Drag from one corner to the opposite corner. Hold **Shift** for a square. Press **B** to round the corners or fill the rectangle with the line color.
+
+The first corner sets the position. Width and height change in whole cells.
+
+- **Weight and string.** Start at a grid intersection and draw a weight one cell tall. Use **L** to draw the string from the midpoint of the short side.
+- **Resistor.** For a horizontal wire, start half a cell above the wire, midway along a vertical cell edge. With the yellow dot visible, drag two cells right and one cell down. The ends of the resistor meet the wire at grid intersections. For a vertical wire, start half a cell to its left.
+
+In **Shift+G**, you can set **L**, **A**, **R** and **O** to snap to the midpoints of cell edges, cell centers or both. Only midpoints are enabled by default. Clear both boxes to snap only to intersections on an empty grid.
 
 ### Coordinate axes — C
 

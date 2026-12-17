@@ -309,6 +309,8 @@ export function backgroundPanel(app: App): Panel {
   p.checkbox('panel.showGrid', () => grid.enabled, (v) => { grid.enabled = v; changed(); });
   p.slider('panel.gridSpacing', 8, 120, 1, () => grid.step, (v) => { grid.step = v; changed(); }, (v) => String(Math.round(v)));
   p.checkbox('panel.snapToGridByDefault',()=>app.settings.snapToGrid,v=>{app.settings.snapToGrid=v;app.settingsChanged();});
+  p.checkbox('panel.snapToCellMidpoints',()=>app.settings.snapToCellMidpoints,v=>{app.settings.snapToCellMidpoints=v;app.settingsChanged();});
+  p.checkbox('panel.snapToCellCenters',()=>app.settings.snapToCellCenters,v=>{app.settings.snapToCellCenters=v;app.settingsChanged();});
   p.checkbox('panel.snapImagesToOneAnother',()=>app.settings.snapToImages,v=>{app.settings.snapToImages=v;app.settingsChanged();});
   p.note(()=>{
     const key=app.actions.hint('gesture.grid');

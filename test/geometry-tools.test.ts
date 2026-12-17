@@ -1,12 +1,51 @@
 // Привязка без потери угла, ровный торец стрелки и математическая форма изотермы.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rectangleMidpoint, snapPoint, snapRadius, snapSegment } from '../src/core/snap.ts';
+import { cellTarget, lineTarget, snapPoint, snapRadius, snapSegment } from '../src/core/snap.ts';
+import { defaultSettings, mergeSettings } from '../src/core/settings.ts';
 import { Doc } from '../src/core/doc.ts';
 import { shapeData, shapePoints, rebuildShape, strokeLoops, arrowHeads } from '../src/core/shapes.ts';
 import { makeStroke } from '../src/core/types.ts';
 import { transformObject } from '../src/core/transform.ts';
 import { encodeSvg, nativeSvgData } from '../src/files/codec.ts';
+
+const nodes=mergeSettings({snapToCellMidpoints:false});
+
+test('середины сторон и центры клеток включаются отдельно, у обычных узлов сохраняется приоритет',()=>{
+  const settings=defaultSettings(),old=mergeSettings({grid:{step:25}});
+  for(const s of [settings,old]){
+    assert.ok(s.snapToCellMidpoints&&!s.snapToCellCenters);
+    const d=s.grid.step;
+    assert.deepEqual(cellTarget({x:-d/2,y:d+1},s),{x:-d/2,y:d});
+    assert.deepEqual(cellTarget({x:-1,y:-d/2},s),{x:0,y:-d/2});
+    assert.equal(cellTarget({x:d/2,y:d/2},s),undefined);
+    assert.equal(cellTarget({x:1,y:0},s),undefined);
+  }
+  assert.deepEqual(cellTarget({x:3,y:16.5},old),{x:0,y:12.5});
+  assert.equal(cellTarget({x:3.1,y:16.5},old),undefined);
+  assert.equal(cellTarget({x:0,y:12},nodes),undefined);
+  const centers=mergeSettings({...nodes,snapToCellCenters:true});
+  assert.equal(cellTarget({x:0,y:12},centers),undefined);
+  assert.deepEqual(cellTarget({x:10,y:-11},centers),{x:12,y:-12});
+  assert.deepEqual(snapPoint({x:-25,y:3},25,{x:25,y:12.5}),{x:-25,y:12.5});
+});
+
+test('L/A находят крайние точки повёрнутого эллипса, если они видны и ближе сетки',()=>{
+  const doc=new Doc(),shape={...shapeData('ellipse'),length:50,height:25,frame:{a:.8,b:.6,c:-.6,d:.8,e:0,f:0}};
+  const ellipse=rebuildShape({...makeStroke(1,1,100,100,shapePoints(shape,2),'#315ca8'),shape});
+  doc.replace([ellipse]);
+  const dx=Math.hypot(40,15),dy=Math.hypot(30,20);
+  for(const [x,y] of [[dx,900/dx],[900/dy,dy]])for(const sign of [-1,1]){
+    const target={x:100+x*sign,y:100+y*sign};
+    const q=lineTarget(doc,{x:target.x-1,y:target.y+1},nodes,1);
+    assert.ok(q&&Math.hypot(q.x-target.x,q.y-target.y)<1e-8);
+  }
+  assert.equal(lineTarget(doc,{x:100,y:100},nodes,1),undefined);
+  assert.equal(lineTarget(doc,{x:144,y:120},nodes,1),undefined);
+  assert.deepEqual(lineTarget(doc,{x:122,y:132},defaultSettings(),1),{x:120,y:132});
+  doc.replace([{...ellipse,clip:[{x:-60,y:-60},{x:0,y:-60},{x:0,y:60},{x:-60,y:60}]}]);
+  assert.equal(lineTarget(doc,{x:142,y:121},nodes,1),undefined);
+});
 
 test('Alt меняет только конец; зафиксированное начало и угол Ctrl сохраняются',()=>{
   const start={x:13,y:-7},end={x:79,y:39};
@@ -36,18 +75,18 @@ test('середины четырёх сторон в одну клетку не
   doc.replace([rect]);
   for(const p of [{x:12,y:0},{x:12,y:24},{x:0,y:12},{x:24,y:12}]){
     for(const scale of [.25,1,2]){
-      assert.deepEqual(rectangleMidpoint(doc,{x:p.x+2,y:p.y+3},24,scale),p);
-      assert.equal(rectangleMidpoint(doc,{x:2,y:4},24,scale),undefined);
+      assert.deepEqual(lineTarget(doc,{x:p.x+2,y:p.y+3},nodes,scale),p);
+      assert.equal(lineTarget(doc,{x:2,y:4},nodes,scale),undefined);
     }
   }
-  assert.deepEqual(rectangleMidpoint(doc,{x:12,y:-4.5},24,2),{x:12,y:0});
-  assert.equal(rectangleMidpoint(doc,{x:12,y:-4.6},24,2),undefined);
-  assert.equal(rectangleMidpoint(doc,{x:12,y:12},24,1),undefined);
+  assert.deepEqual(lineTarget(doc,{x:12,y:-4.5},nodes,2),{x:12,y:0});
+  assert.equal(lineTarget(doc,{x:12,y:-4.6},nodes,2),undefined);
+  assert.equal(lineTarget(doc,{x:12,y:12},nodes,1),undefined);
   const other={...rect,id:2,z:2,ox:27};
   doc.apply([other],[]);
-  assert.deepEqual(rectangleMidpoint(doc,{x:14,y:1},24,1),{x:15,y:0});
+  assert.deepEqual(lineTarget(doc,{x:14,y:1},nodes,1),{x:15,y:0});
   doc.apply([],[other]);
-  assert.deepEqual(rectangleMidpoint(doc,{x:14,y:1},24,1),{x:12,y:0});
+  assert.deepEqual(lineTarget(doc,{x:14,y:1},nodes,1),{x:12,y:0});
 });
 
 test('положение середины задают поворот и растяжение прямоугольника, обрезанные точки недоступны',()=>{
@@ -55,10 +94,10 @@ test('положение середины задают поворот и рас�
   const shape={...shapeData('rectangle'),length:30,height:40,frame:{a:1.6,b:1.2,c:-.6,d:.8,e:5,f:-1}};
   const rect=rebuildShape({...makeStroke(1,1,-100,200,shapePoints(shape,2),'#315ca8'),shape});
   doc.replace([rect]);
-  assert.deepEqual(rectangleMidpoint(doc,{x:-70,y:216},24,1),{x:-71,y:217});
+  assert.deepEqual(lineTarget(doc,{x:-70,y:216},nodes,1),{x:-71,y:217});
   doc.replace([{...rect,clip:[{x:-50,y:20},{x:60,y:20},{x:60,y:80},{x:-50,y:80}]}]);
-  assert.equal(rectangleMidpoint(doc,{x:-70,y:216},24,1),undefined);
-  assert.deepEqual(rectangleMidpoint(doc,{x:-94,y:248},24,1),{x:-95,y:249});
+  assert.equal(lineTarget(doc,{x:-70,y:216},nodes,1),undefined);
+  assert.deepEqual(lineTarget(doc,{x:-94,y:248},nodes,1),{x:-95,y:249});
 });
 
 test('радиус от узла равен целому числу клеток, без привязки остаётся точным',()=>{

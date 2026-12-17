@@ -12,6 +12,7 @@ const controls=o=>(o.shape.controls??[]).map(p=>{const f=o.shape.frame;return pt
 const normalView=()=>app.view.restore({x:app.view.width/app.view.dpr/2,y:app.view.height/app.view.dpr/2,scale:1,rotSteps:0});
 const selected=()=>app.selection.selected,byId=id=>app.doc.get(id);
 normalView();app.settings.grid.step=24;app.settings.snapToGrid=false;
+app.settings.snapToCellMidpoints=false; // Здесь проверяем привязку только к узлам, дополнительные точки — в cell-snap.
 const a=pt(237,205),b=pt(481,319);
 app.selectTool('line',false);down(a);move(b);lift(b);
 const line=[...app.doc.values()].at(-1);

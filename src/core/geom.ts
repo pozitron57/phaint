@@ -43,6 +43,20 @@ export function matApply(m: Mat, x: number, y: number): Pt {
   return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f };
 }
 
+/** Точки эллипса с горизонтальной или вертикальной касательной после преобразования. */
+export function ellipseExtrema(frame: Mat, rx: number, ry: number): Pt[] {
+  const points: Pt[] = [];
+  const u = {x:frame.a*rx,y:frame.b*rx}, v = {x:frame.c*ry,y:frame.d*ry};
+  for (const axis of ['x','y'] as const) {
+    const radius = Math.hypot(u[axis],v[axis]);
+    if (!radius) continue;
+    const cos = u[axis]/radius, sin = v[axis]/radius;
+    const dx = u.x*cos + v.x*sin, dy = u.y*cos + v.y*sin;
+    points.push({x:frame.e+dx,y:frame.f+dy}, {x:frame.e-dx,y:frame.f-dy});
+  }
+  return points;
+}
+
 /** Произведение m·n: сначала действует n, затем m. */
 export function matMul(m: Mat, n: Mat): Mat {
   return {

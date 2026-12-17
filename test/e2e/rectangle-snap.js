@@ -54,6 +54,6 @@ assert(ends(last(),372,240,372,360),'в обратном режиме Alt вкл
 app.settings.snapToGrid=true;
 test.key('ShiftLeft');await test.pen([[240,360,.5],[371,361,.5]]);up('ShiftLeft');
 assert(ends(last(),240,360,360,360),'Shift сохраняет точный угол и целое число клеток');
-test.key('KeyR');await test.pen([[375,243,.5],[434,266,.5]]);
+test.key('KeyR');await test.pen([[377,243,.5],[434,266,.5]]);
 assert(last().ox===384&&last().oy===240,'угол второго прямоугольника привязан только к сетке');
 return {ok:true};

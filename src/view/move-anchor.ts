@@ -1,29 +1,16 @@
 // Опора для переноса в X выбирается по первому касанию. У внешнего SVG опора включается модификатором.
 import { boxPolygon, insideClip } from '../core/clip.ts';
-import { matApply, matInvert, matMul, type Mat, type Pt } from '../core/geom.ts';
+import { ellipseExtrema, matApply, matInvert, matMul, type Pt } from '../core/geom.ts';
 import { objectMatrix } from '../core/transform.ts';
 import type { Obj } from '../core/types.ts';
-
-function ellipseAnchors(frame: Mat, rx: number, ry: number): Pt[] {
-  const center = {x:frame.e,y:frame.f}, points = [center];
-  // Крайние точки вдоль осей холста, в том числе у повёрнутого или растянутого эллипса.
-  const u = {x:frame.a*rx,y:frame.b*rx}, v = {x:frame.c*ry,y:frame.d*ry};
-  for (const axis of ['x','y'] as const) {
-    const radius = Math.hypot(u[axis],v[axis]);
-    if (!radius) continue;
-    const cos = u[axis]/radius, sin = v[axis]/radius;
-    const dx = u.x*cos + v.x*sin, dy = u.y*cos + v.y*sin;
-    points.push({x:center.x+dx,y:center.y+dy}, {x:center.x-dx,y:center.y-dy});
-  }
-  return points;
-}
 
 function anchors(o: Obj): Pt[] {
   let points: Pt[] = [];
   const m = objectMatrix(o);
   if (o.kind === 'stroke') {
     if (o.shape?.kind === 'ellipse') {
-      points = ellipseAnchors(matMul(m,o.shape.frame),o.shape.length,o.shape.height);
+      const frame=matMul(m,o.shape.frame);
+      points = [{x:frame.e,y:frame.f},...ellipseExtrema(frame,o.shape.length,o.shape.height)];
     } else if (o.shape?.kind === 'rectangle') {
       const {frame,length,height}=o.shape, world=matMul(m,frame);
       for(const x of [0,length])for(const y of [0,height])points.push(matApply(world,x,y));

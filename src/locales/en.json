@@ -565,6 +565,8 @@
     "panel.sineHint": "Select the sine wave and drag its orange handles to change the amplitude, period and number of waves.",
     "panel.smoothing": "Smoothing",
     "panel.snapImagesToOneAnother": "Snap images to one another",
+    "panel.snapToCellCenters": "Snap to grid cell centers",
+    "panel.snapToCellMidpoints": "Snap to midpoints of grid cell edges",
     "panel.snapToGridByDefault": "Snap to grid by default",
     "panel.solid": "Solid",
     "panel.spaceHint": "Drag up or down to move all objects entirely below the starting point. You can scroll while dragging. Press Esc to cancel.",

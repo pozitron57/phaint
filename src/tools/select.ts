@@ -14,7 +14,7 @@ import { bendable, nextControlIndex, drawBezierControls, withoutControlAt } from
 import type { KeyLike } from '../core/actions.ts';
 import { reorderObjects, type ObjectOrder } from '../core/order.ts';
 import { ImageSnap } from '../core/image-snap.ts';
-import { gridSnap, rectangleMidpoint, snapPoint, snapSegment, snapSineAmplitude, snapSinePeriod } from '../core/snap.ts';
+import { cellTarget, gridSnap, lineTarget, snapPoint, snapSegment, snapSineAmplitude, snapSinePeriod, usesCellTargets } from '../core/snap.ts';
 import { selectionMoveAnchor } from '../view/move-anchor.ts';
 import { enclosedObjects, includeGroupMembers, selectionUnit, withoutOuterGroup } from '../core/groups.ts';
 import { recoloredPaint, recolorSvg } from '../files/svg-edit.ts';
@@ -47,7 +47,7 @@ export class SelectTool implements Tool {
   objects:Obj[]=[];
   private moveStarted=false;
   private imageSnap:ImageSnap|null=null;
-  private moveAnchor?:{point:Pt|null;external:boolean};
+  private moveAnchor?:{point:Pt|null;external:boolean;cells:boolean};
   private lastResize:Mat|null=null;
   get selected():Obj|null{return this.objects[0]??null;}
   private app:App;
@@ -352,11 +352,13 @@ export class SelectTool implements Tool {
       }else if(!unchanged&&(gridStep||gridModifier)){
         if(!this.moveAnchor){
           const point=selectionMoveAnchor(this.originals,a);
-          this.moveAnchor={point:point??selectionMoveAnchor(this.originals,a,true),external:!point};
+          const cells=this.originals.every(o=>o.kind==='stroke'&&o.shape&&usesCellTargets(o.shape.kind));
+          this.moveAnchor={point:point??selectionMoveAnchor(this.originals,a,true),external:!point,cells};
         }
         const anchor=this.moveAnchor.point;
         if(anchor&&(this.moveAnchor.external?gridModifier:!!gridStep)){
-          const point=snapPoint({x:anchor.x+m.e,y:anchor.y+m.f},grid.step);
+          const raw={x:anchor.x+m.e,y:anchor.y+m.f};
+          const point=(this.moveAnchor.cells?cellTarget(raw,this.app.settings):undefined)??snapPoint(raw,grid.step);
           m.e=point.x-anchor.x;m.f=point.y-anchor.y;
         }
       }
@@ -464,8 +466,8 @@ export class SelectTool implements Tool {
         // Привязываем вершину в координатах холста, сохраняя смещение пера от неё при захвате за основание.
         const raw={x:moving.x+(p.x-a.x),y:moving.y+(p.y-a.y)};
         const angle=this.app.input.held('gesture.angle',s);
-        const midpoint=gridStep!==null&&!angle?rectangleMidpoint(this.app.doc,raw,grid.step,view.scale):undefined;
-        const target=midpoint??snapSegment(fixed,raw,grid.step,gridStep!==null,angle).end;
+        const guide=gridStep!==null&&!angle?lineTarget(this.app.doc,raw,this.app.settings,view.scale):undefined;
+        const target=guide??snapSegment(fixed,raw,grid.step,gridStep!==null,angle).end;
         if(unchanged||Math.hypot(target.x-moving.x,target.y-moving.y)*view.scale<1e-7){
           this.applyStrokeDrag();
           this.pivot=this.initialManualPivot?this.initialPivot:null;
