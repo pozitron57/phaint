@@ -1,7 +1,9 @@
-// PNG в Worker. Экспорт всего холста меняет только уровень zlib. Во вложенных
-// скриншотах можно также выбрать другой фильтр строк без изменения пикселей.
+// PNG в Worker. Экспорт всего холста меняет только уровень zlib. Для отдельных
+// скриншотов доступны фильтры без потерь, цветная палитра и однобитная запись.
 import { t } from '../core/language.ts';
 import {unzlibSync,zlibSync} from 'fflate';
+import { imageZlib } from './image-zlib.ts';
+import { screenshotPalette } from './screenshot-palette.ts';
 
 const signature=[137,80,78,71,13,10,26,10];
 const crcTable=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
@@ -136,10 +138,52 @@ export function screenshotPng(pixels:Uint8ClampedArray,width:number,height:numbe
   if(quality<100&&same<width*height*.4)return;
   const palette=new Uint8Array(indices.size*3);
   for(let i=0;i<indices.size;i++)for(let c=0;c<3;c++)palette[3*i+c]=Math.round(sums[4*i+c]/sums[4*i+3]);
+  return encodeRows(rows,width,height,8,3,palette);
+}
+
+function encodeRows(rows:Uint8Array,width:number,height:number,depth:number,type:number,palette?:Uint8Array):Uint8Array {
   const header=new Uint8Array(13),view=new DataView(header.buffer);
-  view.setUint32(0,width);view.setUint32(4,height);header[8]=8;header[9]=3;
-  const chunks=[pngChunk('IHDR',header),pngChunk('PLTE',palette),pngChunk('IDAT',zlibSync(rows,{level:9})),pngChunk('IEND',new Uint8Array())];
+  view.setUint32(0,width);view.setUint32(4,height);header[8]=depth;header[9]=type;
+  const chunks=[pngChunk('IHDR',header)];
+  if(palette)chunks.push(pngChunk('PLTE',palette));
+  chunks.push(pngChunk('IDAT',imageZlib(rows)??zlibSync(rows,{level:9})),pngChunk('IEND',new Uint8Array()));
   const png=new Uint8Array(chunks.reduce((n,c)=>n+c.length,8));png.set(signature);
   let at=8;for(const c of chunks){png.set(c,at);at+=c.length;}
   return png;
+}
+
+/** Упаковываем индексы старшими битами вперёд. Каждая строка начинается
+ * с отдельного байта фильтра 0 и не использует свободные биты предыдущей. */
+export function adaptivePng(pixels:Uint8ClampedArray,width:number,height:number,quality:number):Uint8Array|undefined {
+  const palette=screenshotPalette(pixels,quality);
+  if(!palette)return;
+  const {index,entries}=palette,n=entries.length/3,depth=n<=2?1:n<=4?2:n<=16?4:8;
+  const stride=1+Math.ceil(width*depth/8),rows=new Uint8Array(stride*height);
+  for(let y=0,i=0;y<height;y++){
+    const start=y*stride+1;
+    for(let bit=0;bit<width*depth;bit+=depth,i+=4){
+      const color=(pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2];
+      rows[start+(bit>>>3)]|=index.get(color)!<<(8-depth-(bit&7));
+    }
+  }
+  return encodeRows(rows,width,height,depth,3,entries);
+}
+
+/** Порог яркости 128. Один бит на пиксель для непрозрачных скриншотов.
+ * PNG с отдельной альфой требует не меньше 8 бит на канал. */
+export function monochromePng(pixels:Uint8ClampedArray,width:number,height:number):Uint8Array {
+  let alpha=false;
+  for(let i=3;i<pixels.length;i+=4)if(pixels[i]!==255){alpha=true;break;}
+  const stride=1+(alpha?2*width:Math.ceil(width/8)),rows=new Uint8Array(stride*height);
+  for(let y=0,i=0;y<height;y++){
+    const start=y*stride+1;
+    for(let x=0;x<width;x++,i+=4){
+      const white=299*pixels[i]+587*pixels[i+1]+114*pixels[i+2]>=128000;
+      if(alpha){
+        rows[start+2*x]=white?255:0;
+        rows[start+2*x+1]=pixels[i+3];
+      }else if(white)rows[start+(x>>>3)]|=0x80>>>(x&7);
+    }
+  }
+  return encodeRows(rows,width,height,alpha?8:1,alpha?4:0);
 }

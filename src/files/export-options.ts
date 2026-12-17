@@ -1,6 +1,7 @@
 // Качество экспорта. SVG/PDF остаются векторными, растр обрабатывается только в копии.
 export type VectorQuality='maximum'|'high'|'compact';
 export type InkMode='pressure'|'mixed'|'per-stroke'|'uniform';
+export type ImageMode='hybrid'|'palette'|'standard'|'mono';
 export interface VectorOptions {
   quality:VectorQuality; compression?:number; precision?:number; tolerance?:number; compactThin?:boolean;
   /** Видимые штрихи D/F в экспортной копии. Допуск и ширина — в единицах холста. */
@@ -8,6 +9,7 @@ export interface VectorOptions {
   /** Для каждого пропущенного параметра действует прежняя настройка по уровню сжатия. */
   imageMaxSide?:number; // Длинная сторона в пикселях, 0 — исходное разрешение.
   imageQuality?:number; // 10–100 %, 100 — кодирование без потерь.
+  imageMode?:ImageMode;
 }
 export interface SvgExportOptions extends VectorOptions { editable:boolean; svgo?:boolean; gzip?:boolean; grid?:'paths'; vectorMasks?:boolean }
 export interface RasterOptions { width:number; /** Только миграция прежнего размера до первого экспорта. */ scale?:number }
@@ -48,6 +50,9 @@ export function vectorCompression(options:VectorOptions):number {
 function validInkMode(value:unknown):value is InkMode {
   return value==='pressure'||value==='mixed'||value==='per-stroke'||value==='uniform';
 }
+export function imageMode(value:unknown):ImageMode {
+  return value==='palette'||value==='standard'||value==='mono'?value:'hybrid';
+}
 /** В старых профилях полей ещё нет. Явно передаём их при подтверждении экспорта. */
 export function inkOptions(options?:VectorOptions):{inkMode:InkMode;inkTolerance:number;inkWidth:number} {
   const {inkMode,inkTolerance,inkWidth}=options??{};
@@ -84,6 +89,7 @@ export function normalizeExportSettings(settings:ExportSettings,raw?:unknown):vo
     const saved=source&&typeof source==='object'?source as Record<string,unknown>:{};
     if(field==='svg'&&typeof saved.gzip==='boolean')settings.svg.gzip=saved.gzip;
     if(validInkMode(saved.inkMode))settings[field].inkMode=saved.inkMode;
+    if(saved.imageMode!==undefined)settings[field].imageMode=imageMode(saved.imageMode);
     const compression=saved.compression;
     if(typeof compression==='number'&&Number.isFinite(compression))settings[field].compression=compressionLevel(compression);
     else delete settings[field].compression;

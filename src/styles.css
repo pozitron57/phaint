@@ -283,7 +283,7 @@ input[type='range'] {
 .svg-save-dialog label { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
 /* Высота самого полного SVG-варианта; на маленьком экране прокручивается содержимое. */
 .export-dialog { width:430px; max-width:calc(100vw - 32px); height:calc(588px + var(--images-height,0px) + var(--ink-height,0px)); max-height:calc(100vh - 32px); overflow:hidden; }
-.export-dialog.with-images { --images-height:88px; }
+.export-dialog.with-images { --images-height:150px; }
 .export-dialog.with-ink { --ink-height:116px; }
 .export-dialog.ink-only { --ink-height:12px; }
 .export-dialog[open] { display:flex; flex-direction:column; }
@@ -315,6 +315,9 @@ input[type='range'] {
 .export-ink output { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .export-ink-hint { margin:6px 0 0; }
 .export-images > div { display:grid; grid-template-columns:116px minmax(0,1fr) 76px auto; align-items:center; gap:6px; }
+.export-images > div[hidden] { display:none; }
+.export-images label.image-mode { display:grid; grid-template-columns:116px minmax(0,1fr); gap:6px; margin:4px 0; }
+.export-images .image-mode select { min-width:0; font:inherit; }
 .export-images label { margin:3px 0; gap:4px; }
 .export-images input[type=range] { min-width:0; }
 .export-images output { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -498,6 +501,11 @@ input[type='range'] {
 .export-version { flex:1; }
 .export-version .export-option-buttons { min-width:160px; }
 .export-version button { padding:5px 10px; }
+/* В полном диалоге SVG оставляем место для пояснений к картинкам и SVGO. */
+.with-images.with-ink .export-formats { margin:10px 0; }
+.with-images.with-ink .export-svg,.with-images.with-ink .export-page-options { margin:8px 0; }
+.with-images.with-ink .export-compression label { margin-top:8px; }
+.with-images.with-ink .export-description { margin:5px 0; }
 .file-progress {
   position: fixed; right: 20px; bottom: 20px; z-index: 1000;
   display: flex; align-items: center; gap: 16px;

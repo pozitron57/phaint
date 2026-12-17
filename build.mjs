@@ -28,10 +28,10 @@ const node = { ...common, platform: 'node', format: 'cjs', target: 'node22', ext
 const configs = [
   { ...node, entryPoints: ['electron/main.ts'], outfile: 'dist/main.cjs' },
   { ...node, entryPoints: ['electron/preload.ts'], outfile: 'dist/preload.cjs' },
-  { ...node, entryPoints: ['electron/pdf-worker.ts'], outfile: 'dist/pdf-worker.cjs' },
+  { ...node, entryPoints: ['electron/pdf-worker.ts'], outfile: 'dist/pdf-worker.cjs',loader:{'.wasm':'binary'} },
   { ...node, entryPoints: ['electron/pdf-compose-worker.ts'], outfile: 'dist/pdf-compose-worker.cjs' },
   { ...common, entryPoints: ['src/main.ts'], outfile: 'dist/renderer/app.js', platform: 'browser', format: 'iife', target: 'es2022' },
-  { ...common, entryPoints: ['src/files/worker.ts'], outfile: 'dist/renderer/document-worker.js', platform: 'browser', format: 'iife', target: 'es2022' },
+  { ...common, entryPoints: ['src/files/worker.ts'], outfile: 'dist/renderer/document-worker.js', platform: 'browser', format: 'iife', target: 'es2022',loader:{'.wasm':'binary'} },
   { ...common, entryPoints:['src/files/webp-lossless.ts'], outfile:'dist/renderer/webp-lossless.js', platform:'browser',format:'esm',
     target:'es2022',loader:{'.wasm':'binary'},minify:true },
   // PathKit загружается только после стирания контура. Встроенный WASM работает и через file://.

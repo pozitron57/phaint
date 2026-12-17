@@ -1,14 +1,15 @@
-// Skia разворачивает палитру PNG в RGB. Возвращаем ровно те же цвета с исходным
-// профилем. Для многоцветных снимков пробуем предсказание строк перед Deflate.
+// Skia разворачивает палитру PNG в RGB. Возвращаем исходные цвета, включая
+// однобитные скриншоты. Для многоцветных снимков пробуем предсказание строк.
 import { PDFArray, PDFHexString, PDFName, PDFNumber, PDFRawStream, type PDFDict } from 'pdf-lib';
 import { deflateSync, inflateSync } from 'node:zlib';
+import { imageZlib } from '../src/files/image-zlib.ts';
 
 const name=PDFName.of;
 function number(dict:PDFDict,key:string):number {
   const value=dict.lookup(name(key));return value instanceof PDFNumber?value.asNumber():NaN;
 }
 
-function indexed(pixels:Buffer,dict:PDFDict):Buffer|undefined {
+function indexed(pixels:Buffer,dict:PDFDict):{indices:Buffer;bits:1|2|4|8}|undefined {
   const colors=new Map<number,number>(),palette=Buffer.alloc(256*3);
   const indices=Buffer.allocUnsafe(pixels.length/3);
   for(let i=0,j=0;i<pixels.length;i+=3,j++){
@@ -22,7 +23,21 @@ function indexed(pixels:Buffer,dict:PDFDict):Buffer|undefined {
   }
   const lookup=PDFHexString.of(palette.toString('hex',0,colors.size*3));
   dict.set(name('ColorSpace'),dict.context.obj(['Indexed',dict.get(name('ColorSpace')),colors.size-1,lookup]));
-  return indices;
+  return {indices,bits:colors.size<=2?1:colors.size<=4?2:colors.size<=16?4:8};
+}
+
+/** В PDF первый пиксель занимает старшие биты. Каждая строка начинается
+ * с нового байта, даже когда последний байт предыдущей заполнен не целиком. */
+function packIndices(indices:Buffer,width:number,height:number,bits:1|2|4):Buffer {
+  const stride=Math.ceil(width*bits/8),out=Buffer.alloc(stride*height);
+  for(let y=0,i=0;y<height;y++){
+    const row=y*stride;
+    for(let x=0;x<width;x++,i++){
+      const offset=x*bits;
+      out[row+(offset>>3)]|=indices[i]<<(8-bits-(offset&7));
+    }
+  }
+  return out;
 }
 
 /** У скриншотов большие однотонные области. Разности по вертикали помогают на
@@ -67,8 +82,20 @@ export function compactPdfImage(image:PDFRawStream):PDFRawStream|undefined {
   let pixels:Buffer;
   try{pixels=inflateSync(image.contents,{maxOutputLength:size});}catch{return;}
   if(pixels.length!==size)return;
-  const dict=d.clone(),samples=indexed(pixels,dict)??predictRows(pixels,width,height,dict);
-  const bytes=deflateSync(samples,{level:9});
+  const dict=d.clone(),palette=indexed(pixels,dict);
+  const compress=(samples:Buffer)=>imageZlib(samples)??deflateSync(samples,{level:9});
+  let bytes:Uint8Array;
+  if(palette&&palette.bits!==8){
+    const {indices,bits}=palette;
+    bytes=compress(packIndices(indices,width,height,bits));
+    // У букв, сдвинутых на один пиксель, при упаковке меняются границы байтов.
+    // Для 2 и 4 бит сравниваем и побайтную запись тех же индексов.
+    const wide=bits===1?undefined:compress(indices);
+    if(wide&&wide.length<bytes.length)bytes=wide;
+    else dict.set(name('BitsPerComponent'),PDFNumber.of(bits));
+  }else{
+    bytes=palette?compress(palette.indices):deflateSync(predictRows(pixels,width,height,dict),{level:9});
+  }
   if(bytes.length+dict.sizeInBytes()>=image.contents.length+d.sizeInBytes())return;
   return PDFRawStream.of(dict,bytes);
 }

@@ -8,6 +8,10 @@ import { utf8Size } from './file-stats.ts';
 import { encodeSvgz,decodeSvgz } from './svgz.ts';
 import { encodePhaint,decodePhaint } from './phaint.ts';
 import { phaintPng } from './phaint-png.ts';
+import { setImageCodec } from './image-zlib.ts';
+import deflateBytes from 'libdeflate-wasm/libdeflate.wasm';
+
+setImageCodec(deflateBytes);
 
 interface Job { id: number; kind: string; data: DocumentData; stream: boolean }
 const jobs = new Map<number, Job>();

@@ -1,7 +1,7 @@
 {
   "name": "phaint",
   "productName": "Phaint",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Векторная рисовалка для онлайн-уроков на графическом планшете",
   "license": "AGPL-3.0-or-later",
   "private": true,
@@ -35,6 +35,7 @@
     "@jsquash/webp": "1.5.0",
     "clipper-lib": "^6.4.2",
     "fflate": "0.8.2",
+    "libdeflate-wasm": "1.0.0",
     "mupdf": "1.28.6",
     "pathkit-wasm": "1.0.0",
     "pdf-lib": "^1.17.1",

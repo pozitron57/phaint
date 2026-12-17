@@ -7,6 +7,7 @@ export function copyLicenses(appDir, app, version) {
   mkdirSync(dest, { recursive: true });
   copyFileSync('LICENSE', join(dest, 'Phaint.txt'));
   copyFileSync('node_modules/@jsquash/webp/codec/LICENSE.codec.md', join(dest, 'libwebp.txt'));
+  copyFileSync('node_modules/libdeflate-wasm/THIRD_PARTY_NOTICES.md', join(dest, 'libdeflate.txt'));
   copyFileSync(join(appDir, 'LICENSE'), join(dest, 'Electron.txt'));
   copyFileSync(join(appDir, 'LICENSES.chromium.html'), join(dest, 'Chromium.html'));
   const { packages } = JSON.parse(readFileSync('package-lock.json', 'utf8'));

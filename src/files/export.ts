@@ -4,7 +4,7 @@ import { currentLanguage, t } from '../core/language.ts';
 import { abortable, cancellationPoint, checkCancelled } from '../core/cancel.ts';
 import { h } from '../ui/dom.ts';
 import { vectorOptions, vectorCompression, compressionLevel, MAX_VECTOR_COMPRESSION, rasterSize, rasterWidthLimit, exportHasGrid, DETAIL_LOSS_TOLERANCE, MAX_IMAGE_SIDE, VECTOR_QUALITY, type ExportSettings,
-  inkOptions, MAX_INK_TOLERANCE, MIN_INK_WIDTH, MAX_INK_WIDTH, type InkMode } from './export-options.ts';
+  inkOptions, MAX_INK_TOLERANCE, MIN_INK_WIDTH, MAX_INK_WIDTH, type InkMode, imageMode, type ImageMode } from './export-options.ts';
 import { SVG_VERSIONS, type SvgVersion } from './svg-version.ts';
 export {rasterSize} from './export-options.ts';
 
@@ -109,11 +109,24 @@ const imageSides=[128,256,320,480,600,640,720,800,900,960,1024,1100,1200,1280,14
 
 function imageControls(draft:ExportChoice,longest:number,signal:AbortSignal){
   const group=h('fieldset',{class:'export-images'},h('legend',{},t('export.embeddedImages')));
+  const modes:Record<ImageMode,string>={
+    hybrid:t('export.imageHybrid'),palette:t('export.imagePalette'),
+    standard:t('export.imageStandard'),mono:t('export.imageMono'),
+  };
+  const mode=h('select',{id:'imageMode','aria-label':t('export.imageMode'),'aria-describedby':'imageModeHint'},
+    ...Object.entries(modes).map(([value,label])=>h('option',{value},label)));
+  const hint=h('p',{id:'imageModeHint',class:'export-ink-hint'});
+  group.append(h('label',{class:'image-mode',htmlFor:mode.id},t('export.imageMode'),mode));
+  mode.onchange=()=>{
+    if(draft.format==='svg'||draft.format==='pdf')draft[draft.format].imageMode=imageMode(mode.value);
+    sync();
+  };
   const row=(key:'imageMaxSide'|'imageQuality',label:string,autoLabel:string,min:number,max:number)=>{
     const slider=h('input',{id:key,type:'range',min,max,step:1,'aria-label':label});
     const value=h('output',{'aria-live':'polite'});
     const auto=h('input',{type:'checkbox','aria-label':autoLabel});
-    group.append(h('div',{},h('label',{htmlFor:key},label),slider,value,h('label',{title:autoLabel},auto,t('export.imageAuto'))));
+    const line=h('div',{},h('label',{htmlFor:key},label),slider,value,h('label',{title:autoLabel},auto,t('export.imageAuto')));
+    group.append(line);
     captureSlider(slider,signal);
     const choose=(automatic:boolean)=>{
       if(draft.format!=='svg'&&draft.format!=='pdf')return;
@@ -124,26 +137,35 @@ function imageControls(draft:ExportChoice,longest:number,signal:AbortSignal){
     };
     slider.oninput=()=>choose(false);
     auto.onchange=()=>choose(auto.checked);
-    return (position:number,text:string,automatic:boolean)=>{
+    return (position:number,text:string,automatic:boolean,visible=true)=>{
+      line.hidden=!visible;
       slider.valueAsNumber=position;slider.setAttribute('aria-valuetext',text);
       value.textContent=text;auto.checked=automatic;
     };
   };
   const side=row('imageMaxSide',t('export.imageMaxSide'),t('export.imageAutoSize'),0,imageSides.length-1);
   const quality=row('imageQuality',t('export.imageQuality'),t('export.imageAutoQuality'),10,100);
+  group.append(hint);
   function sync(){
     const f=draft.format;
     if(f!=='svg'&&f!=='pdf'){group.hidden=true;return;}
     group.hidden=false;
     const options=draft[f],preset=VECTOR_QUALITY[vectorOptions(options).quality];
-    const limit=options.imageMaxSide,density=preset.pixelsPerUnit;
+    const selected=imageMode(options.imageMode),mono=selected==='mono';
+    mode.value=selected;
+    const limit=options.imageMaxSide,density=mono?Infinity:preset.pixelsPerUnit;
     // В «Авто» у каждой картинки свой предел. Ручку ставим по самой длинной.
     const target=limit??Math.ceil(longest*density);
     const index=target?imageSides.findIndex(n=>n>=target||n===0):imageSides.length-1;
-    const size=limit===undefined&&Number.isFinite(density)?`${density*96} dpi`:limit?`${limit} px`:t('export.originalImageSize');
+    const size=limit===undefined&&Number.isFinite(density)
+      ?selected==='standard'?`${density*96} dpi`:t('export.imageByType')
+      :limit?`${limit} px`:t('export.originalImageSize');
     side(index,size,limit===undefined);
     const q=options.imageQuality??Math.round(preset.jpeg*100);
-    quality(q,q===100?t('export.lossless'):`${q} %`,options.imageQuality===undefined);
+    quality(q,q===100?t('export.lossless'):`${q} %`,options.imageQuality===undefined,!mono);
+    hint.hidden=selected==='standard';
+    hint.textContent=mono?t('export.imageMonoHint'):q===100?t('export.imageLosslessHint'):
+      selected==='palette'?t('export.imagePaletteHint'):t('export.imageHybridHint');
   }
   return {group,sync};
 }

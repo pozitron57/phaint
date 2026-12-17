@@ -15,6 +15,7 @@ import { gridSvg } from './grid-svg.ts';
 import { matrixScale, vectorOptions, contourDetailLoss, type SvgExportOptions } from './export-options.ts';
 import { compactContours, inkBoundary, retracesInk } from './contour-export.ts';
 import { inkExporter } from './ink-export.ts';
+import { imageMarkup, flattenLayers, type ImageLayers } from './image-layers.ts';
 import { packInkPoints, unpackInkPoints } from './ink-points.ts';
 import { utf8Size } from './file-stats.ts';
 import type { PdfPaper, PdfSource } from './pdf-types.ts';
@@ -38,6 +39,8 @@ export interface DocumentData {
   exportArea?: {bounds:BBox;matrix:Mat;width:number;height:number};
   /** Параметры только экспортной копии; в рабочие SVG/резервные копии не записываются. */
   exportOptions?:SvgExportOptions;
+  /** Только для вывода в SVG/PDF. У копий одного скриншота общие слои. */
+  imageLayers?:Map<number,ImageLayers>;
   /** Для PNG/JPG нужны исходные пиксели. Число внутренних векторных рёбер на размер растра не влияет. */
   rasterOutput?:true;
 }
@@ -140,7 +143,7 @@ function metadataJson(...args:Parameters<typeof documentFields>):string {
 }
 
 function documentFields(data:DocumentData,references:boolean,vectorPrefix:string,axes:Map<number,string>|undefined|'binary',images=sharedImages(data.objects),preciseMarkers?:Map<number,string>) {
-  let version=dataVersion(data);
+  let version=references&&data.imageLayers?.size?20:dataVersion(data);
   const objects=data.objects.map(o=>{
     const {bbox,...fields}=o;
     if(o.kind==='stroke'){
@@ -202,7 +205,7 @@ export function decodeData(text: string): DocumentData {
 /** Единая проверка восстановленных полей SVG, резервной копии и .phaint. */
 export function readDocument(raw:Record<string,unknown>):DocumentData {
   const version = raw.version;
-  if (typeof version!=='number'||!Number.isInteger(version)||version<1||version>19) throw new Error(t('error.documentVersion'));
+  if (typeof version!=='number'||!Number.isInteger(version)||version<1||version>20) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
   const ids = new Set<number>();
   const images=new Map<number,string>();
@@ -458,7 +461,8 @@ export async function svgArtwork(data:DocumentData,precision:number) {
   if(images.size){
     parts.push('<defs>');
     for(const o of images.values()){
-      parts.push(`<!--phaint-asset-${o.id}--><symbol id="${prefix}image-${o.id}"><image width="100%" height="100%" ${href}="${o.source}"/></symbol><!--phaint-end-${o.id}-->`);
+      const content=imageMarkup('100%','100%',href,o.source,data.imageLayers?.get(o.id));
+      parts.push(`<!--phaint-asset-${o.id}--><symbol id="${prefix}image-${o.id}">${content}</symbol><!--phaint-end-${o.id}-->`);
     }
     parts.push('</defs>');
   }
@@ -567,7 +571,7 @@ export async function svgArtwork(data:DocumentData,precision:number) {
       if(owner)asset=`<use width="${o.width}" height="${o.height}" ${href}="#${prefix}image-${owner.id}"/>`;
       else{
         const content=o.kind==='image'
-          ? `<image width="${o.width}" height="${o.height}" ${href}="${o.source}"/>`
+          ? imageMarkup(o.width,o.height,href,o.source,data.imageLayers?.get(o.id))
           : isPdfPage(o) ? pdfPageSvgVersion(source,version) : source;
         asset=`<!--phaint-asset-${o.id}-->${content}<!--phaint-end-${o.id}-->`;
       }
@@ -645,6 +649,7 @@ export async function nativeSvgData(svg: string): Promise<DocumentData | null> {
     const prefix=data.vectorPrefix??'phaint-';
     if(typeof prefix!=='string'||!/^phaint\d*-$/.test(prefix))return null;
     const images=new Map<number,string>();
+    let restoredBytes=0;
     // У пятен и импортированных контуров один видимый путь на объект.
     // Индексируем их за один проход по SVG даже в больших рисунках.
     const paths=new Map<number,string>();
@@ -663,6 +668,12 @@ export async function nativeSvgData(svg: string): Promise<DocumentData | null> {
       if(at<0||until<0) return null;
       const content=visible.slice(at+start.length,until);
       if(o.kind==='vector')o.d=unesc(/ d="([^"]*)"/.exec(content)?.[1]??'');
+      else if(o.kind==='image'&&data.version===20&&content.includes('<svg ')){
+        const source=await flattenLayers(content);
+        restoredBytes+=source.length;
+        if(restoredBytes>MAX_FILE_BYTES)return null;
+        o.source=source;
+      }
       else o.source=o.kind==='image' ? /href="([^"]+)"/.exec(content)?.[1] : content;
       if(o.kind==='image'&&typeof o.source==='string')images.set(id,o.source);
     }
