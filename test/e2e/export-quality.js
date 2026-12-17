@@ -39,6 +39,8 @@ const begin=async(format,name,save=false)=>{
   assert([...version.querySelectorAll('button')].map(b=>b.textContent).join('|')==='SVG 1.1|SVG 2.0','две отдельные кнопки версий');
   if(!save)assert(version.querySelector('button[aria-checked=true]').value===app.settings.svgVersion,'нажата кнопка последней версии экспорта');
   assert(dialog.querySelector('.export-compression').hidden===(format==='png'||format==='jpg'),'настройки качества зависят от формата');
+  const images=dialog.querySelector('.export-images');
+  if(images)assert(images.hidden===(format==='png'||format==='jpg'),'параметры вставленных картинок только в SVG/PDF');
   assert(dialog.querySelector('[aria-label="Качество JPG"]').closest('label').hidden===(format!=='jpg'),'ползунок только у JPG');
   return {pending,dialog};
 };
@@ -73,6 +75,42 @@ for(const quality of ['maximum','compact']){
   assert(app.files.lastWrite.bytes===pdf.length&&!app.files.lastWrite.processing,'статистика PDF соответствует записанным байтам');
 }
 assert(sizes['pdf-compact']<sizes['pdf-maximum'],'компактный PDF меньше максимального');
+// Меняем разрешение и качество отдельно, при том же уровне упрощения контуров.
+const imageSide=(dialog,px)=>{
+  const slider=dialog.querySelector('[aria-label="Длинная сторона"]');
+  for(let i=0;i<=Number(slider.max);i++){
+    change(dialog,'Длинная сторона',i);
+    if(slider.getAttribute('aria-valuetext')===px+' px')return;
+  }
+  throw new Error('Нет положения для '+px+' px');
+};
+job=await begin('svg','картинки.svg');
+const auto=job.dialog.querySelectorAll('.export-images input[type=checkbox]');
+assert(auto.length===2&&auto[0].checked&&auto[1].checked,'старые профили используют авто');
+imageSide(job.dialog,640);assert(!auto[0].checked&&auto[1].checked,'длина стороны не отключает авто для качества');
+change(job.dialog,'Качество',100);change(job.dialog,'Сжатие',0);
+assert(!auto[1].checked&&job.dialog.textContent.includes('Без потерь')&&job.dialog.textContent.includes('640 px'),'ручные параметры не зависят от сжатия контуров');
+change(job.dialog,'Сжатие',4);
+job.dialog.querySelector('[aria-label="Сохранить редактирование в Phaint"]').click();
+await test.shot('image-settings');await finish(job);
+const custom=await app.files.worker.run('native',await read('картинки.svg')),picture=custom.objects[0];
+assert((await decodeImage(picture.source)).width===640&&picture.source.startsWith('data:image/png;'),'заданы точные пиксели и кодирование без потерь');
+assert(picture.width===originalPhoto.width&&(await decodeImage(custom.objects[1].source)).width===400,'маленькая картинка не увеличена, размер на холсте сохранён');
+assert(app.settings.export.svg.imageMaxSide===640&&app.settings.export.svg.imageQuality===100,'сохранены настройки картинок SVG');
+job=await begin('pdf','картинки.pdf');
+assert([...job.dialog.querySelectorAll('.export-images input[type=checkbox]')].every(box=>box.checked),'у PDF свой режим авто');
+imageSide(job.dialog,480);change(job.dialog,'Качество',55);
+const workerClass=Object.getPrototypeOf(app.files.worker),run=workerClass.run;let printed='';
+workerClass.run=async function(...args){const result=await run.apply(this,args);if(args[0]==='visual')printed=result;return result;};
+try{await finish(job);}finally{workerClass.run=run;}
+const embedded=new DOMParser().parseFromString(printed,'image/svg+xml').querySelector('image');
+const pdfImage=await decodeImage(embedded.getAttribute('xlink:href')||embedded.getAttribute('href'));
+assert(pdfImage.width===480&&app.settings.export.pdf.imageQuality===55,'настройки картинок дошли до печати PDF');
+job=await begin('svg','авто.svg');
+for(const box of job.dialog.querySelectorAll('.export-images input[type=checkbox]'))box.click();
+job.dialog.querySelector('[aria-label="Сохранить редактирование в Phaint"]').click();
+await finish(job);
+assert(app.settings.export.svg.imageMaxSide===undefined&&app.settings.export.svg.imageQuality===undefined&&app.settings.export.pdf.imageMaxSide===480,'авто сбрасывает только параметры картинок текущего формата');
 const rasterImages={};
 for(const quality of [25,95]){
   const name=`качество-${quality}.jpg`;job=await begin('jpg',name);change(job.dialog,'Качество JPG',quality);change(job.dialog,'Ширина изображения',1200);
@@ -100,7 +138,8 @@ job=await begin('jpg','отмена-файла.jpg');change(job.dialog,'Каче
 assert(app.history.state===state&&app.files.dirty===dirty&&app.files.file===file&&originalObjects.every(o=>app.doc.get(o.id)===o),'экспорт не изменил рабочий документ');
 assert(await read('рабочий.svg')===original,'исходный файл не перезаписан');
 // Выбранный объект: Cmd+S спрашивает качество, но не меняет последний формат Cmd+E.
-tool('select');app.selection.show(arrow);job=await begin('svg','стрелка.svg',true);assert(job.dialog.querySelector('[data-format="pdf"]').disabled,'формат выделения фиксирован SVG');await finish(job);
+tool('select');app.selection.show(arrow);job=await begin('svg','стрелка.svg',true);assert(job.dialog.querySelector('[data-format="pdf"]').disabled,'формат выделения фиксирован SVG');
+assert(!job.dialog.querySelector('.export-images'),'для выделения без растра параметры картинок не нужны');await finish(job);
 assert(app.settings.export.format==='png'&&!((await read('стрелка.svg')).includes('<metadata')),'SVG выделения использует свой пресет, формат Cmd+E сохранён');
 // Обычное сохранение всегда содержит полный исходник, независимо от качества экспорта.
 tool('pen');assert(await app.files.save(),'обычное сохранение без окна экспорта');assert(await read('рабочий.svg')===original,'полное сохранение сохраняет максимальную точность и картинки');
@@ -115,8 +154,11 @@ assert(document.activeElement===buttons[0]&&buttons[0].tabIndex===0&&buttons[0].
 job.dialog.querySelector('.export-cancel').click();assert(!await job.pending&&app.settings.svgVersion==='2.0','отмена диалога сохраняет прежнюю версию');
 await choose({saves:[null]});assert(!await app.files.save(true)&&app.settings.saveSvgVersion==='1.1','отмена имени файла сохраняет прежнюю версию');
 tool('select');app.selection.show(originalAlpha);job=await begin('svg','картинка.svg',true);
+const side=job.dialog.querySelector('[aria-label="Длинная сторона"]');
+change(job.dialog,'Длинная сторона',side.max);change(job.dialog,'Качество',100);
 await finish(job);
 assert((await read('картинка.svg')).includes(' xlink:href="data:image/png')&&app.settings.svgVersion==='2.0','выделение записано в SVG 1.1 без смены версии экспорта');
+assert(app.settings.export.svg.imageMaxSide===0&&app.settings.export.svg.imageQuality===100,'исходное разрешение и качество доступны в Cmd+S выделения');
 tool('pen');
 const versionDraft=()=>{
   test.key('Comma',{metaKey:true});

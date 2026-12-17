@@ -98,14 +98,16 @@ function sameFill(a:number[],b:number[],scale:number):boolean {
 
 /** У одиночной полосы сохраняем редактируемую ось. У перекрывающихся полос
  * внутренние рёбра исчезают при объединении nonzero. Остаются границы краски и отверстий. */
-export function inkBoundary(loops:Loops,worldScale:number,exact:(loops:Loops,precision:number)=>string,worldTolerance=.004):string|undefined {
+export function inkBoundary(loops:Loops,worldScale:number,exact:(loops:Loops,precision:number,units:number)=>string,worldTolerance=.004,units=1):string|undefined {
   const tolerance=worldTolerance/Math.max(1,worldScale);
   let max=1;
   for(const loop of loops)for(const v of loop)max=Math.max(max,Math.abs(v));
   const scale=Math.min(1000/tolerance,1e13/max);
   // При таком растяжении даже восемь знаков координаты и сетка Clipper уже грубее допуска.
   if(!loops.length||tolerance<1e-7||scale*tolerance<100)return;
-  const polygons=loops.map(p=>flattenContour(p,()=>tolerance*.24));
+  // Для рабочего SVG с округлением до тысячных оставляем запас на округление.
+  const error=tolerance*(worldTolerance===.01 ? .18 : .24);
+  const polygons=loops.map(p=>flattenContour(p,()=>error));
   const merged=unionPolygons(polygons,scale,true);
   if(!merged?.length)return;
   // На непересекающемся контуре длину меняет лишь округление вершин сеткой Clipper.
@@ -115,9 +117,9 @@ export function inkBoundary(loops:Loops,worldScale:number,exact:(loops:Loops,pre
   // Повтор одной полосы или штрихи внутри неё: исходные Безье её границы уже точны.
   if(merged.length===1){
     const i=polygons.findIndex((p,i)=>Math.abs(lengths[i]-boundary)<=rounding&&sameFill(p,merged[0],scale));
-    if(i>=0)return exact([loops[i]],Math.min(8,3+Math.ceil(Math.log10(Math.max(1,worldScale)))));
+    if(i>=0)return exact([loops[i]],Math.min(8,3+Math.ceil(Math.log10(Math.max(1,worldScale)))),units);
   }
-  const paths=protectGaps(merged,()=>tolerance).map(p=>curvesSvg(fitContour(p),3));
+  const paths=protectGaps(merged,()=>tolerance).map(p=>curvesSvg(fitContour(p),3,units));
   if(paths.every(d=>d!==null))return paths.join('');
 }
 

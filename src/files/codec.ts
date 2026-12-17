@@ -370,9 +370,9 @@ function vectorAttributes(o:VectorObj):string {
 const multiplyStyle=' style="mix-blend-mode:multiply"';
 
 /** Та же геометрия квадратичных кривых, что в view/draw.ts. */
-export function loopsToSvg(loops: Loops, precision=3): string {
+export function loopsToSvg(loops: Loops, precision=3, units=1): string {
   const out: string[] = [];
-  const coarse=precision!==3,grid=10**precision,unit=coarse?grid*2:1000;
+  const coarse=precision!==3,grid=10**precision,unit=(coarse?grid*2:1000)/units;
   const number=(value:number)=>{const s=String(value/unit);return value>0&&value<unit?s.slice(1):value<0&&value>-unit?'-'+s.slice(2):s;};
   const pair=(x:number,y:number)=>number(x)+(y<0?'':' ')+number(y);
   for (const p of loops) {
@@ -464,6 +464,9 @@ export async function svgArtwork(data:DocumentData,precision:number) {
     parts.push('</g>'.repeat(openGroups.length-common),'<g>'.repeat(groups.length-common));
     openGroups=groups;
   };
+  // Дополнительное объединение отпечатков ограничено по объёму работы:
+  // на очень больших листах запись остальных штрихов остаётся линейной.
+  let remainingSegments=500000;
   for (const o of [...data.objects].sort((a,b) => a.z-b.z)) {
     if(o.groups||openGroups.length)setGroups(o.groups??[]);
     if(o.kind!=='vector')closeVectors();
@@ -472,15 +475,30 @@ export async function svgArtwork(data:DocumentData,precision:number) {
       const tolerance=options.tolerance;
       // Степень потерь задаётся в единицах экспорта, независимо от матрицы объекта.
       const loops=strokeLoops(o);
-      let d=tolerance?compactContours(loops,tolerance/scale,digits,loopsToSvg,o.pts,options.compactThin,contourDetailLoss(tolerance)):loopsToSvg(loops,digits);
-      if(!tolerance&&!data.rasterOutput&&!o.shape&&!o.marker&&retracesInk(o.pts)){
-        const boundary=inkBoundary(loops,scale,loopsToSvg,.001);
-        if(boundary&&boundary.length<d.length)d=boundary;
+      // Точные отсчёты остаются в metadata. Видимый путь D/F записываем
+      // в тысячных долях, без десятичной точки у каждой координаты.
+      const workingInk=!data.exportOptions&&!data.rasterOutput&&o.brush==='round'&&!o.shape&&!o.marker&&digits===3;
+      const units=workingInk?1000:1;
+      let d=tolerance?compactContours(loops,tolerance/scale,digits,loopsToSvg,o.pts,options.compactThin,contourDetailLoss(tolerance)):loopsToSvg(loops,digits,units);
+      if(!tolerance&&!data.rasterOutput&&!o.shape&&!o.marker){
+        const segments=workingInk&&loops.length>1&&!o.dash?loops.reduce((n,p)=>n+p.length/2,0):0;
+        const merge=segments>0&&segments<=remainingSegments;
+        if(merge)remainingSegments-=segments;
+        if(merge||retracesInk(o.pts)){
+          const boundary=inkBoundary(loops,scale,loopsToSvg,merge ? .01 : .001,units);
+          if(boundary&&boundary.length<d.length)d=boundary;
+        }
       }
-      const path=`<path fill="${esc(o.color)}" d="${d}"/>`;
+      const local=workingInk?' scale(.001)':'';
+      const pose=o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`;
+      const path=`<path fill="${esc(o.color)}" d="${d}"`;
+      if(!o.clip&&!o.erasures?.length&&!o.marker&&o.opacity===undefined){
+        parts.push(`${path} transform="${pose}${local}"/>`);
+        continue;
+      }
       const b=makeStroke(o.id,o.z,0,0,o.pts,o.color).bbox;
-      const body=erase(path,b.maxX-b.minX,b.maxY-b.minY,o.erasures,`${prefix}mask-${o.id}`,b.minX,b.minY,scale);
-      parts.push(`<g${o.opacity===undefined?'':` opacity="${o.opacity}"`}${o.marker?multiplyStyle:''} transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
+      const body=erase(path+(workingInk?' transform="scale(.001)"/>':'/>'),b.maxX-b.minX,b.maxY-b.minY,o.erasures,`${prefix}mask-${o.id}`,b.minX,b.minY,scale);
+      parts.push(`<g${o.opacity===undefined?'':` opacity="${o.opacity}"`}${o.marker?multiplyStyle:''} transform="${pose}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
     } else if(o.kind==='vector') {
       const matrix=transform(objectMatrix(o),exportPrecision);
       if(vectorTransform!==matrix){closeVectors();parts.push(`<g transform="${matrix}">`);vectorTransform=matrix;}

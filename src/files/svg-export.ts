@@ -15,7 +15,7 @@ export async function serializeSvg(data:DocumentData,editable:boolean):Promise<S
     data={...data,pdf:undefined,objects:data.objects.map(o=>isPdfPage(o)?{...o,pdfPage:undefined}:o)};
   }
   const options=data.exportOptions,minify=options?.svgo===true,{precision,tolerance}=vectorOptions(options);
-  if(options)data=await prepareExportImages(data);
+  if(options||editable)data=await prepareExportImages(data);
   if(!minify&&(!editable||options?.editable!==false))return {text:await encodeSvg(data,editable,precision)};
   const {head,underlay,body,prefix}=await svgArtwork(data,precision),artwork=head+body;
   // Только наш корневой <svg>. SVGO может свернуть пустой рисунок в <svg/>.

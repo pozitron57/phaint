@@ -1,7 +1,8 @@
 // Убираем дробный шум Skia, сохраняя те же Float32-координаты, и повторно сжимаем потоки.
-// Структуру PDF, ссылки, длины и таблицу объектов пересобирает pdf-lib; изображения не перекодируются.
+// Структуру PDF, ссылки, длины и таблицу объектов пересобирает pdf-lib. Растры сжимаем без потерь.
 import { PDFDocument, PDFRawStream, PDFName, PDFArray, decodePDFRawStream } from 'pdf-lib';
 import { deflateSync } from 'node:zlib';
+import { compactPdfImage } from './pdf-image.ts';
 
 export function compactPdfPathStream(source:string):string {
   // Текст и встроенные бинарные изображения нельзя править поиском чисел.
@@ -33,6 +34,11 @@ export async function optimizePdf(bytes:Uint8Array):Promise<Uint8Array> {
   }
   for(const [ref,object] of doc.context.enumerateIndirectObjects()){
     if(!(object instanceof PDFRawStream))continue;
+    if(object.dict.get(PDFName.of('Subtype'))===PDFName.of('Image')){
+      const smaller=compactPdfImage(object);
+      if(smaller)doc.context.assign(ref,smaller);
+      continue;
+    }
     if(object.dict.get(PDFName.of('Subtype'))!==PDFName.of('Form')&&!pageStreams.has(object))continue;
     const raw=decodePDFRawStream(object).decode(),text=Buffer.from(raw).toString('latin1'),compact=compactPdfPathStream(text);
     const compressed=deflateSync(Buffer.from(compact,'latin1'),{level:9});

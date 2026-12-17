@@ -1,13 +1,20 @@
-// Меняем только zlib-поток PNG. Фильтры, пиксели и цветовые профили остаются прежними.
-// Вызывается в Worker; рабочий холст не ждёт распаковки и сжатия больших картинок.
+// PNG в Worker. Экспорт всего холста меняет только уровень zlib. Во вложенных
+// скриншотах можно также выбрать другой фильтр строк без изменения пикселей.
 import { t } from '../core/language.ts';
 import {unzlibSync,zlibSync} from 'fflate';
 
 const signature=[137,80,78,71,13,10,26,10];
 const crcTable=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
 function crc32(bytes:Uint8Array):number {let crc=0xffffffff;for(const byte of bytes)crc=crcTable[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;}
-export function recompressPng(bytes:Uint8Array,level:number):Uint8Array {
-  if(!Number.isInteger(level)||level<0||level>9)throw new Error(t('error.pngLevel'));
+function pngChunk(type:string,data:Uint8Array):Uint8Array {
+  const chunk=new Uint8Array(data.length+12),view=new DataView(chunk.buffer);
+  view.setUint32(0,data.length);
+  for(let i=0;i<4;i++)chunk[i+4]=type.charCodeAt(i);
+  chunk.set(data,8);view.setUint32(chunk.length-4,crc32(chunk.subarray(4,-4)));
+  return chunk;
+}
+
+function readPng(bytes:Uint8Array) {
   if(!signature.every((b,i)=>bytes[i]===b))throw new Error(t('error.pngDamaged'));
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),chunks:Array<{type:string;start:number;end:number}>=[],idats:Uint8Array[]=[];
   let total=0,expected=0,finished=false;
@@ -22,19 +29,105 @@ export function recompressPng(bytes:Uint8Array,level:number):Uint8Array {
       expected=h*(1+Math.ceil(w*channels*depth/8));
     }
     if(type==='IDAT'){const data=bytes.subarray(at+8,end-4);idats.push(data);total+=data.length;}
-    if(type==='IEND'){finished=true;break;}at=end;
+    if(type==='IEND'){finished=end===bytes.length;break;}at=end;
   }
   if(!finished||!expected||!idats.length||expected>192012000)throw new Error(t('error.pngDamaged'));
   const compressed=new Uint8Array(total);let at=0;for(const data of idats){compressed.set(data,at);at+=data.length;}
+  const replace=(packed:Uint8Array)=>{
+    const chunk=pngChunk('IDAT',packed),result=new Uint8Array(bytes.length-total-idats.length*12+chunk.length);
+    result.set(signature);let at=8,added=false;
+    for(const c of chunks){
+      if(c.type==='IDAT'){if(added)continue;result.set(chunk,at);at+=chunk.length;added=true;}
+      else{result.set(bytes.subarray(c.start,c.end),at);at+=c.end-c.start;}
+    }
+    return result;
+  };
+  return {compressed,expected,replace};
+}
+
+export function recompressPng(bytes:Uint8Array,level:number):Uint8Array {
+  if(!Number.isInteger(level)||level<0||level>9)throw new Error(t('error.pngLevel'));
+  const {compressed,expected,replace}=readPng(bytes);
   const raw=unzlibSync(compressed,{out:new Uint8Array(expected)});
   if(raw.length!==expected)throw new Error(t('error.pngLength'));
-  const packed=zlibSync(raw,{level:level as 0|1|2|3|4|5|6|7|8|9});
-  const chunk=new Uint8Array(packed.length+12),cv=new DataView(chunk.buffer);cv.setUint32(0,packed.length);chunk.set([73,68,65,84],4);chunk.set(packed,8);cv.setUint32(chunk.length-4,crc32(chunk.subarray(4,-4)));
-  const size=8+chunk.length+chunks.filter(c=>c.type!=='IDAT').reduce((sum,c)=>sum+c.end-c.start,0),result=new Uint8Array(size);
-  result.set(signature);at=8;let added=false;
-  for(const c of chunks){
-    if(c.type==='IDAT'){if(added)continue;result.set(chunk,at);at+=chunk.length;added=true;}
-    else{result.set(bytes.subarray(c.start,c.end),at);at+=c.end-c.start;}
+  return replace(zlibSync(raw,{level:level as 0|1|2|3|4|5|6|7|8|9}));
+}
+
+function paeth(left:number,above:number,corner:number):number {
+  const a=Math.abs(above-corner),b=Math.abs(left-corner),c=Math.abs(left+above-2*corner);
+  return a<=b&&a<=c?left:b<=c?above:corner;
+}
+
+/** На скриншотах целые буквы хорошо повторяются без предсказания по соседним
+ * строкам. Цветовой профиль, DPI, альфа и прочие блоки остаются байт в байт. */
+export async function compactEmbeddedPng(bytes:Uint8Array):Promise<Uint8Array> {
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  if(bytes.length<8192||bytes.length>8*1024*1024||bytes[24]!==8||![2,6].includes(bytes[25]))return bytes;
+  const w=view.getUint32(16),h=view.getUint32(20),channels=bytes[25]===6?4:3,stride=w*channels+1;
+  if(w*h>16000000||bytes.length>w*h)return bytes;
+  const {compressed,expected,replace}=readPng(bytes);
+  if(expected!==stride*h)return bytes;
+  // Поток проверяет контрольную сумму zlib. Размер вывода ограничиваем до распаковки.
+  const reader=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+  const raw=new Uint8Array(expected);let pos=0;
+  for(;;){
+    const {value,done}=await reader.read();if(done)break;
+    if(pos+value.length>expected){await reader.cancel();return bytes;}
+    raw.set(value,pos);pos+=value.length;
   }
-  return result;
+  if(pos!==expected)return bytes;
+  let changed=false;
+  for(let start=0;start<expected;start+=stride){
+    const filter=raw[start];if(!filter)continue;
+    if(filter>4)return bytes;
+    changed=true;raw[start]=0;
+    for(let i=start+1;i<start+stride;i++){
+      const left=i>start+channels?raw[i-channels]:0,above=start?raw[i-stride]:0;
+      const corner=start&&i>start+channels?raw[i-stride-channels]:0;
+      raw[i]+=filter===1?left:filter===2?above:filter===3?(left+above)>>1:paeth(left,above,corner);
+    }
+  }
+  if(!changed)return bytes;
+  const stream=new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'));
+  const packed=new Uint8Array(await new Response(stream).arrayBuffer());
+  return packed.length<compressed.length?replace(packed):bytes;
+}
+
+/** Текст и однотонные области с небольшим числом оттенков. Используем цветную
+ * палитру даже для почти чёрно-белых условий с отдельными цветными пометками.
+ * Фотографии и прозрачность оставляем обычному кодировщику. */
+export function screenshotPng(pixels:Uint8ClampedArray,width:number,height:number,quality:number):Uint8Array|undefined {
+  const levels=Math.round(255/(1+(100-quality)*.9));
+  const table=Uint8Array.from({length:256},(_,i)=>Math.round(i*levels/255));
+  const indices=new Map<number,number>(),sums=new Float64Array(256*4);
+  const rows=new Uint8Array((width+1)*height);
+  let same=0;
+  for(let y=0,i=0;y<height;y++){
+    let at=y*(width+1)+1; // фильтр 0
+    for(let x=0;x<width;x++,i+=4){
+      if(pixels[i+3]!==255)return;
+      const r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+      if(x&&r===pixels[i-4]&&g===pixels[i-3]&&b===pixels[i-2])same++;
+      // У чистого фона и чёрного текста свои цвета, не смешиваем с полутоном края.
+      const key=r+g+b===765?-1:r+g+b===0?-2:(table[r]<<16)|(table[g]<<8)|table[b];
+      let index=indices.get(key);
+      if(index===undefined){
+        index=indices.size;if(index===256)return;
+        indices.set(key,index);
+      }
+      rows[at++]=index;
+      const j=4*index;
+      sums[j]+=r;sums[j+1]+=g;sums[j+2]+=b;sums[j+3]++;
+    }
+  }
+  // Низкое качество не должно превращать чёрно-белую фотографию в плакат.
+  if(quality<100&&same<width*height*.4)return;
+  const palette=new Uint8Array(indices.size*3);
+  for(let i=0;i<indices.size;i++)for(let c=0;c<3;c++)palette[3*i+c]=Math.round(sums[4*i+c]/sums[4*i+3]);
+  const header=new Uint8Array(13),view=new DataView(header.buffer);
+  view.setUint32(0,width);view.setUint32(4,height);header[8]=8;header[9]=3;
+  const chunks=[pngChunk('IHDR',header),pngChunk('PLTE',palette),pngChunk('IDAT',zlibSync(rows,{level:9})),pngChunk('IEND',new Uint8Array())];
+  const png=new Uint8Array(chunks.reduce((n,c)=>n+c.length,8));png.set(signature);
+  let at=8;for(const c of chunks){png.set(c,at);at+=c.length;}
+  return png;
 }

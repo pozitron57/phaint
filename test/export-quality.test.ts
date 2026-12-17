@@ -53,3 +53,21 @@ test('картинки в SVG/PDF: плотность по мировому ра
   assert.ok(Math.abs(matrixScale({a:Math.cos(.3),b:Math.sin(.3),c:-Math.sin(.3),d:Math.cos(.3)})-1)<1e-12);
   assert.ok(matrixScale({a:1,b:0,c:1,d:1})>1.6);
 });
+test('картинки: размер и качество переопределяют авто независимо, отдельно для каждого формата',()=>{
+  const saved=defaultExportSettings();
+  Object.assign(saved.svg,{compression:17,imageMaxSide:0,imageQuality:100});
+  Object.assign(saved.pdf,{compression:0,imageMaxSide:1200,imageQuality:75});
+  assert.deepEqual(mergeSettings({export:saved}).export,saved);
+  const limits=mergeSettings({export:{svg:{imageQuality:1,imageMaxSide:1e6},pdf:{imageQuality:120,imageMaxSide:-1}}}).export;
+  assert.equal(limits.svg.imageQuality,10);assert.equal(limits.svg.imageMaxSide,12000);
+  assert.equal(limits.pdf.imageQuality,100);assert.equal(limits.pdf.imageMaxSide,0);
+  const invalid=mergeSettings({export:{svg:{imageQuality:NaN,imageMaxSide:'100'},pdf:{imageMaxSide:Infinity,imageQuality:null}}}).export;
+  assert.deepEqual(invalid,defaultExportSettings());
+  for(const quality of ['maximum','high','compact'] as const){
+    assert.deepEqual(exportImageSize(1600,900,240,135,quality,0),{width:1600,height:900});
+    assert.deepEqual(exportImageSize(1600,900,240,135,quality,1200),{width:1200,height:675});
+    assert.deepEqual(exportImageSize(900,1600,240,135,quality,640),{width:360,height:640});
+    assert.deepEqual(exportImageSize(1600,900,240,135,quality,2000),{width:1600,height:900});
+    assert.deepEqual(exportImageSize(8000,8000,12000,12000,quality,8000),{width:4000,height:4000});
+  }
+});

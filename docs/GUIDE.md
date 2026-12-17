@@ -115,3 +115,5 @@ Touch the canvas where you want a gap and drag down. Everything entirely below t
 - **⌘O** opens an SVG, image or PDF. Use the same tools to write and draw on PDF pages. **⌘T** opens another canvas in a separate window.
 - A new SVG has a transparent background. For a white background, select **Save white background** the first time you save. Use **⌘+Shift+S** to change this choice later. The same checkbox is available when exporting an SVG or saving a selection.
 - **⌘E** exports the whole drawing or the selection as SVG, PDF, PNG or JPG. To save an annotated PDF with its original page breaks, choose **PDF → Original pages**.
+- For drawings with screenshots, **⌘E → SVG** or **PDF** shows two sliders under **Embedded images**. Try **1200 px** on the longest side and **80%** quality for text. The image keeps its size on the canvas. For small subscripts or diagrams, raise the limit or choose **Original**.
+- **Auto** links each slider to the overall compression level. **Lossless** applies to encoding after resizing. Choose **Original** and **Lossless** to keep every pixel. A regular **⌘S** always preserves full resolution and exact pen data.

@@ -114,11 +114,16 @@ for (const original of app.doc.values()) {
     throw new Error('Изменилась геометрия после открытия SVG');
   }
 }
-const paths = new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('g[transform] > path');
+const paths = new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('path[fill]');
+if (paths.length !== stored.objects.length) throw new Error('В SVG ожидался один путь на каждый штрих');
 const ctx = document.createElement('canvas').getContext('2d');
 const measure = object => {
   const index = stored.objects.findIndex(o => o.id === object.id);
-  const path = new Path2D(paths[index].getAttribute('d'));
+  // Сечения задаются в системе оси. Применяем реальную матрицу SVG
+  // (включая масштаб записи) и возвращаем начало в локальный ноль штриха.
+  const element = paths[index], path = new Path2D();
+  const local = new DOMMatrix().translate(-object.ox,-object.oy).multiply(element.transform.baseVal.consolidate().matrix);
+  path.addPath(new Path2D(element.getAttribute('d')),local);
   const p = object.pts, sections = [], widths = [];
   // Снимаем сечения видимого SVG через каждые два пикселя оси. У наклонённого
   // эллипса ширина следа поперёк движения зависит ещё и от угла площадки.

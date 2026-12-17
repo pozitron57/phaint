@@ -1,6 +1,11 @@
 // Качество экспорта. SVG/PDF остаются векторными, растр обрабатывается только в копии.
 export type VectorQuality='maximum'|'high'|'compact';
-export interface VectorOptions { quality:VectorQuality; compression?:number; precision?:number; tolerance?:number; compactThin?:boolean }
+export interface VectorOptions {
+  quality:VectorQuality; compression?:number; precision?:number; tolerance?:number; compactThin?:boolean;
+  /** Для каждого пропущенного параметра действует прежняя настройка по уровню сжатия. */
+  imageMaxSide?:number; // Длинная сторона в пикселях, 0 — исходное разрешение.
+  imageQuality?:number; // 10–100 %, 100 — кодирование без потерь.
+}
 export interface SvgExportOptions extends VectorOptions { editable:boolean; svgo?:boolean; grid?:'paths'; vectorMasks?:boolean }
 export interface RasterOptions { width:number; /** Только миграция прежнего размера до первого экспорта. */ scale?:number }
 export interface ExportSettings {
@@ -20,6 +25,7 @@ export const VECTOR_QUALITY={
 export const DETAIL_LOSS_TOLERANCE=3;
 export const MAX_CONTOUR_TOLERANCE=14;
 export const MAX_VECTOR_COMPRESSION=20;
+export const MAX_IMAGE_SIDE=12000;
 /** Старые допуски до 12 не меняются; новый край немного сильнее ослабляет защиту. */
 export const contourDetailLoss=(tolerance:number):number=>Math.min(1.1,Math.max(0,(tolerance-DETAIL_LOSS_TOLERANCE)/9));
 // Уровень сжатия — целое число, не пиксели. Положения бегунка равномерны;
@@ -60,6 +66,11 @@ export function normalizeExportSettings(settings:ExportSettings,raw?:unknown):vo
     const compression=source&&typeof source==='object'?(source as Record<string,unknown>).compression:undefined;
     if(typeof compression==='number'&&Number.isFinite(compression))settings[field].compression=compressionLevel(compression);
     else delete settings[field].compression;
+    for(const key of ['imageMaxSide','imageQuality'] as const){
+      const value=source&&typeof source==='object'?(source as Record<string,unknown>)[key]:undefined;
+      if(typeof value!=='number'||!Number.isFinite(value))delete settings[field][key];
+      else settings[field][key]=key==='imageMaxSide'?Math.round(Math.max(0,Math.min(MAX_IMAGE_SIDE,value))):Math.round(Math.max(10,Math.min(100,value)));
+    }
     if(source&&typeof source==='object'&&(source as Record<string,unknown>).compactThin===true)settings[field].compactThin=true;
     else delete settings[field].compactThin;
     if(source&&typeof source==='object')for(const key of ['precision','tolerance'] as const){
@@ -92,10 +103,12 @@ export function matrixScale(m?:{a:number;b:number;c:number;d:number}):number {
   const u=Math.hypot(m.a+m.d,m.b-m.c),v=Math.hypot(m.a-m.d,m.b+m.c);
   return (u+v)/2;
 }
-export function exportImageSize(width:number,height:number,worldWidth:number,worldHeight:number,quality:VectorQuality):{width:number;height:number} {
-  if(quality==='maximum')return {width,height};
+export function exportImageSize(width:number,height:number,worldWidth:number,worldHeight:number,quality:VectorQuality,imageMaxSide?:number):{width:number;height:number} {
+  if(imageMaxSide===0||(imageMaxSide===undefined&&quality==='maximum'))return {width,height};
   const density=VECTOR_QUALITY[quality].pixelsPerUnit;
-  const factor=Math.min(1,Math.max(worldWidth*density/width,worldHeight*density/height),12000/Math.max(width,height),Math.sqrt(16000000/(width*height)));
+  const longest=Math.max(width,height);
+  const scale=imageMaxSide===undefined?Math.max(worldWidth*density/width,worldHeight*density/height):imageMaxSide/longest;
+  const factor=Math.min(1,scale,MAX_IMAGE_SIDE/longest,Math.sqrt(16000000/(width*height)));
   const w=Math.max(1,Math.round(width*factor)),h=Math.max(1,Math.min(Math.round(height*factor),Math.floor(16000000/w)));
   return {width:w,height:h};
 }

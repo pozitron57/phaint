@@ -283,6 +283,7 @@ input[type='range'] {
 .svg-save-dialog label { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
 /* Высота самого полного SVG-варианта; на маленьком экране прокручивается содержимое. */
 .export-dialog { width:430px; max-width:calc(100vw - 32px); height:588px; max-height:calc(100vh - 32px); overflow:hidden; }
+.export-dialog.with-images { height:676px; }
 .export-dialog[open] { display:flex; flex-direction:column; }
 .export-content { flex:1; min-height:0; overflow:auto; }
 .export-actions { display:flex; flex:none; gap:8px; padding-top:8px; }
@@ -303,11 +304,18 @@ input[type='range'] {
 .export-compression output { font-variant-numeric:tabular-nums; }
 .export-compression input[type=range] { width:100%; margin:2px 0; }
 .export-range-ends { display:flex; justify-content:space-between; color:var(--ui-muted); font-size:12px; }
+.export-images { min-width:0; margin:8px 0; border:solid var(--ui-border); border-width:1px 0; padding:4px 0 8px; }
+.export-images legend { font-weight:600; padding:0 8px 0 0; }
+.export-images > div { display:grid; grid-template-columns:116px minmax(0,1fr) 76px auto; align-items:center; gap:6px; }
+.export-images label { margin:3px 0; gap:4px; }
+.export-images input[type=range] { min-width:0; }
+.export-images output { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .export-dialog .export-editable { justify-content:flex-start; gap:8px; }
 .export-page-options { display:flex; flex-wrap:wrap; gap:6px 16px; margin:12px 0; }
 .export-page-options label { margin:0; }
 .export-description[hidden] { display:none; }
 .export-description { color:var(--ui-muted); font-size:13px; }
+.with-images .export-description { margin:8px 0; }
 
 /* Быстрый выбор цвета: вне рабочей области под пером, доступен и в полном экране. */
 .palette {

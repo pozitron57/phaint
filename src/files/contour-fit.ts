@@ -103,10 +103,10 @@ export function fitContour(points:ContourPoint[]):Curve[] {
 }
 
 /** Координаты округляются до перевода в относительные; тонкие места получают больше знаков. */
-export function curvesSvg(curves:Curve[],precision:number):string|null {
+export function curvesSvg(curves:Curve[],precision:number,units=1):string|null {
   if(!curves.length)return null;
   const digits=curves.map(c=>Math.min(8,Math.max(precision,Math.ceil(-Math.log10(Math.max(c.tolerance,1e-8)*.12)))));
-  const rounded=(p:XY,d:number):XY=>{const factor=10**d;return {x:Math.round(p.x*factor)/factor,y:Math.round(p.y*factor)/factor};};
+  const rounded=(p:XY,d:number):XY=>{const factor=10**d;return {x:Math.round(p.x*factor)/(factor/units),y:Math.round(p.y*factor)/(factor/units)};};
   const ends=curves.map((c,i)=>rounded(c.p0,Math.max(digits[i],digits[(i+curves.length-1)%curves.length])));
   const num=(v:number)=>String(Number(v.toFixed(8))).replace(/^0\./,'.').replace(/^-0\./,'-.');
   const pair=(p:XY)=>num(p.x)+(p.y<0?'':' ')+num(p.y),relative=(p:XY,o:XY)=>pair({x:p.x-o.x,y:p.y-o.y});
@@ -114,7 +114,8 @@ export function curvesSvg(curves:Curve[],precision:number):string|null {
   for(let i=0;i<curves.length;i++){
     const c=curves[i],start=ends[i],end=ends[(i+1)%curves.length];let command:string,values:string;
     if(c.line){
-      if(start.x===end.x&&start.y===end.y)continue;
+      // Последнюю прямую уже проводит Z.
+      if(i===curves.length-1||start.x===end.x&&start.y===end.y)continue;
       if(start.x===end.x){command='v';values=num(end.y-start.y);}else if(start.y===end.y){command='h';values=num(end.x-start.x);}
       else{const abs=pair(end),rel=relative(end,start);command=rel.length<abs.length?'l':'L';values=command==='l'?rel:abs;}
     }else if(c.quadratic){
@@ -126,5 +127,5 @@ export function curvesSvg(curves:Curve[],precision:number):string|null {
     }
     path+=(command===previous?(values[0]==='-'?'':' '):command)+values;previous=command;
   }
-  return path+'Z';
+  return path.replaceAll(' -','-')+'Z';
 }

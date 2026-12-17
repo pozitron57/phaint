@@ -132,3 +132,30 @@ test('копии одного растра с разными размерами,
   assert.deepEqual(decodeData(JSON.stringify(raw)).objects,[b,a]);
   raw.objects[0].imageRef=42;assert.throws(()=>decodeData(JSON.stringify(raw)));
 });
+
+test('рабочий SVG пишет D/F в тысячных без дополнительного округления, включая отрицательные координаты',async()=>{
+  const pts=Float32Array.of(0,0,1.3,-4.114,7.89,2.1,-13.21,17.1,2.93);
+  const stroke={...makeStroke(8,3,-4.5,72,pts,'#254a81'),brush:'round' as const};
+  for(const o of [stroke,{...stroke,nibAngle:.51,nibAspect:.14}]){
+    const loops=strokeLoops(o),a=segments(loopsToSvg(loops)),b=segments(loopsToSvg(loops,3,1000));
+    assert.equal(a.length,b.length);
+    a.forEach((row,i)=>row.forEach((value,k)=>assert.ok(Math.abs(value-b[i][k]/1000)<1e-7)));
+    const data={...page,objects:[o]};
+    const svg=await encodeSvg(data);
+    assert.match(svg,/transform="translate\(-4.5 72\) scale\(\.001\)"/);
+    assert.deepEqual(await nativeSvgData(svg),data);
+    const masked={...o,erasures:[[0,0,10,5,4]]};
+    const maskSvg=await encodeSvg({...page,objects:[masked]});
+    assert.match(maskSvg,/<g transform="translate\(-4.5 72\)"><defs><mask/);
+    assert.match(maskSvg,/<g mask="[^"]+"><path [^>]+transform="scale\(\.001\)"/);
+  }
+});
+
+test('рабочий SVG сокращает перекрытия на изгибах обычной записи без потерь нажима',async()=>{
+  const pts=Float32Array.from(Array.from({length:60},(_,i)=>[i*.7,2*Math.sin(i),2+Math.cos(i)]).flat());
+  const ink={...makeStroke(1,1,20,40,pts,'#254a81'),brush:'round' as const};
+  const data={...page,objects:[ink]},svg=await encodeSvg(data),plain=await encodeSvg({...data,rasterOutput:true},false);
+  assert.ok(svg.length<plain.length*.65);
+  assert.deepEqual(await nativeSvgData(svg),data);
+  assert.equal(await encodeSvg((await nativeSvgData(svg))!),svg);
+});

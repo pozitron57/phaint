@@ -2,7 +2,8 @@
 // браузер использует свою печать. Размер растра ограничен, чтобы не перегружать память.
 import { t } from '../core/language.ts';
 import { abortable, cancellationPoint, checkCancelled } from '../core/cancel.ts';
-import { vectorOptions, vectorCompression, compressionLevel, MAX_VECTOR_COMPRESSION, rasterSize, rasterWidthLimit, exportHasGrid, DETAIL_LOSS_TOLERANCE, type ExportSettings } from './export-options.ts';
+import { h } from '../ui/dom.ts';
+import { vectorOptions, vectorCompression, compressionLevel, MAX_VECTOR_COMPRESSION, rasterSize, rasterWidthLimit, exportHasGrid, DETAIL_LOSS_TOLERANCE, MAX_IMAGE_SIDE, VECTOR_QUALITY, type ExportSettings } from './export-options.ts';
 import { SVG_VERSIONS, type SvgVersion } from './svg-version.ts';
 export {rasterSize} from './export-options.ts';
 
@@ -55,7 +56,53 @@ function optionButtons<T extends string>(label:string,values:readonly T[],title:
 }
 
 export type ExportChoice = ExportSettings & {svgVersion:SvgVersion};
-export function chooseExport(width:number,height:number,selected:number,settings:ExportChoice,svgOnly=false,grid?:{visible:boolean;width:number;height:number},pdfPages=0,originalPdf=false):Promise<ExportChoice|null> {
+
+/** Частые размеры скриншотов занимают большую часть шкалы. Справа — исходные пиксели. */
+const imageSides=[128,256,320,480,600,640,720,800,900,960,1024,1100,1200,1280,1400,1440,1500,1600,
+  1800,1920,2000,2048,2200,2400,2560,2800,3000,3200,3840,4096,5000,6000,8000,10000,MAX_IMAGE_SIDE,0];
+
+function imageControls(draft:ExportChoice,longest:number,signal:AbortSignal){
+  const group=h('fieldset',{class:'export-images'},h('legend',{},t('export.embeddedImages')));
+  const row=(key:'imageMaxSide'|'imageQuality',label:string,autoLabel:string,min:number,max:number)=>{
+    const slider=h('input',{id:key,type:'range',min,max,step:1,'aria-label':label});
+    const value=h('output',{'aria-live':'polite'});
+    const auto=h('input',{type:'checkbox','aria-label':autoLabel});
+    group.append(h('div',{},h('label',{htmlFor:key},label),slider,value,h('label',{title:autoLabel},auto,t('export.imageAuto'))));
+    captureSlider(slider,signal);
+    const choose=(automatic:boolean)=>{
+      if(draft.format!=='svg'&&draft.format!=='pdf')return;
+      const options=draft[draft.format];
+      if(automatic)delete options[key];
+      else options[key]=key==='imageMaxSide'?imageSides[slider.valueAsNumber]:slider.valueAsNumber;
+      sync();
+    };
+    slider.oninput=()=>choose(false);
+    auto.onchange=()=>choose(auto.checked);
+    return (position:number,text:string,automatic:boolean)=>{
+      slider.valueAsNumber=position;slider.setAttribute('aria-valuetext',text);
+      value.textContent=text;auto.checked=automatic;
+    };
+  };
+  const side=row('imageMaxSide',t('export.imageMaxSide'),t('export.imageAutoSize'),0,imageSides.length-1);
+  const quality=row('imageQuality',t('export.imageQuality'),t('export.imageAutoQuality'),10,100);
+  function sync(){
+    const f=draft.format;
+    if(f!=='svg'&&f!=='pdf'){group.hidden=true;return;}
+    group.hidden=false;
+    const options=draft[f],preset=VECTOR_QUALITY[vectorOptions(options).quality];
+    const limit=options.imageMaxSide,density=preset.pixelsPerUnit;
+    // В «Авто» у каждой картинки свой предел. Ручку ставим по самой длинной.
+    const target=limit??Math.ceil(longest*density);
+    const index=target?imageSides.findIndex(n=>n>=target||n===0):imageSides.length-1;
+    const size=limit===undefined&&Number.isFinite(density)?`${density*96} dpi`:limit?`${limit} px`:t('export.originalImageSize');
+    side(index,size,limit===undefined);
+    const q=options.imageQuality??Math.round(preset.jpeg*100);
+    quality(q,q===100?t('export.lossless'):`${q} %`,options.imageQuality===undefined);
+  }
+  return {group,sync};
+}
+
+export function chooseExport(width:number,height:number,selected:number,settings:ExportChoice,svgOnly=false,grid?:{visible:boolean;width:number;height:number},pdfPages=0,originalPdf=false,longestImage=0):Promise<ExportChoice|null> {
   return new Promise(resolve=>{
     const withoutGrid={width,height};
     const draft=structuredClone(settings);if(svgOnly)draft.format='svg';
@@ -98,6 +145,8 @@ export function chooseExport(width:number,height:number,selected:number,settings
     for(const text of [t('export.0MoreDetail'),t('export.20SmallerFile')]){const span=document.createElement('span');span.textContent=text;compressionEnds.append(span);}
     compressionGroup.append(compressionLabel,compression,compressionEnds);dialog.append(compressionGroup);
     const geometryNote=document.createElement('p');geometryNote.className='export-description';dialog.append(geometryNote);
+    const images=longestImage?imageControls(draft,longestImage,events.signal):null;
+    if(images){dialog.classList.add('with-images');dialog.append(images.group);}
     const widthLabel=document.createElement('label');widthLabel.textContent=t('export.widthPx');
     const widthSlider=document.createElement('input');widthSlider.type='range';widthSlider.min='1';widthSlider.max=String(rasterWidthLimit(width,height));widthSlider.step='1';widthSlider.setAttribute('aria-label',t('export.imageWidth'));
     const widthNumber=document.createElement('input');widthNumber.type='number';widthNumber.min='1';widthNumber.max=widthSlider.max;widthNumber.step='1';widthNumber.setAttribute('aria-label',t('export.widthInPixels'));
@@ -119,7 +168,7 @@ export function chooseExport(width:number,height:number,selected:number,settings
     content.append(...dialog.childNodes);dialog.append(content);
     const sync=()=>{
       const f=draft.format,vector=f==='svg'||f==='pdf';
-      formats.select(f);versions.select(draft.svgVersion);
+      formats.select(f);versions.select(draft.svgVersion);images?.sync();
       const originalPages=f==='pdf'&&pdfPages>0&&draft.pdf.layout==='pages',gridIncluded=exportHasGrid(draft,grid?.visible??false,pdfPages);
       ({width,height}=gridIncluded&&grid?grid:withoutGrid);
       includeGrid.disabled=!grid?.visible||originalPages;includeGrid.checked=gridIncluded;gridLabel.style.opacity=includeGrid.disabled?'.5':'';
@@ -134,7 +183,7 @@ export function chooseExport(width:number,height:number,selected:number,settings
         const lossy=values.tolerance>DETAIL_LOSS_TOLERANCE;
         geometryNote.textContent=lossy?t('export.lossyCompressionHint'):t('export.compressionHint');
         compression.setAttribute('aria-valuetext',`${level} ${t('export.of')} ${MAX_VECTOR_COMPRESSION}${lossy?t('export.lossy'):level===0?t('export.originalDetail'):''}`);
-        description.textContent=({maximum:t('export.originalImageQuality'),high:t('export.embeddedImagesUse288Dpi'),compact:t('export.embeddedImagesUse144Dpi')})[values.quality]+(f==='pdf'?(pdfPages&&draft.pdf.layout==='pages'?t('export.originalPagesHint'):t('export.oneLongVectorPage')):'');
+        description.textContent=f==='pdf'?(originalPages?t('export.originalPagesHint'):t('export.oneLongVectorPage')):'';
         if(f==='pdf'&&originalPdf)description.textContent+=t('export.originalPageQuality');
       }else{
         const options=draft[f];options.width=rasterSize(width,height,options.width||width*(options.scale??2)).width;delete options.scale;
