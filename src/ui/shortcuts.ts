@@ -6,6 +6,7 @@ import type { App } from '../app.ts';
 import { comboLabel, comboOf, modifierCombo, modifierName, normalizeCombo, shortcutSearchBindings, validCombo, type ActionDef } from '../core/actions.ts';
 import { SHORTCUT_GROUPS } from '../core/shortcut-info.ts';
 import { h, icon } from './dom.ts';
+import { keyboardSheet } from './keyboard-sheet.ts';
 import { colorCycleEditor } from './color-cycle.ts';
 
 export class ShortcutSettings {
@@ -89,18 +90,9 @@ export class ShortcutSettings {
     const table=h('section',{class:'shortcut-table'},h('div',{class:'shortcut-columns'},h('span',{},t('settings.action')),h('span',{},t('settings.shortcutsTab'))),this.rows);
     const layout=h('div',{class:'shortcut-layout'},nav,table);
     const colors=colorCycleEditor(this.colors);
-    const image=h('img',{alt:t('keyboard.description')});
-    image.draggable=false;
-    const zoom=h('button',{type:'button','aria-pressed':'false',title:t('settings.enlargeKeyboard'),onclick:()=>{
-      const expanded=zoom.getAttribute('aria-pressed')!=='true';
-      zoom.setAttribute('aria-pressed',String(expanded));
-      zoom.title=t(expanded?'settings.fitKeyboard':'settings.enlargeKeyboard');
-    }},image);
-    const keyboard=h('section',{class:'keyboard-sheet','aria-label':t('settings.keyboardMap')},zoom);
+    const {keyboard,refresh}=keyboardSheet(this.app);
     const showKeyboard=():void=>{
-      if(this.section!=='keyboard')return;
-      const file=select.value==='en'?'keyboard.svg':`keyboard.${select.value}.svg`;
-      if(image.getAttribute('src')!==file)image.src=file;
+      if(this.section==='keyboard')refresh(select.value,this.draft);
     };
     const sections=h('nav',{class:'settings-sections','aria-label':t('panel.settings')});
     this.body=h('div',{class:'shortcut-body'},sections,filters,layout,keyboard,colors);

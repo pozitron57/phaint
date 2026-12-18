@@ -24,6 +24,8 @@ Choose your language, press **D** and draw your first line with a pen or mouse. 
 | **⌘S** | Save the drawing. New drawings default to **.phaint**. If anything is selected, only the selection is saved in a separate SVG or SVGZ. Press **Esc** first to save the whole drawing. |
 | **⌘E** | Export the selection or the whole drawing as SVG, SVGZ, PDF, PNG or JPG. |
 
+In **⌘, → Keyboard map**, choose modifiers to see their shortcuts. The map includes unsaved changes. Click **Gestures** for the current tool or pick another tool from the list. Click a gesture to see how it works.
+
 ## Tools
 
 With snapping enabled, the first point snaps immediately. In **L, A, O, R, C**, the other end follows the pen and snaps when you pause for 0.2 seconds or lift the pen. For sine waves, parabolas and free curves drawn with **H** or **Shift+H**, only the first point snaps to the grid.

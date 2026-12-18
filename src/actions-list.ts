@@ -1,16 +1,16 @@
 // Список действий приложения и хоткеи по умолчанию. Новое действие добавляется сюда —
 // и сразу доступно клавишей, кнопкой и в редакторе сочетаний.
-import { t } from './core/language.ts';
+import { t as translate } from './core/language.ts';
 import type { App } from './app.ts';
 import { generateStrokes } from './debug.ts';
 import { GESTURES, shortcutInfo } from './core/shortcut-info.ts';
 import type { KeyLike } from './core/actions.ts';
 import { QUICK_COLORS } from './core/settings.ts';
 
-export function registerActions(app: App): void {
+export function registerActions(app: App, actions=app.actions, t=translate): void {
   const add = (id: string, title: string, keys: string[], run: (key?:KeyLike) => void, repeat = false): void => {
     const {group,description}=shortcutInfo(id);
-    app.actions.register({ id, title, keys, repeat,group,description:description?t(description):'',run:key=>{
+    actions.register({ id, title, keys, repeat,group,description:description?t(description):'',run:key=>{
       if(!id.startsWith('arrowHead.'))app.recentArrow=undefined;
       run(key);
     } });
@@ -124,5 +124,5 @@ export function registerActions(app: App): void {
     ['minimize','action.minimizeWindow',['Cmd+KeyM']],['zoom','action.zoomWindow',[]],
     ['showAll','action.showAllApplications',[]],['about','menu.aboutPhaint',[]],
   ] as const)add(`app.${id}`,t(title),[...keys],()=>app.platform.appAction(id));
-  for(const def of GESTURES)app.actions.register({...def,title:t(def.title),description:t(def.description)});
+  for(const def of GESTURES)actions.register({...def,title:t(def.title),description:t(def.description)});
 }

@@ -31,7 +31,15 @@ export function isLabelKey(key:string):key is LabelKey {
 export function t(key:LabelKey):string;
 export function t<K extends ParameterKey>(key:K, values:Record<(typeof parameters)[K][number],string|number>):string;
 export function t(key:MessageKey, values?:Values):string {
-  const language=currentLanguage();
+  return translate(currentLanguage(),key,values);
+}
+
+/** Предпросмотр выбранного языка без изменения остальных окон и текущего интерфейса. */
+export function translator(language:Language):typeof t {
+  return (key:MessageKey,values?:Values)=>translate(language,key,values);
+}
+
+function translate(language:Language,key:MessageKey,values?:Values):string {
   const message=catalogs[language].messages[key];
   if (message===undefined) throw new Error(language + ': unknown message ' + key);
   return values || message.includes('{') ? formatMessage(message,values??{},key) : message;

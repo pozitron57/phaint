@@ -13,7 +13,7 @@ export interface ActionDef {
   group?: string;
   description?: string;
   kind?: 'action'|'modifier'|'hold';
-  /** Контексты нужны только для проверки конфликтов удерживаемых клавиш. */
+  /** Контексты удерживаемых клавиш для проверки конфликтов и подсказок по инструментам. */
   contexts?: string[];
   run: (key?:KeyLike) => void;
 }
@@ -64,7 +64,6 @@ const KEY_NAMES: Record<string, string> = {
   NumpadSubtract: '−',
   Tab: 'Tab',
   Escape: 'Esc',
-  get Space() { return t('actions.space'); },
   Backspace: '⌫',
   Delete: 'Del',
   Enter: '↩',
@@ -74,11 +73,11 @@ const KEY_NAMES: Record<string, string> = {
 };
 
 /** Сочетание в виде, привычном для macOS: 'Cmd+Shift+KeyE' → '⇧⌘E'. */
-export function comboLabel(combo: string): string {
+export function comboLabel(combo: string, translate=t): string {
   const parts = combo.split('+');
   const code = parts.filter(p=>!MODIFIERS.includes(p)).at(-1)??'';
   const mods = (parts.includes('Ctrl') ? '⌃' : '') + (parts.includes('Alt') ? '⌥' : '') + (parts.includes('Shift') ? '⇧' : '') + (parts.includes('Cmd') ? '⌘' : '');
-  const key = KEY_NAMES[code] ?? code.replace(/^Key|^Digit|^Numpad/, '');
+  const key = code==='Space' ? translate('actions.space') : KEY_NAMES[code] ?? code.replace(/^Key|^Digit|^Numpad/, '');
   return mods + key+(code.startsWith('Numpad')?' (Num)':'');
 }
 
