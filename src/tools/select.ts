@@ -121,7 +121,7 @@ export class SelectTool implements Tool {
     if(this.keyMove?.preview){
       // Worker мог уточнить контур или удалить его во время удержания клавиши.
       const {matrix}=this.keyMove.preview;
-      if(this.objects.length)this.keyMove.preview=new TransformPreview(this.app.doc,this.app.view,this.objects,matrix,false);
+      if(this.objects.length)this.keyMove.preview=TransformPreview.forNudge(this.app.doc,this.app.view,this.objects,matrix);
       else this.keyMove=null;
       this.app.renderer.setTransformPreview(this.keyMove?.preview??null);
       return;
@@ -707,7 +707,7 @@ export class SelectTool implements Tool {
       this.keyMove={code:key.code,group:{}};
       // Пока пишется буфер, вырезание проверяет версии объектов непосредственно в документе.
       if(this.objects.length>=BULK_TRANSFORM_COUNT&&!this.app.clipboard.busy)
-        this.keyMove.preview=new TransformPreview(doc,view,this.objects,identity(),false);
+        this.keyMove.preview=TransformPreview.forNudge(doc,view,this.objects,identity());
     }
     const preview=this.keyMove?.preview;
     if(preview){
@@ -726,7 +726,10 @@ export class SelectTool implements Tool {
     this.keyMove=null;
     if(move.preview){
       this.replace(this.transformed(move.preview.matrix,this.objects));
-      this.app.renderer.finishTransformPreview();
+      // Клавишу успели отпустить до кадра. Сразу показываем итоговые плитки,
+      // иначе пришлось бы заново рисовать и старое положение для снимка.
+      if(move.preview.prepared)this.app.renderer.finishTransformPreview();
+      else this.app.renderer.setTransformPreview(null);
     }else this.app.history.endGroup(move.group);
   }
   reorder(direction:ObjectOrder):void {

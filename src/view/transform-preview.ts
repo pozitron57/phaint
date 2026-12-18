@@ -35,6 +35,7 @@ export class TransformPreview {
   private bounds:BBox;
   private resizing:boolean;
   private coverage:BBox|null=null;
+  private margin=.5;
   private fixedCoverage:BBox|null=null;
   private fixedBounds:BBox|null=null;
   private separate=false;
@@ -49,10 +50,20 @@ export class TransformPreview {
     if(bulkWidth!==undefined&&originals.some(o=>o.kind==='stroke'&&!o.marker))this.bulkWidth=bulkWidth;
   }
 
+  /** При мелких шагах стрелками оставляем меньший запас для движения. Так при
+   * 1280 × 820 и 2× снимок помещается в 8 Мп в масштабе готовых плиток. */
+  static forNudge(doc:Doc,view:Viewport,objects:readonly Obj[],matrix:Mat):TransformPreview {
+    const preview=new TransformPreview(doc,view,objects,matrix,false);
+    preview.margin=.15;
+    return preview;
+  }
+
+  get prepared():boolean {return this.coverage!==null;}
+
   private prepare(visible:BBox,source:BBox,density:number,tiles:TileCache):void {
     this.dispose();
     // Запас позволяет вести картинку через экран без пересборки на каждом отсчёте.
-    const mx=(source.maxX-source.minX)/2,my=(source.maxY-source.minY)/2;
+    const mx=(source.maxX-source.minX)*this.margin,my=(source.maxY-source.minY)*this.margin;
     const coverage={minX:source.minX-mx,minY:source.minY-my,maxX:source.maxX+mx,maxY:source.maxY+my};
     this.fixedCoverage=bboxPad(visible,192/(this.view.scale*this.view.dpr));
     const fixed=this.doc.query(this.fixedCoverage).filter(o=>!this.ids.has(o.id));
