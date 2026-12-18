@@ -18,8 +18,11 @@ export class HistoryMemory {
     if (ArrayBuffer.isView(value)) {
       this.bytes += delta * 64; this.change(value.buffer, delta); return;
     }
-    const values = Object.values(value);
-    this.bytes += delta * (Array.isArray(value) ? 64 + value.length * 8 : 128 + values.length * 16);
-    for (const child of values) this.change(child, delta);
+    const array = Array.isArray(value);
+    const values = array ? value : Object.values(value);
+    this.bytes += delta * (array ? 64 + values.length * 8 : 128 + values.length * 16);
+    for (const child of values) {
+      if (typeof child === 'object' || typeof child === 'string') this.change(child, delta);
+    }
   }
 }

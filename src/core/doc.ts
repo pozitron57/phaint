@@ -23,6 +23,18 @@ type Listener = (change: DocChange) => void;
 /** Пачки больше этого размера не дорисовываются «поверх», а перерисовываются плитками по бюджету времени. */
 const TOP_LIMIT = 64;
 
+function movedTogether(added: readonly Obj[], removed: readonly Obj[], current: ReadonlyMap<number, Obj>): boolean {
+  const dx = added[0].bbox.minX - removed[0].bbox.minX;
+  const dy = added[0].bbox.minY - removed[0].bbox.minY;
+  // Допуск нужен лишь для выбора способа обновления. Сами границы остаются точными.
+  return added.every((o, i) => {
+    const old = removed[i], a = old.bbox, b = o.bbox;
+    return old.id === o.id && current.get(o.id) === old &&
+      Math.abs(b.minX-a.minX-dx) < 1e-6 && Math.abs(b.maxX-a.maxX-dx) < 1e-6 &&
+      Math.abs(b.minY-a.minY-dy) < 1e-6 && Math.abs(b.maxY-a.maxY-dy) < 1e-6;
+  });
+}
+
 export class Doc {
   private objs = new Map<number, Obj>();
   private index = new SpatialIndex();
@@ -68,7 +80,8 @@ export class Doc {
   apply(added: readonly Obj[], removed: readonly Obj[], priority?: BBox): void {
     const sameBounds=added.length===removed.length&&added.every((o,i)=>o.id===removed[i].id&&o.bbox===removed[i].bbox&&this.objs.get(o.id)===removed[i]);
     const rebuild=!sameBounds&&removed.length>TOP_LIMIT&&removed.length>this.size/2;
-    if(rebuild)this.index.clear();
+    const refit=rebuild&&removed.length===this.size&&added.length===this.size&&movedTogether(added,removed,this.objs);
+    if(rebuild&&!refit)this.index.clear();
     for (const o of removed) {
       if (this.objs.delete(o.id)&&!sameBounds&&!rebuild) this.index.remove(o);
     }
@@ -82,6 +95,7 @@ export class Doc {
       if (o.id >= this.idSeq) this.idSeq = o.id + 1;
     }
     if(sameBounds)for(const o of added)this.index.replaceObject(o);
+    else if(refit)this.index.refit(added);
     else if(rebuild)this.index.load([...this.objs.values()]);
     else if (added.length > TOP_LIMIT) this.index.load(added);
     else for (const o of added) this.index.insert(o);

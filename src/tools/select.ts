@@ -109,13 +109,16 @@ export class SelectTool implements Tool {
     if(!this.objects.length)return;
     const preview=this.transformPreview;
     if(!this.replacing&&!preview&&!this.keyMove?.preview)this.pivot=null;
-    const added=new Map(change.added.map(o=>[o.id,o])),removed=new Set(change.removed.map(o=>o.id));
-    let objects=this.objects.flatMap(o=>added.has(o.id)?[added.get(o.id)!]:removed.has(o.id)?[]:[o]);
-    // Undo мог вернуть группу, пока после разгруппировки была выбрана лишь одна её деталь.
-    const restored=this.objects.some(o=>{
-      const group=added.get(o.id)?.groups?.[0];
-      return group&&group!==o.groups?.[0];
-    });
+    // В Doc уже лежат итоговые версии. Undo мог вернуть группу, пока
+    // после разгруппировки была выбрана лишь одна её деталь.
+    let objects:Obj[]=[],restored=false;
+    for(const o of this.objects){
+      const current=this.app.doc.get(o.id);
+      if(!current)continue;
+      objects.push(current);
+      const group=current.groups?.[0];
+      if(group&&group!==o.groups?.[0])restored=true;
+    }
     if(restored)objects=includeGroupMembers(objects,this.app.doc.values());
     this.set(objects,false);
     if(this.keyMove?.preview){
@@ -128,6 +131,7 @@ export class SelectTool implements Tool {
     }
     if(!preview)return;
     // Например, обновилась соседняя страница PDF. Следующий кадр заново соберёт фон.
+    const removed=new Set(change.removed.map(o=>o.id));
     if(!this.originals.some(o=>removed.has(o.id))){preview.dispose();return;}
     this.transformPreview=null;this.rotated=null;this.app.renderer.setTransformPreview(null);
     if(objects.length!==this.originals.length){this.mode='none';this.imageSnap=null;return;}

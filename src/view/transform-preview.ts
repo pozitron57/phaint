@@ -31,8 +31,8 @@ export class TransformPreview {
   private doc:Doc;
   private view:Viewport;
   private originals:readonly Obj[];
-  private ids:Set<number>;
-  private bounds:BBox;
+  private ids!:Set<number>;
+  private bounds!:BBox;
   private resizing:boolean;
   private coverage:BBox|null=null;
   private margin=.5;
@@ -46,7 +46,6 @@ export class TransformPreview {
 
   constructor(doc:Doc,view:Viewport,originals:readonly Obj[],matrix:Mat,resizing:boolean,bulkWidth?:boolean){
     this.doc=doc;this.view=view;this.originals=originals;this.matrix=matrix;this.resizing=resizing;
-    this.ids=new Set(originals.map(o=>o.id));this.bounds=originals.map(o=>o.bbox).reduce(bboxUnion);
     if(bulkWidth!==undefined&&originals.some(o=>o.kind==='stroke'&&!o.marker))this.bulkWidth=bulkWidth;
   }
 
@@ -169,6 +168,9 @@ export class TransformPreview {
   }
 
   draw(ctx:CanvasRenderingContext2D,tiles:TileCache,grid:GridSettings,redraw?:()=>void):void {
+    // Быстрое нажатие стрелки заканчивается до первого кадра. Для него снимок не нужен.
+    this.ids??=new Set(this.originals.map(o=>o.id));
+    this.bounds??=this.originals.map(o=>o.bbox).reduce(bboxUnion);
     const fixed=this.view.matrix(),moving=matMul(fixed,this.matrix),visible=this.view.worldBounds();
     const source=matBBox(matInvert(moving),{minX:0,minY:0,maxX:this.view.width,maxY:this.view.height});
     const density=Math.max(Math.hypot(moving.a,moving.b),Math.hypot(moving.c,moving.d));
