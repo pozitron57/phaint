@@ -69,7 +69,7 @@ export class SelectTool implements Tool {
   private box:BBox|null=null;
   private corner=0;
   private group:object={};
-  private keyMove:{code:string;group:object}|null=null;
+  private keyMove:{code:string;group:object;preview?:TransformPreview}|null=null;
   private modifySelection=false;
   private removeOnClick?:string|number;
   private pivot:Pt|null=null;
@@ -88,7 +88,11 @@ export class SelectTool implements Tool {
   showObjects(objects:Obj[]):void{this.set(includeGroupMembers(objects,this.app.doc.values()));}
   selectAll():void{this.set([...this.app.doc.values()]);}
   private set(objects:Obj[],resetPivot=true):void{
-    if(resetPivot)this.finishNudge();
+    if(resetPivot&&this.keyMove){
+      this.finishNudge();
+      // Новое выделение могли собрать до фиксации сдвига прежнего.
+      objects=objects.map(o=>this.app.doc.get(o.id)??o);
+    }
     objects=objects.filter(o=>!isLocked(o));this.boxCache=undefined;this.objects=objects;if(resetPivot){this.showSmallPivot=false;this.pivot=null;this.pivotSnap=null;this.pivotSnapped=false;}
     const o=objects.length===1?objects[0]:null;
     this.app.renderer.prepareEdit(o?.kind==='stroke'&&o.shape&&!o.marker?o:null);
@@ -97,13 +101,14 @@ export class SelectTool implements Tool {
   }
   changed(change:DocChange):void {
     if(this.applyingPose||this.replacing==='selection'&&!this.transformPreview)return;
-    if(!this.replacing)this.finishNudge();
     if(change.reset){
+      this.keyMove=null;
       this.transformPreview=null;this.rotated=null;this.mode='none';this.imageSnap=null;this.set([]);return;
     }
+    if(!this.replacing&&!this.keyMove?.preview)this.finishNudge();
     if(!this.objects.length)return;
     const preview=this.transformPreview;
-    if(!this.replacing&&!preview)this.pivot=null;
+    if(!this.replacing&&!preview&&!this.keyMove?.preview)this.pivot=null;
     const added=new Map(change.added.map(o=>[o.id,o])),removed=new Set(change.removed.map(o=>o.id));
     let objects=this.objects.flatMap(o=>added.has(o.id)?[added.get(o.id)!]:removed.has(o.id)?[]:[o]);
     // Undo мог вернуть группу, пока после разгруппировки была выбрана лишь одна её деталь.
@@ -113,6 +118,14 @@ export class SelectTool implements Tool {
     });
     if(restored)objects=includeGroupMembers(objects,this.app.doc.values());
     this.set(objects,false);
+    if(this.keyMove?.preview){
+      // Worker мог уточнить контур или удалить его во время удержания клавиши.
+      const {matrix}=this.keyMove.preview;
+      if(this.objects.length)this.keyMove.preview=new TransformPreview(this.app.doc,this.app.view,this.objects,matrix,false);
+      else this.keyMove=null;
+      this.app.renderer.setTransformPreview(this.keyMove?.preview??null);
+      return;
+    }
     if(!preview)return;
     // Например, обновилась соседняя страница PDF. Следующий кадр заново соберёт фон.
     if(!this.originals.some(o=>removed.has(o.id))){preview.dispose();return;}
@@ -133,6 +146,13 @@ export class SelectTool implements Tool {
     this.app.renderer.setTransformPreview(this.transformPreview);
   }
   private screenBox(explicit?:readonly Obj[]):BBox|null {
+    const b=this.baseScreenBox(explicit),shift=this.keyMove?.preview?.matrix;
+    if(!b||explicit||!shift)return b;
+    // У всех объектов один сдвиг: зажата стрелка, пересчитываем только смещение рамки.
+    const view=this.app.view,p=matApply(view.linear(),shift.e,shift.f),x=p.x/view.dpr,y=p.y/view.dpr;
+    return {minX:b.minX+x,maxX:b.maxX+x,minY:b.minY+y,maxY:b.maxY+y};
+  }
+  private baseScreenBox(explicit?:readonly Obj[]):BBox|null {
     const objects=explicit??this.rotated??this.objects;
     if(!objects.length)return null;
     const view=this.app.view,pose=!explicit&&this.bulk?this.transformPreview?.matrix:undefined;
@@ -519,8 +539,8 @@ export class SelectTool implements Tool {
     if(next===this.originals[0])this.app.history.cancelGroup(this.group);
     else this.replace([next],this.group);
   }
-  private transformed(m:Mat):Obj[] {
-    return this.originals.map(o=>{const n=transformObject(o,m,this.app.settings.selection.keepWidth);inheritImage(o,n);return n;});
+  private transformed(m:Mat,objects:readonly Obj[]=this.originals):Obj[] {
+    return objects.map(o=>{const n=transformObject(o,m,this.app.settings.selection.keepWidth);inheritImage(o,n);return n;});
   }
   private previewTransform(matrix:Mat):void {
     const {view,renderer}=this.app;
@@ -630,9 +650,10 @@ export class SelectTool implements Tool {
     try{this.app.history.commit({added,removed},group);}finally{this.replacing=null;}
     this.set(next,false);
   }
-  remove():void {if(this.objects.length&&!this.app.input.drawing){this.app.history.commit({added:[],removed:this.objects});this.set([]);}}
+  remove():void {if(this.objects.length&&!this.app.input.drawing){this.finishNudge();this.app.history.commit({added:[],removed:this.objects});this.set([]);}}
   groupSelection():void {
     if(this.app.input.drawing||this.app.input.blocked||new Set(this.objects.map(selectionUnit)).size<2)return;
+    this.finishNudge();
     const id=crypto.randomUUID();
     this.replace(this.objects.map(o=>{
       const next={...o,groups:[id,...(o.groups??[])]};
@@ -642,6 +663,7 @@ export class SelectTool implements Tool {
 
   ungroupSelection():void {
     if(this.app.input.drawing||this.app.input.blocked||!this.objects.length)return;
+    this.finishNudge();
     const doc=this.app.doc,parts=new Map<number,Obj[]>();
     for(const o of this.objects){
       if(o.groups?.length){
@@ -670,7 +692,6 @@ export class SelectTool implements Tool {
       });
       if(row.length>1||z!==o.z)nextLayer=z+row.length;
     }
-    this.finishNudge();
     this.replacing='selection';
     try{this.app.history.commit({added,removed});}finally{this.replacing=null;}
     this.set(selection);
@@ -679,18 +700,34 @@ export class SelectTool implements Tool {
   nudge(dx:number,dy:number,key?:KeyLike):void {
     if(!this.objects.length||this.app.input.drawing||this.app.input.blocked)return;
     if(!key?.repeat||this.keyMove?.code!==key.code)this.finishNudge();
-    const group=key?(this.keyMove??={code:key.code,group:{}}).group:undefined;
-    const a=this.app.view.toWorld(0,0),b=this.app.view.toWorld(dx,dy),x=b.x-a.x,y=b.y-a.y;
+    const {view,doc,renderer}=this.app;
+    const a=view.toWorld(0,0),b=view.toWorld(dx,dy),x=b.x-a.x,y=b.y-a.y;
     if(this.pivot)this.pivot={x:this.pivot.x+x,y:this.pivot.y+y};
-    // Чистый перенос не меняет точки/матрицы/маски: сохраняем их и кэши контуров.
-    this.replace(this.objects.map(o=>{
-      const next={...o,ox:o.ox+x,oy:o.oy+y,bbox:{minX:o.bbox.minX+x,minY:o.bbox.minY+y,maxX:o.bbox.maxX+x,maxY:o.bbox.maxY+y}};
-      inheritImage(o,next);return next;
-    }),group);
+    if(key&&!this.keyMove){
+      this.keyMove={code:key.code,group:{}};
+      // Пока пишется буфер, вырезание проверяет версии объектов непосредственно в документе.
+      if(this.objects.length>=BULK_TRANSFORM_COUNT&&!this.app.clipboard.busy)
+        this.keyMove.preview=new TransformPreview(doc,view,this.objects,identity(),false);
+    }
+    const preview=this.keyMove?.preview;
+    if(preview){
+      // Повтор клавиши двигает снимок без перестроения пространственного индекса.
+      const m=preview.matrix;
+      preview.matrix={...m,e:m.e+x,f:m.f+y};
+      renderer.setTransformPreview(preview);renderer.invalidateLive();
+    }else this.replace(this.transformed({...identity(),e:x,f:y},this.objects),this.keyMove?.group);
   }
+  finishPending():void {this.finishNudge();}
   finishNudge(code?:string):void {
-    if(!this.keyMove||(code!==undefined&&code!==this.keyMove.code))return;
-    this.app.history.endGroup(this.keyMove.group);this.keyMove=null;
+    const move=this.keyMove;
+    if(!move)return;
+    // У буквенных назначений macOS может не доставить keyup до отпускания Cmd.
+    if(code!==undefined&&code!==move.code&&!(code.startsWith('Meta')&&move.code.startsWith('Key')))return;
+    this.keyMove=null;
+    if(move.preview){
+      this.replace(this.transformed(move.preview.matrix,this.objects));
+      this.app.renderer.finishTransformPreview();
+    }else this.app.history.endGroup(move.group);
   }
   reorder(direction:ObjectOrder):void {
     if(!this.objects.length||this.app.input.drawing||this.app.input.blocked)return;
@@ -705,9 +742,11 @@ export class SelectTool implements Tool {
   }
   rotate(degrees:number):void {
     if(!this.objects.length||this.app.input.drawing)return;
+    this.finishNudge();
     const m=rotation(this.center(),degrees*Math.PI/180);this.replace(this.objects.map(o=>{const n=transformObject(o,m,true);inheritImage(o,n);return n;}));
   }
   recolor(color:string):void {
+    this.finishNudge();
     const dragging=this.originals.length===1&&this.originals[0].kind==='stroke'&&
       !['none','box','pivot'].includes(this.mode);
     this.replace(this.objects.map(o=>{
@@ -720,6 +759,7 @@ export class SelectTool implements Tool {
     }),dragging?this.group:undefined);
   }
   width(factor:number):void {
+    this.finishNudge();
     this.replace(this.objects.map(o=>{
       if(o.kind!=='stroke')return o;
       const min=o.shape||o.marker?WIDTH_MIN:PEN_MIN,pts=o.pts.slice();
@@ -735,9 +775,11 @@ export class SelectTool implements Tool {
     }));
   }
   editShapes(edit:(o:StrokeObj)=>StrokeObj,group?:object):void {
+    this.finishNudge();
     this.replace(this.objects.map(o=>o.kind==='stroke'?edit(o):o),group);
   }
   markerOpacity(opacity:number,group?:object):void {
+    this.finishNudge();
     this.replace(this.objects.map(o=>isMarker(o)&&o.opacity!==opacity?{...o,opacity}:o),group);
   }
   /** В M команды инструментов меняют одну выбранную фигуру, сохраняя порядок концов. */

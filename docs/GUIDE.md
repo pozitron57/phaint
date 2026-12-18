@@ -41,7 +41,7 @@ Drag inside the box to move the selection. **Option** releases shapes and images
 | Resize or flip | Drag a white corner horizontally. Hold **Shift** to change the proportions or **Ctrl** to resize from the center. Drag past the opposite edge to flip. Press **B** to turn off **Preserve line width**. |
 | Rotate | Drag the circle above the box. Hold **Shift** for 15° increments. Drag the cross to move the center of rotation. Hold **Option** to keep it from snapping to the box. If the cross is hidden, click the circle. |
 | Rotate by keyboard | **[** / **]** for 90°, **,** / **.** for 15°, **Shift+,** / **Shift+.** for 1°. |
-| Nudge with the arrow keys | Each press moves ⅕ of a cell. Hold **Ctrl** for ½ cell, **⌘** or **Shift** for 2 cells, or **Option** for 1 screen pixel. |
+| Nudge with the arrow keys | Each press moves ⅕ of a cell. Hold **Ctrl** for ½ cell, **⌘** or **Shift** for 2 cells, or **Option** for 1 screen pixel. One Undo reverses the entire move while the key was held. |
 | Change appearance | Pick a color, press **1**, **2** or **3** for line style, or **F1** / **F2** for stroke width. |
 | Change stacking order | **Ctrl+F** brings the selection to the front, **Ctrl+B** sends it to the back. Add **Shift** to move past the nearest overlapping object. |
 | Group | **⌘G** creates a group. **⌘+Shift+G** removes one level of grouping or splits a single SVG text object into letters. |

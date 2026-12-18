@@ -158,6 +158,20 @@ out.nudgeMs=await timed(async()=>{test.key('ArrowRight');window.dispatchEvent(ne
 if(app.view.version!==viewVersion||app.selection.objects.some((o,i)=>o.kind==='stroke'&&o.pts!==selectedBefore[i].pts))throw new Error('Перенос группы изменил вид или пересоздал точки');
 out.nudgeUndoMs=await timed(async()=>{test.key('KeyZ',{metaKey:true});await test.idle();});
 if(app.selection.objects.some((o,i)=>o!==selectedBefore[i]))throw new Error('Отмена переноса не вернула всю группу');
+// Отдельно измеряем удержание и единственное обновление документа при отпускании.
+const nudgeState=app.history.state;
+stop=meter();
+for(let i=0;i<30;i++){test.key('ArrowRight',{repeat:i>0});await test.frames(1);}
+out.nudgeHold=stop();
+if(app.history.state!==nudgeState||selectedBefore.some(o=>app.doc.get(o.id)!==o))throw new Error('Удержание стрелки перестроило документ');
+out.nudgeReleaseMs=await timed(async()=>{window.dispatchEvent(new KeyboardEvent('keyup',{code:'ArrowRight',bubbles:true}));await test.idle();});
+const distance=6*app.settings.grid.step*app.view.scale;
+for(const o of selectedBefore){
+  const n=app.doc.get(o.id),p=app.view.toScreen(o.ox,o.oy),q=app.view.toScreen(n.ox,n.oy);
+  if(Math.abs(q.x-p.x-distance)>1e-6||Math.abs(q.y-p.y)>1e-6||o.pts!==n.pts)throw new Error('Неверный суммарный сдвиг группы');
+}
+test.key('KeyZ',{metaKey:true});await test.idle();
+if(app.history.state!==nudgeState||selectedBefore.some(o=>app.doc.get(o.id)!==o))throw new Error('Серия повторов не отменилась одним шагом');
 test.key('Escape');test.key('KeyD');await test.idle();
 // 13. Раздвижение всей нижней части документа, с прокруткой и одной отменой.
 const beforeSpace=[...app.doc.values()];test.key('KeyV',{metaKey:true,shiftKey:true});
