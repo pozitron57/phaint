@@ -50,7 +50,7 @@ Drag inside the box to move the selection. **Option** releases shapes and images
 | Copy or delete | **⌘C** copies, **⌘X** cuts and **⌘V** pastes at the pointer, even in another window. **Delete** removes the selection. |
 | Copy text from an image | Select one raster image and press **Ctrl+C** or choose **Recognize and Copy Text** in **B**. Phaint recognizes Russian and English text locally on your Mac and copies it without the opening problem number. |
 
-**Width in B.** When the selection includes handwriting, 100% restores the original width of each stroke. The slider also scales any selected shapes and highlighter strokes. Without handwriting, it shows the width in canvas units.
+**Width in B.** When the selection includes handwriting, the slider scales all selected strokes, including shapes and highlighter marks. Return to 100% to restore the original widths while keeping changes to color, dash style and position. A new selection, F1/F2, Undo or Redo sets a new baseline. Without handwriting, the slider shows width in canvas units.
 
 ### Pen — D
 

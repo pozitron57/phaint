@@ -149,4 +149,31 @@ assert(!relative()&&slider().max==='240','Маркер сохраняет абс
 app.selection.showObjects([marker,dash,line]);
 assert(!slider()&&relative().value==='100','Шкала смешанного выделения не зависит от того, что первым выбран маркер');
 drag(relative(),127,143);checkScale([marker,dash,line],1.43);
+// Правки при том же выделении не должны незаметно умножать масштаб.
+test.key('KeyE');
+const red=app.selection.objects.map(o=>o.color);
+assert(relative().value==='143'&&red.every(c=>c===red[0])&&red[0]!==line.color,'Смена цвета не меняет точку отсчёта');
+app.selection.markerOpacity(.42);
+test.key('Digit3');
+const dotted=app.selection.objects;
+assert(relative().value==='143'&&dotted.every(o=>o.dash?.dots),'Смена вида линии и прозрачности сохраняет масштаб');
+drag(relative(),128,100);
+for(const [i,o] of [marker,dash,line].entries()){
+  const n=app.doc.get(o.id);
+  assert(o.pts.every((v,j)=>v===n.pts[j])&&n.color===red[i],'100 % восстанавливает исходное письмо и сохраняет новый цвет');
+  assert(n.dash?.dots&&Math.abs(n.dash.gap-dotted[i].dash.gap/1.43)<1e-6,'Сохранены точки с новым интервалом');
+}
+assert(app.doc.get(marker.id).opacity===.42,'Восстановление ширины не отменило прозрачность');
+drag(relative(),125);
+const beforeMove=app.selection.objects;
+test.key('ArrowRight');app.selection.finishNudge();
+const moved=app.selection.objects;
+assert(relative().value==='125'&&moved[0].ox!==beforeMove[0].ox,'Перенос сохраняет масштаб');
+drag(relative(),125,100);
+assert(app.selection.objects.every((o,i)=>o.ox===moved[i].ox),'Возврат к 100 % не перемещает выделение');
+drag(relative(),125);
+test.key('KeyW');app.undo();
+assert(relative().value==='100'&&app.doc.get(line.id).color===red[0],'Undo смены цвета задаёт новую толщину');
+app.redo();
+assert(relative().value==='100'&&app.doc.get(line.id).color!==red[0],'Redo задаёт новую толщину');
 return {ok:true};
