@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeImage } from '../src/core/types.ts';
 import { base64 } from '../src/files/binary.ts';
-import { encodePhaint, type PhaintPngCodec } from '../src/files/phaint.ts';
+import { decodePhaint, encodePhaint, type PhaintPngCodec } from '../src/files/phaint.ts';
 import { cachedPhaintPng } from '../src/files/phaint-png.ts';
 
 const page={grid:{step:30,enabled:true},view:{x:50,y:-40,rotSteps:3,scale:.75}};
@@ -36,6 +36,24 @@ test('wp1: ключ учитывает все байты PNG, кэш не зав
   const fifth=cachedPhaintPng(fourth.cache,codec);
   assert.deepEqual(await fifth.pack(input),Uint8Array.of(17,17),'внешняя правка буфера не меняет блок');
   assert.equal(calls,2);
+});
+
+test('wp1: первое сохранение после открытия использует проверенный блок и байты восстановленного PNG',async()=>{
+  const original=new Uint8Array(8300).fill(5),restored=new Uint8Array(8400).fill(7);
+  const codec=mock(async()=>Uint8Array.of(9,8,7));
+  const bytes=await encodePhaint({...page,objects:[image(1,original)]},codec);
+  const opening=cachedPhaintPng(new Map(),{...mock(async()=>undefined),async unpack(){return restored;}});
+  const data=await decodePhaint(bytes,opening);
+  assert.equal(opening.cache.size,1);
+  let calls=0;
+  const writing=cachedPhaintPng(structuredClone(opening.cache),mock(async()=>{calls++;return undefined;}));
+  assert.deepEqual(await encodePhaint(data,writing),await encodePhaint(data,codec));
+  assert.equal(calls,0,'повторного сжатия нет');
+  await writing.pack(original);
+  assert.equal(calls,1,'другие байты не дают попадания');
+  const failed=cachedPhaintPng(new Map(),mock(async()=>undefined));
+  await assert.rejects(decodePhaint(bytes,failed));
+  assert.equal(failed.cache.size,0,'ошибка декодирования не оставляет блок');
 });
 
 test('wp1: ошибки и невыгодная упаковка не попадают в кэш, резерв файла при попадании не обходится',async()=>{

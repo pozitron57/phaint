@@ -86,17 +86,33 @@ export const phaintPng:PhaintPngCodec={
 export type PhaintPngCache=ReadonlyMap<string,Blob>;
 const CACHE_BYTES=16*1024*1024,CACHE_ENTRIES=256;
 
-export function cachedPhaintPng(previous:PhaintPngCache,codec:PhaintPngCodec=phaintPng) {
+// Хешируем именно PNG в документе, включая профиль и DPI. После открытия
+// это восстановленный PNG, у которого может отличаться упаковка строк.
+async function pngKey(png:Uint8Array):Promise<string> {
+  const input=png.buffer instanceof ArrayBuffer
+    ?new Uint8Array(png.buffer,png.byteOffset,png.byteLength):new Uint8Array(png);
+  return base64(new Uint8Array(await crypto.subtle.digest('SHA-256',input)));
+}
+
+export function cachedPhaintPng(previous:PhaintPngCache=new Map(),codec:PhaintPngCodec=phaintPng) {
   const cache=new Map<string,Blob>();
   let remaining=CACHE_BYTES;
-  // encodePhaint проверяет бюджет файла до pack и передаёт каждый источник один раз.
-  // В новый снимок попадут только блоки текущего документа, прошедшие проверку пикселей.
+  const fits=(packed:Uint8Array)=>cache.size<CACHE_ENTRIES&&packed.length<=remaining;
+  const remember=(key:string,packed:Uint8Array,blob?:Blob)=>{
+    if(cache.has(key)||!fits(packed))return;
+    cache.set(key,blob??new Blob([packed.slice()]));
+    remaining-=packed.length;
+  };
+  const unpack:PhaintPngCodec['unpack']=async(packed,maxBytes)=>{
+    // В кэш попадает только проверенный декодером wp1. Непринятый документ
+    // не меняет кэш окна, даже если Worker уже успел разобрать часть файла.
+    const png=await codec.unpack(packed,maxBytes);
+    if(png.length>=MIN_PNG&&packed.length<png.length&&fits(packed))remember(await pngKey(png),packed);
+    return png;
+  };
   const pack:PhaintPngCodec['pack']=async png=>{
     if(png.length<MIN_PNG||png.length>LIMIT)return;
-    const input=png.buffer instanceof ArrayBuffer
-      ?new Uint8Array(png.buffer,png.byteOffset,png.byteLength):new Uint8Array(png);
-    // В ключ входят и вспомогательные блоки (профиль цвета, DPI и т. п.).
-    const key=base64(new Uint8Array(await crypto.subtle.digest('SHA-256',input)));
+    const key=await pngKey(png);
     let blob=previous.get(key),packed:Uint8Array|undefined;
     if(blob){
       try{packed=new Uint8Array(await blob.arrayBuffer());}
@@ -104,11 +120,8 @@ export function cachedPhaintPng(previous:PhaintPngCache,codec:PhaintPngCodec=pha
     }
     packed??=await codec.pack(png);
     if(!packed?.length||packed.length>=png.length)return;
-    if(cache.size<CACHE_ENTRIES&&packed.length<=remaining){
-      cache.set(key,blob??new Blob([packed.slice()]));
-      remaining-=packed.length;
-    }
+    remember(key,packed,blob);
     return packed;
   };
-  return {cache,pack,unpack:codec.unpack};
+  return {cache,pack,unpack};
 }

@@ -54,9 +54,12 @@ async function run(id: number, kind: string, data: unknown, stream = false): Pro
       self.postMessage({id,result:imageLayers?.get(image.id)??image.source});
       return;
     }
-    if(kind==='open-phaint'||kind==='open-svgz'){
-      const result=kind==='open-phaint'?await decodePhaint(data as Uint8Array,phaintPng):await decodeSvgz(data as Uint8Array);
-      self.postMessage({id,result});return;
+    if(kind==='open-phaint'){
+      const png=cachedPhaintPng(),doc=await decodePhaint(data as Uint8Array,png);
+      self.postMessage({id,result:{...doc,pngCache:png.cache}});return;
+    }
+    if(kind==='open-svgz'){
+      self.postMessage({id,result:await decodeSvgz(data as Uint8Array)});return;
     }
     if(kind==='phaint'||kind==='svgz'){
       const {pngCache,...doc}=data as DocumentData & {pngCache?:PhaintPngCache};

@@ -26,6 +26,8 @@ import type { PdfSource, PdfExportRequest, PdfLayer, PdfPaper, PdfPaperExport } 
 import { choosePdfMode } from '../ui/pdf-open.ts';
 import { openPdfObjects } from './pdf-objects.ts';
 
+type OpenedDocument=DocumentData & {pngCache?:PhaintPngCache};
+
 export class DocumentSession {
   private app: App;
   readonly worker = new DocumentWorker();
@@ -386,7 +388,7 @@ export class DocumentSession {
       // Сначала читаем и проверяем новый файл. При ошибке текущий рисунок остаётся на месте.
       const w=view.width/view.dpr,h=view.height/view.dpr;
       const decode=(file:OpenFile)=>this.process(t('file.openingFile'), async op=>{
-        let data:DocumentData;
+        let data:OpenedDocument;
         if(file.type==='pdf'){
           if(pdfMode==='originals')data=await openPdfObjects(file.bytes,settings.grid,w,h,op);
           else{
@@ -395,7 +397,7 @@ export class DocumentSession {
           }
         }else if(file.type==='image')data=await openImage(file.bytes,file.mime,settings.grid,w,h,op.signal);
         else if(file.type==='phaint'){
-          data=await op.worker.run<DocumentData>('open-phaint',file.bytes,op.signal);
+          data=await op.worker.run<OpenedDocument>('open-phaint',file.bytes,op.signal);
           if(data.pdf&&data.objects.some(o=>o.kind==='image'&&o.pdfPage&&!o.source)){
             const {restorePdfThumbnails}=await import('./pdf-render.ts');
             await restorePdfThumbnails(data,text=>op.update(text),op.signal);
@@ -408,7 +410,7 @@ export class DocumentSession {
         await prepareObjects(data.objects,op.signal);
         return data;
       });
-      let data:DocumentData|null=await decode(file);
+      let data:OpenedDocument|null=await decode(file);
       if(!recent&&this.dirty){
         if(!await this.canLeave())return false;
         // Cmd+O мог открыть тот же файл, который мы только что сохранили.
@@ -515,7 +517,7 @@ export class DocumentSession {
     return task;
   }
 
-  private replace(data: DocumentData, file: FileRef | null, recovered: boolean): void {
+  private replace(data: OpenedDocument, file: FileRef | null, recovered: boolean): void {
     this.switching = true;
     try {
       this.generation++;
@@ -529,7 +531,7 @@ export class DocumentSession {
       this.app.view.restore(data.view);
       this.file = file;
       this.savedBytes=undefined;
-      this.pngCache=new Map();
+      this.pngCache=data.pngCache??new Map();
       this.savedState = recovered ? -1 : this.app.history.state;
       this.savedGrid = this.gridKey();
       this.app.doc.replace(data.objects);

@@ -48,7 +48,10 @@ assert(await app.files.save(),'повторная запись после отм
 const repeated=await bytes(name);
 assert(repeated.length===packed.length&&repeated.every((v,i)=>v===packed[i]),'повторная запись с кэшем совпадает побайтно');
 await open(name);
-assert(!app.files.pngCache.size,'при смене документа прежний кэш удалён');
+assert(app.files.pngCache!==cache&&app.files.pngCache.size===1,'после открытия кэш получен из проверенных блоков файла');
+assert(await app.files.save(),'сохранение после открытия');
+const firstRewrite=await bytes(name);
+assert(firstRewrite.length===packed.length&&firstRewrite.every((v,i)=>v===packed[i]),'блоки и файл совпадают после открытия');
 const ink=()=>app.doc.get(stroke.id).pts;
 assert(ink().length===stroke.pts.length&&ink().every((n,i)=>Object.is(n,stroke.pts[i])),'точное восстановление пера');
 const image=new Image();image.src=[...app.doc.values()].find(o=>o.kind==='image').source;await image.decode();
@@ -74,6 +77,7 @@ const text=await unpack('копия.svgz');assert(!text.includes('<metadata')&&t
 await choose({saves:['рабочий.svgz']});
 assert(await app.files.save(true)&&(await unpack('рабочий.svgz')).includes('<metadata'),'Cmd+Shift+S сохраняет полный SVGZ');
 await open('рабочий.svgz');
+assert(!app.files.pngCache.size,'после перехода к SVGZ кэш прежнего документа очищен');
 assert(app.doc.size===3&&ink().length===stroke.pts.length&&ink().every((n,i)=>Object.is(n,stroke.pts[i])),'точные отсчёты после открытия рабочего SVGZ');
 await draw(490);assert(await app.files.save()&&(await unpack('рабочий.svgz')).includes('<metadata'),'повторная запись рабочего SVGZ');
 await open('копия.svgz');
