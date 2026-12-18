@@ -68,9 +68,13 @@ await choose({saves:[null]});assert(!await saveSelected()&&!app.files.dirty&&app
 await choose({saves:['полный.svg']});assert(!await saveSelected()&&(await read('полный.svg'))===full,'выделение не затирает полный файл');
 await choose({saves:['выделение.svg']});test.key('KeyS',{metaKey:true});approveSvg();for(let i=0;i<500&&app.files.busy;i++)await test.sleep(10);
 assert(!app.files.busy&&app.files.name===name&&!app.files.dirty&&app.history.state===state&&app.doc.size===3,'экспорт не меняет полный документ');
-svg=await read('выделение.svg');let restored=await app.files.worker.run('native',svg);
-assert(restored.objects.length===2&&restored.objects.every(o=>!o.clip),'только целые выбранные объекты');
-assert(restored.objects.some(o=>o.id===arrow.id&&o.shape.kind==='arrow')&&restored.objects.some(o=>o.id===ink.id),'параметры стрелки и пера сохранены');
+const checkSelection=async(name,count)=>{
+ const drawing=new DOMParser().parseFromString(await read(name),'image/svg+xml');
+ assert(!drawing.querySelector('metadata,clipPath')&&drawing.querySelectorAll('path').length===count,'только целые выбранные объекты без metadata в '+name);
+};
+await checkSelection('выделение.svg',2);
+let restored=await app.files.worker.run('native',full);
+assert(restored.objects.some(o=>o.id===arrow.id&&o.shape.kind==='arrow')&&restored.objects.some(o=>o.id===ink.id),'параметры стрелки и пера в рабочем файле сохранены');
 assert((await read('полный.svg'))===full,'исходный файл не изменён');
 // Начало рамки дальше расширенного допуска клика по тонкой линии.
 test.key('Escape');await drag([250,205],[650,275]);assert(!app.selection.objects.length&&!app.selection.exportArea,'пустая рамка исчезла');
@@ -78,7 +82,7 @@ assert(await app.files.save()&&!app.files.dirty,'без выбранных об�
 restored=await app.files.worker.run('native',await read('полный.svg'));assert(restored.objects.length===3,'сохранены все объекты');
 app.selection.show(arrow);test.key('KeyA',{metaKey:true});assert(app.selection.objects.length===3,'Cmd+A выбирает всё');
 await choose({saves:['все.svg']});assert(await saveSelected(),'всё выделенное — отдельный SVG');
-restored=await app.files.worker.run('native',await read('все.svg'));assert(restored.objects.length===3,'все объекты целиком');
+await checkSelection('все.svg',3);
 // Сохранение при закрытии/создании нового всегда записывает полный рисунок.
 app.selection.show(arrow);app.selection.recolor('#c9514e');await choose({unsaved:['save']});assert(await app.files.newDocument(),'новый после сохранения');
 restored=await app.files.worker.run('native',await read('полный.svg'));assert(restored.objects.length===3,'сохранение по запросу закрытия — весь документ');

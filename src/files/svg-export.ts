@@ -7,7 +7,7 @@ import { isPdfPage } from '../core/types.ts';
 import { SVG11_VERSION } from './svg-version.ts';
 
 export async function serializeSvg(data:DocumentData,editable:boolean):Promise<SvgResult> {
-  // editable обозначает запись SVG-файла, даже если флажок metadata затем снят.
+  // editable обозначает запись SVG-файла. Cmd+E отдельно отключает metadata.
   // Растровый экспорт/печать используют visual и сохраняют свой путь подготовки.
   if(editable&&data.pdf&&data.objects.some(o=>isPdfPage(o)&&o.kind==='image'))data=(await import('./pdf-svg.ts')).pdfVectorPages(data);
   if(editable&&data.pdf&&data.standalonePages){

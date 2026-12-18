@@ -282,15 +282,18 @@ input[type='range'] {
 .pdf-mode span { display:block; margin-top:3px; font-size:12px; line-height:1.4; }
 .svg-save-dialog label { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
 /* Высота самого полного SVG-варианта; на маленьком экране прокручивается содержимое. */
-.export-dialog { width:430px; max-width:calc(100vw - 32px); height:calc(588px + var(--images-height,0px) + var(--ink-height,0px)); max-height:calc(100vh - 32px); overflow:hidden; }
-.export-dialog.with-images { --images-height:150px; }
-.export-dialog.with-ink { --ink-height:116px; }
-.export-dialog.ink-only { --ink-height:12px; }
+.export-dialog { width:452px; max-width:calc(100vw - 32px); height:340px; max-height:calc(100vh - 32px); overflow:hidden; }
+.export-dialog:is(.with-images,.with-ink) { height:590px; }
+.export-dialog.with-images.with-ink { width:828px; height:558px; }
 .export-dialog[open] { display:flex; flex-direction:column; }
 .export-content { flex:1; min-height:0; overflow:auto; }
-.export-actions { display:flex; flex:none; gap:8px; padding-top:8px; }
-.export-dialog .export-actions .btn { margin:0; }
-.export-dialog h3 { margin:0 0 12px; }
+.export-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; gap:8px; padding-top:10px; }
+.export-actions span { color:var(--ui-muted); margin-right:auto; font-size:12px; }
+.export-dialog .export-actions .btn { margin:0; flex:none; }
+.export-dialog .export-actions .btn:last-child { background:#3266ad; color:white; border-color:#3266ad; }
+.export-dialog header { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 16px; }
+.export-dialog h3 { margin:0; font-size:17px; }
+.export-dialog header span { color:var(--ui-muted); }
 .export-dialog label { display:flex; align-items:center; justify-content:space-between; gap:24px; margin:12px 0; }
 .export-dialog label[hidden] { display:none; }
 .export-dialog select { min-width:160px; }
@@ -301,34 +304,28 @@ input[type='range'] {
 .export-width { display:flex; align-items:center; gap:12px; width:250px; }
 .export-width input[type=range] { flex:1; min-width:0; }
 .export-width input[type=number] { width:84px; }
-.export-compression[hidden] { display:none; }
-.export-compression label { margin-bottom:6px; }
-.export-compression output { font-variant-numeric:tabular-nums; }
-.export-compression input[type=range] { width:100%; margin:2px 0; }
-.export-range-ends { display:flex; justify-content:space-between; color:var(--ui-muted); font-size:12px; }
-.export-images,.export-ink { min-width:0; margin:8px 0; border:solid var(--ui-border); border-width:1px 0; padding:4px 0 8px; }
-.export-ink:has(+ .export-images) { border-bottom:0; padding-bottom:0; }
-.export-dialog legend { font-weight:600; padding:0 8px 0 0; }
-.export-ink label { display:grid; grid-template-columns:116px minmax(0,1fr) 64px; gap:6px; margin:6px 0; }
-.export-ink select { grid-column:2 / -1; min-width:0; font:inherit; }
-.export-ink input { min-width:0; }
-.export-ink output { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.export-ink-hint { margin:6px 0 0; }
-.export-images > div { display:grid; grid-template-columns:116px minmax(0,1fr) 76px auto; align-items:center; gap:6px; }
-.export-images > div[hidden] { display:none; }
-.export-images label.image-mode { display:grid; grid-template-columns:116px minmax(0,1fr); gap:6px; margin:4px 0; }
-.export-images .image-mode select { min-width:0; font:inherit; }
-.export-images label { margin:3px 0; gap:4px; }
-.export-images input[type=range] { min-width:0; }
-.export-images output { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.export-dialog .export-editable { justify-content:flex-start; gap:8px; }
-.export-page-options { display:flex; flex-wrap:wrap; gap:6px 16px; margin:12px 0; }
-.export-page-options label { margin:0; }
-.export-description[hidden] { display:none; }
-.export-description,.export-ink-hint { color:var(--ui-muted); font-size:13px; }
-.with-images .export-description,.with-ink .export-description { margin:8px 0; }
-.with-ink .export-editable { margin:8px 0; }
-.with-ink .export-page-options label { margin:0; }
+.export-dialog .export-check { justify-content:flex-start; gap:6px; margin:0; }
+.export-page-options { display:flex; flex-wrap:wrap; gap:6px 16px; margin:10px 0 14px; }
+.export-sections { display:grid; gap:20px; }
+.with-images.with-ink .export-sections { grid-template-columns:repeat(2,minmax(0,1fr)); gap:26px; }
+.export-sections fieldset { margin:0; min-width:0; padding:0; border:0; border-top:1px solid var(--ui-border); }
+.export-sections legend { padding:0 10px 0 0; font-weight:600; font-size:14px; }
+.export-comparison { display:flex; gap:8px; margin:10px 0; }
+.export-comparison:has(canvas[hidden]) { display:none; }
+.export-comparison figure { margin:0; flex:1; min-width:0; }
+.export-comparison canvas { width:100%; height:104px; display:block; object-fit:contain; background:white; border:1px solid var(--ui-border); border-radius:7px; }
+.export-comparison figcaption { margin-top:3px; text-align:center; font-size:12px; color:var(--ui-muted); }
+.export-sections label { margin:8px 0; gap:8px; }
+.export-sections select { min-width:0; flex:1; max-width:calc(100% - 86px); font:inherit; color:inherit; background:#fff; border:1px solid var(--ui-border); border-radius:5px; padding:3px 4px; }
+.export-sections .export-slider { display:grid; grid-template-columns:116px minmax(0,1fr) 68px; min-height:20px; }
+.export-slider input { min-width:0; margin:0; }
+.export-slider output { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.export-description,.export-sections p { color:var(--ui-muted); margin:8px 0 0; line-height:1.35; }
+.export-description { margin-top:12px; }
+@media (max-width:799px) {
+  .export-dialog.with-images.with-ink { width:452px; height:900px; }
+  .with-images.with-ink .export-sections { grid-template-columns:1fr; gap:16px; }
+}
 
 /* Быстрый выбор цвета: вне рабочей области под пером, доступен и в полном экране. */
 .palette {
@@ -489,23 +486,15 @@ input[type='range'] {
 .toast-tool-detail { display:flex; flex-direction:column; min-width:0; }
 
 /* Формат и версия SVG выбираются кнопками, включая переключение с клавиатуры. */
-.export-formats { margin:16px 0; }
+.export-formats { margin:12px 0; }
 .export-option-buttons { display:flex; gap:6px; }
 .export-option-buttons button { flex:1; min-width:0; padding:9px 12px; border:1px solid var(--ui-border); border-radius:7px; background:var(--ui-bg); color:var(--ui-text); font:inherit; cursor:pointer; }
 .export-option-buttons button[aria-checked=true] { background:#3266ad; border-color:#3266ad; color:white; }
 .export-option-buttons button:disabled { opacity:.35; cursor:default; }
 .export-option-buttons button:focus-visible { outline:2px solid #3266ad; outline-offset:2px; }
-.export-svg,.export-version { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 16px; }
+.export-svg,.export-version { display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px; }
 .export-svg { margin:12px 0; }
-.export-svg .export-editable { margin:0; }
-.export-version { flex:1; }
-.export-version .export-option-buttons { min-width:160px; }
-.export-version button { padding:5px 10px; }
-/* В полном диалоге SVG оставляем место для пояснений к картинкам и SVGO. */
-.with-images.with-ink .export-formats { margin:10px 0; }
-.with-images.with-ink .export-svg,.with-images.with-ink .export-page-options { margin:8px 0; }
-.with-images.with-ink .export-compression label { margin-top:8px; }
-.with-images.with-ink .export-description { margin:5px 0; }
+.export-version button { padding:5px 10px; white-space:nowrap; }
 .file-progress {
   position: fixed; right: 20px; bottom: 20px; z-index: 1000;
   display: flex; align-items: center; gap: 16px;

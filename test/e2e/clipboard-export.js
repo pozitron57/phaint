@@ -79,7 +79,11 @@ const all=[...app.doc.values()],minX=Math.floor((Math.min(...all.map(o=>o.bbox.m
 assert(im.width===app.settings.export.png.width&&Math.abs(im.height-im.width*(maxY-minY)/(maxX-minX))<=1,'без выделения весь рисунок вписывается в запомненную ширину');URL.revokeObjectURL(url);
 // Выбранные объекты SVG тоже сохраняются целыми, без добавления клипа.
 tool('select');app.selection.show(arrow);await choose({saves:['стрелка.svg']});const saving=app.files.save();[...document.querySelector('.export-dialog').querySelectorAll('button')].find(b=>b.textContent==='Сохранить').click();assert(await saving,'сохранение выбранной стрелки');
-const data=await app.files.worker.run('native',await read('стрелка.svg'));assert(data.objects.length===1&&data.objects[0].dash.dots&&!data.objects[0].clip,'точечная стрелка целиком и редактируемая');
+const drawing=new DOMParser().parseFromString(await read('стрелка.svg'),'image/svg+xml');
+drawing.querySelector('[data-phaint-layer="grid"]')?.remove();
+assert(!drawing.querySelector('metadata,clipPath')&&drawing.querySelectorAll('path').length===1&&(drawing.querySelector('path').getAttribute('d').match(/[Mm]/g)||[]).length>2,'точечная стрелка целиком, без обрезки и metadata');
+const data=await app.files.worker.run('native',await app.files.worker.run('svg',app.files.selectionSnapshot([arrow])));
+assert(data.objects.length===1&&data.objects[0].dash.dots&&!data.objects[0].clip,'внутренняя копия выделения хранит параметры точечной стрелки');
 // Вставка между документами и точное положение при повороте вида.
 await choose({unsaved:['discard']});assert(await app.files.newDocument(),'новый документ');
 app.view.restore({x:0,y:0,scale:1.3,rotSteps:2});app.input.position={x:240,y:160};

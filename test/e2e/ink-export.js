@@ -34,8 +34,7 @@ for(const [format,name] of [['svg','ink.svg'],['pdf','ink.pdf']]){
   await save(name);
   const pending=app.files.export(),dialog=document.querySelector('.export-dialog');
   dialog.querySelector('[data-format="'+format+'"]').click();
-  const edit=dialog.querySelector('[aria-label="Сохранить редактирование в Phaint"]');
-  if(format==='svg'&&edit.checked)edit.click();
+  assert(!dialog.querySelector('[aria-label="Сохранить редактирование в Phaint"],#export-compression'),'у экспорта нет настроек редактирования и общего сжатия');
   assert(dialog.querySelector('#inkTolerance').valueAsNumber===.12&&dialog.querySelector('#inkMode').value==='pressure','по умолчанию сохраняется нажим с допуском 0,12');
   dialog.querySelector('button.btn:last-child').click();
   assert(await pending,'экспорт '+format);paths[format]=app.files.lastWrite.bytes;

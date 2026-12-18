@@ -47,6 +47,7 @@ await mkdir('dist/renderer', { recursive: true });
 execFileSync(process.execPath, ['scripts/keyboard.mjs', 'dist/renderer']);
 await cp('src/index.html', 'dist/renderer/index.html');
 await cp('src/styles.css', 'dist/renderer/styles.css');
+await cp('assets/export-circuit.png', 'dist/renderer/export-circuit.png');
 await cp('node_modules/svgo/LICENSE', 'dist/SVGO-LICENSE.txt');
 await cp('node_modules/pdfjs-dist/LICENSE','dist/PDFJS-LICENSE.txt');
 await cp('node_modules/mupdf/LICENSE','dist/MUPDF-LICENSE.txt');

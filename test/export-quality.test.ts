@@ -1,7 +1,7 @@
 // Миграция настроек и пределы обработки картинок при векторном экспорте.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultExportSettings, exportImageSize, matrixScale, MAX_CONTOUR_TOLERANCE, compressionLevel, vectorCompression, vectorOptions, contourDetailLoss } from '../src/files/export-options.ts';
+import { defaultExportSettings, exportDraft, exportImageSize, matrixScale, MAX_CONTOUR_TOLERANCE, compressionLevel, vectorCompression, vectorOptions, contourDetailLoss } from '../src/files/export-options.ts';
 import { mergeSettings } from '../src/core/settings.ts';
 
 test('настройки качества независимы у форматов, старые и неверные значения безопасно заменяются',()=>{
@@ -86,4 +86,23 @@ test('картинки: размер и качество переопредел�
     assert.deepEqual(exportImageSize(1600,900,240,135,quality,2000),{width:1600,height:900});
     assert.deepEqual(exportImageSize(8000,8000,12000,12000,quality,8000),{width:4000,height:4000});
   }
+});
+
+test('черновик диалога убирает скрытые потери и сохраняет явные настройки, не изменяя профиль',()=>{
+  const saved=mergeSettings({export:{
+    svg:{quality:'compact',editable:true,compression:20,precision:0,tolerance:12,compactThin:true,inkMode:'mixed',imageMode:'standard'},
+    pdf:{inkMode:'per-stroke',inkTolerance:0,imageMode:'original',imageQuality:64,imageMaxSide:480},
+  }}).export;
+  const snapshot=structuredClone(saved),draft=exportDraft(saved);
+  assert.deepEqual(saved,snapshot);
+  assert.deepEqual(vectorOptions(draft.svg),vectorOptions({quality:'maximum',inkMode:'pressure'}));
+  assert.equal(draft.svg.editable,false);
+  assert.equal(draft.svg.imageMode,'hybrid');
+  assert.equal(draft.svg.imageQuality,80);
+  assert.equal(draft.pdf.imageMode,'original');
+  assert.equal(draft.pdf.imageQuality,64);
+  assert.equal(draft.pdf.imageMaxSide,480);
+  assert.equal(draft.pdf.inkMode,'per-stroke');
+  assert.equal(draft.pdf.inkTolerance,0);
+  assert.deepEqual(exportDraft(draft),draft);
 });

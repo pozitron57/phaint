@@ -78,6 +78,8 @@ const exportFile=async(format,name,layout='pages')=>{
 };
 await exportFile('svg','1889.svg');
 const svgBytes=app.files.lastWrite.bytes,proposed=await native.testFiles('lastDialog');
+const exportedSvg=await read('1889.svg');
+assert(!exportedSvg.includes('phaint-source')&&!exportedSvg.includes(sourceBase64)&&exportedSvg.includes('<path'),'экспорт страниц сохраняет видимые контуры без рабочего исходника PDF');
 assert(proposed.defaultPath===originalPath.replace('источник.pdf','1889.svg'),'при первом экспорте 1889.svg предлагается в той же папке');
 outputs.pages=await exportFile('pdf','страницы.pdf');outputs.sheet=await exportFile('pdf','лист.pdf','sheet');
 const multipage=await module.loadPdf({name:'страницы.pdf',data:base64(await readBytes('страницы.pdf'))});

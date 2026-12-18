@@ -14,6 +14,7 @@ for(let y=0,i=0;y<280;y++)for(let x=0;x<500;x++,i+=4){
   patch.data[i]=patch.data[i+1]=patch.data[i+2]=tone;patch.data[i+3]=255;
 }
 ctx.putImageData(patch,60,95);
+const reference=ctx.getImageData(0,0,w,h).data;
 const src=canvas.toDataURL(),clipboard=app.platform.clipboardImage;
 app.platform.clipboardImage=async()=>({dataURL:src,width:w/3,height:h/3});
 app.input.position={x:100,y:110};await app.pasteImage();app.platform.clipboardImage=clipboard;
@@ -30,17 +31,19 @@ const run=async(name,mode)=>{
   const fmt=name.endsWith('.pdf')?'pdf':'svg';
   d.querySelector('[data-format="'+fmt+'"]').click();
   if(fmt==='svg'&&d.querySelector('#gzip').checked!==name.endsWith('.svgz'))d.querySelector('#gzip').click();
-  change('[aria-label="Сжатие"]',4);
   const control=change('#imageMode',mode);
   assert(control.value===mode,'выбран режим '+mode);
-  const q=d.querySelector('#imageQuality');
-  assert(q.parentElement.hidden===(mode==='mono'),'для 1 бита скрыто качество');
-  if(mode==='hybrid')change('#imageQuality',80);
+  assert(control.options.length===3&&['original','hybrid','mono'].every(v=>control.querySelector('option[value="'+v+'"]')),'три варианта обработки картинок');
+  const q=d.querySelector('#imageQuality'),side=d.querySelector('#imageMaxSide');
+  assert(!!q.closest('[hidden]')===(mode!=='hybrid'),'бегунок качества нужен только при сжатии');
+  assert(!!side.closest('[hidden]')===(mode==='original'),'размер оригинала не регулируется');
+  if(mode==='hybrid')assert(q.valueAsNumber===80,'по умолчанию качество 80 %');
   await test.frames(2);await test.shot(mode+'-'+fmt);
   d.querySelector('.export-actions .btn:last-child').click();
   assert(await task,'экспорт '+name);return path;
 };
 const read=name=>native.testFiles('read',{name});
+const sources=text=>[...new DOMParser().parseFromString(text,'image/svg+xml').querySelectorAll('image')].map(e=>e.getAttribute('href')||e.getAttribute('xlink:href'));
 const image=async url=>{const im=new Image();im.src=url;await im.decode();return im;};
 const check=async url=>{
   const im=await image(url);
@@ -53,19 +56,27 @@ const check=async url=>{
 await run('экспорт.svgz','hybrid');
 const blob=new Blob([await native.testFiles('readBytes',{name:'экспорт.svgz'})]);
 const svg=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text();
-assert(svg.includes('data:image/jpeg')&&svg.includes('data:image/png')&&svg.includes('<metadata'),'слои записаны');
-const recovered=await app.files.worker.run('native',svg);
+assert(!svg.includes('<metadata')&&sources(svg).length===2&&svg.includes('data:image/jpeg')&&svg.includes('data:image/png'),'слои экспортированы в обычный SVGZ');
+// Файлы старых версий с раздельными слоями и metadata по-прежнему читаются.
+const legacy=mode=>app.files.worker.run('svg',{...app.files.snapshot(),exportOptions:{quality:'maximum',editable:true,imageMode:mode,imageQuality:80}});
+const layered=await legacy('hybrid');
+assert(layered.includes('<metadata')&&sources(layered).join()===sources(svg).join(),'слои совпадают с прежним редактируемым вариантом');
+const recovered=await app.files.worker.run('native',layered);
 assert(recovered?.objects.length===2&&recovered.objects[0].kind==='image','после чтения один растр');
 await check(recovered.objects[0].source);
 const hybrid=await run('слои.pdf','hybrid');
-await run('палитра.svg','palette');
-const palette=await read('палитра.svg');
+await run('оригинал.svg','original');
+const untouched=await read('оригинал.svg');
+assert(!untouched.includes('<metadata')&&sources(untouched).length===1,'исходное изображение остаётся цельным');
+await check(sources(untouched)[0]);
+assert(ctx.getImageData(0,0,w,h).data.every((v,i)=>v===reference[i]),'исходное изображение сохраняет пиксели');
+const palette=await legacy('palette');
 assert(!palette.includes('data:image/jpeg'),'палитра без отдельной фотографии');
 await check((await app.files.worker.run('native',palette)).objects[0].source);
 const mono=await run('бинарный.pdf','mono');
-assert(app.settings.export.svg.imageMode==='palette'&&app.settings.export.pdf.imageMode==='mono','режимы запоминаются раздельно');
+assert(app.settings.export.svg.imageMode==='original'&&app.settings.export.pdf.imageMode==='mono','режимы запоминаются раздельно');
 await run('бинарный.svg','mono');
-const bw=(await app.files.worker.run('native',await read('бинарный.svg'))).objects[0].source;
+const [bw]=sources(await read('бинарный.svg'));
 assert(atob(bw.split(',')[1]).charCodeAt(24)===1,'однобитный PNG');
 await checkCopies();
 async function checkCopies(){

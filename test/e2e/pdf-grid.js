@@ -1,4 +1,4 @@
-// Проверка реального диалога и PDF: сетка векторная во всех профилях, текст PNG недвусмысленный.
+// Проверка диалога и PDF: сетка остаётся векторной при любом допуске Безье.
 const {app,test}=window.__phaint,native=window.phaintNative;
 const assert=(v,m)=>{if(!v)throw new Error(m);};
 app.settings.snapToGrid=false;app.settings.grid.enabled=app.settings.grid.save=true;
@@ -17,22 +17,26 @@ for(const quality of ['maximum','high','compact']){
  const alpha=(x,y)=>ctx.getImageData(Math.round(x-box[0]),Math.round(y-box[1]),1,1).data[3];
  assert(alpha(60,60)===0&&alpha(100,60)>240,'кольцо остаётся пустым внутри: '+quality);URL.revokeObjectURL(url);
 }
-const set=(dialog,label,value)=>{if(label==='Формат'){const button=dialog.querySelector(`[data-format="${value}"]`);button.click();return button;}const input=dialog.querySelector(`[aria-label="${label}"]`);input.value=String(value);input.dispatchEvent(new Event(input.type==='range'?'input':'change'));};
+const set=(dialog,label,value)=>{
+ if(label==='Формат')return dialog.querySelector(`[data-format="${value}"]`).click();
+ const input=dialog.querySelector(label.startsWith('#')?label:`[aria-label="${label}"]`);
+ input.value=String(value);input.dispatchEvent(new Event(input.type==='range'?'input':'change'));
+};
 const paths=[];
 for(const quality of ['maximum','high','compact']){
  const name='сетка-'+quality+'.pdf';paths.push(await native.testFiles('prepare',{name,text:''}));await native.testFiles('choices',{choices:{saves:[name]}});
- const pending=app.files.export(),dialog=document.querySelector('.export-dialog');set(dialog,'Формат','pdf');set(dialog,'Сжатие',({maximum:0,high:2,compact:4})[quality]);
- assert(dialog.textContent.includes('Сетка будет сохранена'),'явное указание сохранения сетки');
+ const pending=app.files.export(),dialog=document.querySelector('.export-dialog');set(dialog,'Формат','pdf');set(dialog,'#inkTolerance',({maximum:0,high:.04,compact:.12})[quality]);
+ assert(dialog.querySelector('[aria-label="Сохранить сетку"]').checked,'в PDF по умолчанию сохраняется сетка');
  if(quality==='compact')await test.shot('pdf-settings');[...dialog.querySelectorAll('button')].at(-1).click();assert(await pending,'PDF сохранён');
 }
 let pending=app.files.export(),dialog=document.querySelector('.export-dialog');set(dialog,'Формат','png');
-assert(dialog.querySelector('.export-description:not([hidden])').textContent.includes('Сетка будет сохранена'),'PNG обещает сетку вместе с белой подложкой');await test.shot('png-grid');dialog.querySelector('.export-cancel').click();await pending;
-app.settings.grid.enabled=false;pending=app.files.export();dialog=document.querySelector('.export-dialog');set(dialog,'Формат','png');assert(dialog.textContent.includes('Без сетки'),'скрытая сетка не обещается');
+assert(dialog.querySelector('[aria-label="Сохранить сетку"]').checked,'в PNG по умолчанию сохраняется сетка');await test.shot('png-grid');dialog.querySelector('.export-cancel').click();await pending;
+app.settings.grid.enabled=false;pending=app.files.export();dialog=document.querySelector('.export-dialog');set(dialog,'Формат','png');
 let box=dialog.querySelector('[aria-label="Сохранить сетку"]');assert(box.disabled&&!box.checked,'скрытую сетку нельзя экспортировать');dialog.querySelector('.export-cancel').click();await pending;
 // Ручные параметры запоминаются отдельно для формата; отмена не сохраняет черновик.
-app.settings.grid.enabled=true;await native.testFiles('choices',{choices:{saves:['точность.svg']}});pending=app.files.export();dialog=document.querySelector('.export-dialog');set(dialog,'Формат','svg');set(dialog,'Сжатие',3);
-assert(!dialog.querySelector('[aria-label="Качество"]'),'пресетов больше нет');await test.shot('custom');[...dialog.querySelectorAll('button')].at(-1).click();assert(await pending,'SVG с ручными параметрами');
-assert(app.settings.export.svg.compression===3&&app.settings.export.pdf.compression===4,'параметры независимы у форматов');
+app.settings.grid.enabled=true;await native.testFiles('choices',{choices:{saves:['точность.svg']}});pending=app.files.export();dialog=document.querySelector('.export-dialog');set(dialog,'Формат','svg');set(dialog,'#inkTolerance',.08);
+assert(!dialog.querySelector('.export-compression'),'общий бегунок сжатия убран');await test.shot('custom');[...dialog.querySelectorAll('button')].at(-1).click();assert(await pending,'SVG с ручными параметрами');
+assert(app.settings.export.svg.inkTolerance===.08&&app.settings.export.pdf.inkTolerance===.12,'параметры независимы у форматов');
 // Настройка влияет на копию и её рамку, но не на холст, Cmd+S и точные данные.
 const original=await app.files.worker.run('svg',app.files.snapshot()),workerClass=Object.getPrototypeOf(app.files.worker),run=workerClass.run,sizes=[];let printed='';
 workerClass.run=async function(...args){const result=await run.apply(this,args);if(args[0]==='visual')printed=result;return result;};
@@ -40,7 +44,7 @@ for(const format of ['svg','png','jpg','pdf'])for(const included of [true,false]
  const name=`grid-${format}-${included}.${format}`;await native.testFiles('choices',{choices:{saves:[name]}});
  pending=app.files.export();dialog=document.querySelector('.export-dialog');set(dialog,'Формат',format);box=dialog.querySelector('[aria-label="Сохранить сетку"]');
  assert(!box.disabled,'видимую сетку можно включать в любом формате');if(box.checked!==included)box.click();
- assert(dialog.textContent.includes(included?'Сетка будет сохранена':'флажок «Сохранить сетку» снят'),'подпись соответствует выбору');
+ assert(box.checked===included,'положение флажка соответствует выбору');
  let expectedHeight=0;
  if(format==='png'||format==='jpg'){set(dialog,'Ширина в пикселях',480);expectedHeight=Number(dialog.textContent.match(/480 × (\d+) пикселей/)[1]);}
  if(format==='png')await test.shot(included?'grid-on':'grid-off');

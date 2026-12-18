@@ -1,7 +1,7 @@
 // Качество экспорта. SVG/PDF остаются векторными, растр обрабатывается только в копии.
 export type VectorQuality='maximum'|'high'|'compact';
 export type InkMode='pressure'|'mixed'|'per-stroke'|'uniform';
-export type ImageMode='hybrid'|'palette'|'standard'|'mono';
+export type ImageMode='original'|'hybrid'|'palette'|'standard'|'mono';
 export interface VectorOptions {
   quality:VectorQuality; compression?:number; precision?:number; tolerance?:number; compactThin?:boolean;
   /** Видимые штрихи D/F в экспортной копии. Допуск и ширина — в единицах холста. */
@@ -51,7 +51,7 @@ function validInkMode(value:unknown):value is InkMode {
   return value==='pressure'||value==='mixed'||value==='per-stroke'||value==='uniform';
 }
 export function imageMode(value:unknown):ImageMode {
-  return value==='palette'||value==='standard'||value==='mono'?value:'hybrid';
+  return value==='original'||value==='palette'||value==='standard'||value==='mono'?value:'hybrid';
 }
 /** В старых профилях полей ещё нет. Явно передаём их при подтверждении экспорта. */
 export function inkOptions(options?:VectorOptions):{inkMode:InkMode;inkTolerance:number;inkWidth:number} {
@@ -73,7 +73,27 @@ export function vectorOptions(options?:VectorOptions):{precision:number;toleranc
     compactThin:options?.compactThin===true,quality:options?.quality??'maximum'};
 }
 export function defaultExportSettings():ExportSettings {
-  return {format:'pdf',includeGrid:true,svgWhiteBackground:false,svg:{quality:'maximum',editable:true,svgo:false},pdf:{quality:'maximum',layout:'pages'},png:{width:0,compression:6},jpg:{width:0,quality:95}};
+  return {format:'pdf',includeGrid:true,svgWhiteBackground:false,svg:{quality:'maximum',editable:false,svgo:false},pdf:{quality:'maximum',layout:'pages'},png:{width:0,compression:6},jpg:{width:0,quality:95}};
+}
+
+/** Только черновик Cmd+E. У старых профилей не оставляем скрытое упрощение
+ * контуров, а «Смешанный» переводим в режим с полным сохранением нажима. */
+export function exportDraft(settings:ExportSettings):ExportSettings {
+  const draft=structuredClone(settings);
+  draft.svg.editable=false;
+  for(const options of [draft.svg,draft.pdf]){
+    const ink=inkOptions(options);
+    if(ink.inkMode==='mixed')ink.inkMode='pressure';
+    Object.assign(options,ink);
+    options.quality='maximum';
+    delete options.compression;
+    delete options.precision;
+    delete options.tolerance;
+    delete options.compactThin;
+    if(options.imageMode!=='original'&&options.imageMode!=='mono')options.imageMode='hybrid';
+    options.imageQuality??=80;
+  }
+  return draft;
 }
 /** Скрытая сетка и промежутки за исходными страницами PDF в файл не попадают. */
 export function exportHasGrid(settings:ExportSettings,visible:boolean,pdfPages=0):boolean {

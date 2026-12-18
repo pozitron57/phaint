@@ -68,7 +68,7 @@ async function splitScreenshot(canvas:OffscreenCanvas,pixels:Uint8ClampedArray,r
 
 async function compressImage(input:Source,preset:VectorQuality,quality:number,mode:ImageMode,maxSide?:number):Promise<void> {
   const {source}=input;
-  if(mode!=='mono'&&quality===100&&(maxSide===0||maxSide===undefined&&preset==='maximum')){
+  if(mode==='original'||mode!=='mono'&&quality===100&&(maxSide===0||maxSide===undefined&&preset==='maximum')){
     input.source=await lossless(source);return;
   }
   const type=/^data:(image\/(?:png|jpeg|webp));base64,/i.exec(source)?.[1];
