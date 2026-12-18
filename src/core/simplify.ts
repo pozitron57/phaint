@@ -15,10 +15,39 @@ export function simplify(pts: ArrayLike<number>, tol: number): Float32Array {
     if (i === n) return Float32Array.of(pts[0], pts[1], w);
   }
   if (n <= 2 || !(tol > 0)) return Float32Array.from(pts as ArrayLike<number>);
+  const keep = markPoints(pts, 0, tol);
+  let m = 0;
+  for (let i = 0; i < n; i++) m += keep[i];
+  const out = new Float32Array(m * 3);
+  copyPoints(pts, out, 0, keep);
+  return out;
+}
+
+/** Убираем только промежуточные точки последнего шага. first — номер
+ * тройки в начале шага. Сохранённые координаты и ширина не меняются. */
+export function simplifyTail(pts: number[], first: number, tol: number): void {
+  if (pts.length <= 3 * (first + 2) || !(tol > 0)) return;
+  pts.length = copyPoints(pts, pts, first, markPoints(pts, first, tol));
+}
+
+function copyPoints(pts: ArrayLike<number>, out: number[] | Float32Array, first: number, keep: Uint8Array): number {
+  let o = 3 * first;
+  for (let i = 0; i < keep.length; i++) {
+    if (!keep[i]) continue;
+    const p = 3 * (first + i);
+    out[o++] = pts[p];
+    out[o++] = pts[p + 1];
+    out[o++] = pts[p + 2];
+  }
+  return o;
+}
+
+function markPoints(pts: ArrayLike<number>, first: number, tol: number): Uint8Array {
+  const n = Math.floor(pts.length / 3) - first;
   const keep = new Uint8Array(n);
   keep[0] = keep[n - 1] = 1;
   const tol2 = tol * tol;
-  const stack: number[] = [0, n - 1];
+  const stack: number[] = [first, first + n - 1];
   while (stack.length) {
     const b = stack.pop() as number;
     const a = stack.pop() as number;
@@ -51,19 +80,9 @@ export function simplify(pts: ArrayLike<number>, tol: number): Float32Array {
       // На частой дрожи максимум может каждый раз приходиться на первый отсчёт.
       // Ограничиваем глубину разбиения длинного штриха при подготовке живого кадра.
       if (b - a > 128 && Math.min(worst - a, b - worst) < (b - a) / 4) worst = Math.floor((a + b) / 2);
-      keep[worst] = 1;
+      keep[worst - first] = 1;
       stack.push(a, worst, worst, b);
     }
   }
-  let m = 0;
-  for (let i = 0; i < n; i++) m += keep[i];
-  const out = new Float32Array(m * 3);
-  let o = 0;
-  for (let i = 0; i < n; i++) {
-    if (!keep[i]) continue;
-    out[o++] = pts[3 * i];
-    out[o++] = pts[3 * i + 1];
-    out[o++] = pts[3 * i + 2];
-  }
-  return out;
+  return keep;
 }

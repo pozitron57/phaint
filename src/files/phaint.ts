@@ -1,12 +1,13 @@
-// .phaint v1, little-endian. «PHAINT», u16 версии, три u32 (байты JSON, число троек,
-// байты zlib). В одном потоке zlib — UTF-8 JSON и 12 общих байтовых плоскостей.
+// .phaint v2, little-endian. «PHAINT», u16 версии, четыре u32 (байты JSON, число троек,
+// байты zlib, число штрихов). Один поток zlib — UTF-8 JSON, колонки штрихов и точки.
 // Далее идут картинки в порядке объектов, исходный PDF и SHA-256 всех предыдущих байтов.
 import { t } from '../core/language.ts';
 import { base64 } from './binary.ts';
 import { MAX_FILE_BYTES, phaintManifest, readDocument, type DocumentData } from './codec.ts';
-import { readInkPlanes, writeInkPlanes } from './ink-points.ts';
+import { imageZlib } from './image-zlib.ts';
+import { readStrokes, writeStrokes, strokeFields, STROKE_BYTES, SAMPLE_BYTES } from './phaint-ink.ts';
 
-const MAGIC=new TextEncoder().encode('PHAINT'),VERSION=1,HEADER=20,HASH=32;
+const MAGIC=new TextEncoder().encode('PHAINT'),VERSION=2,HEADER=24,HASH=32;
 const MAX_PNG=8*1024*1024;
 const MIME=/^data:image\/(png|jpeg|webp);base64,/;
 const b64Length=(n:number)=>4*Math.ceil(n/3);
@@ -62,11 +63,13 @@ export async function encodePhaint(data:DocumentData,png?:PhaintPngCodec):Promis
     }
   }
   if(data.pdf)manifest.pdf={name:data.pdf.name,data:detach('pdf',data.pdf.data)};
-  const json=()=>new TextEncoder().encode(JSON.stringify(manifest));
+  const strokes=data.objects.filter(o=>o.kind==='stroke');
+  const fieldsOnly={...manifest,objects:strokeFields(manifest.objects)};
+  const json=()=>new TextEncoder().encode(JSON.stringify(fieldsOnly));
   let fields=json();
   // Тот же бюджет, что у decodeData: по 16 символов base64 на тройку, каждый
   // общий растр только один раз. После восстановления PNG его размер может вырасти.
-  budget+=fields.length+samples*16;limit(budget);
+  budget+=fields.length+strokes.length*STROKE_BYTES+samples*16;limit(budget);
   if(png){
     let replaced=false;
     for(const asset of assets){
@@ -82,18 +85,21 @@ export async function encodePhaint(data:DocumentData,png?:PhaintPngCodec):Promis
     }
     if(replaced)fields=json();
   }
-  const planes=new Uint8Array(samples*12);
-  let offset=0;
-  for(const o of data.objects)if(o.kind==='stroke'){
-    writeInkPlanes(o.pts,planes,offset);offset+=o.pts.length/3;
+  const block=new Uint8Array(fields.length+strokes.length*STROKE_BYTES+samples*SAMPLE_BYTES);
+  block.set(fields);
+  writeStrokes(strokes,block.subarray(fields.length));
+  // В Worker переиспользуем libdeflate из кодека картинок. Для очень больших
+  // блоков, а также без WASM, остаётся стандартный поток zlib.
+  let packed=imageZlib(block);
+  if(!packed){
+    const stream=new Blob([block]).stream().pipeThrough(new CompressionStream('deflate'));
+    packed=new Uint8Array(await new Response(stream).arrayBuffer());
   }
-  const stream=new Blob([fields,planes]).stream().pipeThrough(new CompressionStream('deflate'));
-  const packed=new Uint8Array(await new Response(stream).arrayBuffer());
   const length=HEADER+packed.length+assets.reduce((n,a)=>n+a.bytes.length,0)+HASH;
   limit(length);
   const result=new Uint8Array(length),header=new DataView(result.buffer);
   result.set(MAGIC);header.setUint16(6,VERSION,true);header.setUint32(8,fields.length,true);
-  header.setUint32(12,samples,true);header.setUint32(16,packed.length,true);
+  header.setUint32(12,samples,true);header.setUint32(16,packed.length,true);header.setUint32(20,strokes.length,true);
   result.set(packed,HEADER);
   let at=HEADER+packed.length;
   for(const asset of assets){result.set(asset.bytes,at);at+=asset.bytes.length;}
@@ -120,21 +126,25 @@ export async function decodePhaint(bytes:Uint8Array,png?:PhaintPngCodec):Promise
   limit(bytes.length);
   if(bytes.length<HEADER+HASH||!MAGIC.every((v,i)=>bytes[i]===v))damaged();
   const header=new DataView(bytes.buffer,bytes.byteOffset,HEADER);
-  if(header.getUint16(6,true)!==VERSION)throw new Error(t('error.documentVersion'));
+  const version=header.getUint16(6,true);
+  if(version===1)throw new Error(t('error.phaintV1'));
+  if(version!==VERSION)throw new Error(t('error.documentVersion'));
   const jsonSize=header.getUint32(8,true),samples=header.getUint32(12,true),packed=header.getUint32(16,true);
-  let budget=jsonSize+samples*16,at=HEADER+packed;
+  const strokes=header.getUint32(20,true),metadata=jsonSize+strokes*STROKE_BYTES;
+  if(strokes>500000||strokes>samples||(!strokes&&samples))damaged();
+  let budget=metadata+samples*16,at=HEADER+packed;
   limit(budget);
   const end=bytes.length-HASH;
   if(!jsonSize||!packed||at>end)damaged();
   const checksum=await digest(bytes.subarray(0,end));
   if(!checksum.every((v,i)=>v===bytes[end+i]))damaged();
-  let raw:Manifest,planes:Uint8Array;
+  let raw:Manifest;
   try{
-    const block=await inflate(bytes.subarray(HEADER,at),jsonSize+samples*12);
+    const block=await inflate(bytes.subarray(HEADER,at),metadata+samples*SAMPLE_BYTES);
     raw=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(block.subarray(0,jsonSize)));
-    planes=block.subarray(jsonSize);
+    if(!raw||!Array.isArray(raw.objects)||raw.objects.length>500000||raw.objects.length<strokes)damaged();
+    raw.objects=readStrokes(raw.objects,strokes,block.subarray(jsonSize));
   }catch{damaged();}
-  if(!raw||!Array.isArray(raw.objects)||raw.objects.length>500000)damaged();
   const restore=async(field:unknown,pdf=false):Promise<string>=>{
     if(!field||typeof field!=='object')damaged();
     const {size,type}=field as Asset;
@@ -150,19 +160,13 @@ export async function decodePhaint(bytes:Uint8Array,png?:PhaintPngCodec):Promise
     budget+=b64Length(image.length);limit(budget);
     return pdf?base64(image):'data:image/'+(type==='wp1'?'png':type)+';base64,'+base64(image);
   };
-  let offset=0;
   for(const item of raw.objects){
-    if(!item||typeof item!=='object')damaged();
-    if(item.kind==='stroke'){
-      const count=item.pts;
-      if(typeof count!=='number'||!Number.isInteger(count)||count<1||offset+count>samples)damaged();
-      item.pts=readInkPlanes(planes,offset,count);offset+=count;
-    }else if(item.kind==='image'){
+    if(item.kind==='image'){
       if(item.imageRef===undefined)item.source=await restore(item.source);
       else if(item.source!==undefined)damaged();
     }
   }
   if(raw.pdf)raw.pdf.data=await restore(raw.pdf.data,true);
-  if(at!==end||offset!==samples)damaged();
+  if(at!==end)damaged();
   return readDocument(raw);
 }

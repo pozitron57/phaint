@@ -72,6 +72,21 @@ test('усиленное сжатие удваивает местный допу
   assert.equal(widthLimit(pts,.04,true)(0,0),.04,'общая погрешность всё равно ограничивает ошибку');
   assert.equal(compactContours(strokeLoops(stroke),0,3,loopsToSvg,pts,true),loopsToSvg(strokeLoops(stroke),3));
 });
+test('экспорт с нажимом удаляет только микроотверстие, сохраняя точку, щель и все остальные кривые',()=>{
+  const hole=(x:number,r:number)=>discLoop(x,0,r).map((v,i)=>i%2?-v:v);
+  const slit=hole(4,.04).map((v,i)=>i%2?v*.002:v);
+  const loops=[discLoop(0,0,10),hole(0,.001),discLoop(15,0,.001),slit,hole(-2,.01)];
+  const fit=(tol:number,scale?:number,pts?:Float32Array)=>contourCurves(loops,tol,pts,false,0,true,scale);
+  const all=fit(.12);
+  assert.equal(all.length,5);
+  const kept=all.filter(loop=>loop.some(c=>Math.abs(c.p0.x)>.002));
+  assert.equal(kept.length,4);
+  assert.deepEqual(fit(.12,1),kept);
+  assert.equal(fit(2,1).length,4,'с ростом допуска порог очистки ограничен');
+  assert.equal(fit(.01,1).length,5,'при малом допуске порог уменьшается');
+  assert.equal(fit(.12,10).length,5,'порог учитывает увеличение объекта');
+  assert.equal(fit(.12,1,Float32Array.of(0,0,.1)).length,5,'учитывается и местная толщина');
+});
 test('узкое кольцо и близкие независимые контуры не слипаются при допуске 3',()=>{
   const outer=discLoop(0,0,10),inner=discLoop(0,0,9.85),reverse=Float32Array.from(Array.from({length:inner.length/2},(_,i)=>[inner[inner.length-2-i*2],inner[inner.length-1-i*2]]).flat());
   const loops=[outer,reverse],curves=contourCurves(loops,3);

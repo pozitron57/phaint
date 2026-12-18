@@ -92,7 +92,7 @@ export function inkFitBudget(){
 }
 
 export function inkExporter(options:Options,areaScale:number,exact:(loops:Loops,precision:number,units:number)=>string) {
-  // До прежнего края шкалы сохраняем контуры без изменений. Дальше постепенно
+  // До прежнего края шкалы сохраняем защиту узких просветов. Дальше постепенно
   // ослабляем местные ограничения толщины и просветов, иначе у тонких штрихов
   // новый допуск почти не влияет на число точек.
   const detailLoss=Math.max(0,options.inkTolerance-.5)/(MAX_INK_TOLERANCE-.5);
@@ -130,7 +130,8 @@ export function inkExporter(options:Options,areaScale:number,exact:(loops:Loops,
     }
     const loops=strokeLoops(stroke);
     if(compact&&loops.reduce((n,loop)=>n+loop.length/2,0)<=16384){
-      const curves=contourCurves(loops,tolerance,stroke.pts,options.inkTolerance>=.25,detailLoss,true);
+      const curves=contourCurves(loops,tolerance,stroke.pts,options.inkTolerance>=.25,detailLoss,true,
+        width===undefined?scale:undefined);
       if(curves.length&&curves.every(loop=>loop.length))return {d:curves.map(loop=>encode(loop,true)).join(''),units,world,pad};
     }
     // У исходного B-сплайна сохраняются все вершины. Целая сетка вдвое плотнее,

@@ -21,6 +21,7 @@ const name='урок.phaint';
 await choose({saves:[name]});assert(await app.files.save(),'рабочий файл');
 const packed=await bytes(name);
 assert(app.files.lastWrite.bytes===packed.length&&new TextDecoder().decode(packed.slice(0,6))==='PHAINT','размер и сигнатура');
+assert(new DataView(packed.buffer,packed.byteOffset).getUint16(6,true)===2,'новый документ имеет версию 2');
 assert(new TextDecoder('latin1').decode(packed).includes('WEBPVP8L'),'использован WebP Lossless');
 await open(name);
 const ink=()=>app.doc.get(stroke.id).pts;

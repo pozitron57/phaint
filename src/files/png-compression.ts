@@ -190,30 +190,76 @@ function thinInk(pixels:Uint8ClampedArray,i:number,tone:number,step:number,moreL
   return right>tone&&Math.max(left,right)>=224&&left+right>=2*(tone+MIN_INK_CONTRAST);
 }
 
+function inkRow(pixels:Uint8ClampedArray,width:number,height:number,y:number,row:Uint8Array):void {
+  for(let x=0,i=4*y*width;x<width;x++,i+=4){
+    const tone=luminance(pixels,i);
+    let ink=tone<128;
+    if(!ink&&tone<=255-MIN_INK_CONTRAST&&pixels[i+3]===255){
+      const horizontal=x>0&&x+1<width,vertical=y>0&&y+1<height;
+      const left=x>=2,right=x+2<width,above=y>=2,below=y+2<height;
+      ink=horizontal&&thinInk(pixels,i,tone,4,left,right)
+        ||vertical&&thinInk(pixels,i,tone,4*width,above,below)
+        ||horizontal&&vertical&&(thinInk(pixels,i,tone,4*(width-1),above&&right,below&&left,true)
+          ||thinInk(pixels,i,tone,4*(width+1),above&&left,below&&right,true));
+    }
+    row[x]=ink?1:0;
+  }
+}
+
+// Диагональный минимум может дать выступ в один пиксель над краем засечки.
+// Рассматриваем только одиночный выступ или выемку на одной стороне линии.
+// У тонких перемычек и отдельных точек такого соседства нет.
+function serifInk(pixels:Uint8ClampedArray,i:number,mask:Uint8Array,j:number,width:number):boolean {
+  const ink=!!mask[j],left=mask[j-1],right=mask[j+1],up=mask[j-width],down=mask[j+width];
+  // Поперёк края смотрим в сторону чернил, вдоль — на соседей по засечке.
+  let across:number,along:number;
+  if(up!==down&&left===right&&left!==mask[j]){
+    across=up?-width:width;along=1;
+  }else if(left!==right&&up===down&&up!==mask[j]){
+    across=left?-1:1;along=width;
+  }else return ink;
+  if(mask[j-across-along]||mask[j-across+along])return ink;
+  const tone=luminance(pixels,i);
+  if(tone<128||tone>255-MIN_INK_CONTRAST)return ink;
+  // Цвет под прозрачностью не должен служить опорой или фоном засечки.
+  for(let dy=-1;dy<=1;dy++){
+    const a=i+4*width*dy+3;
+    if(pixels[a-4]!==255||pixels[a]!==255||pixels[a+4]!==255)return ink;
+  }
+  const base=i+4*across;
+  if(luminance(pixels,base)>=tone)return ink;
+  const before=mask[j+across-along],after=mask[j+across+along];
+  const edge=Math.min(luminance(pixels,i-4*along),luminance(pixels,i+4*along));
+  if(ink){
+    // Настоящий конец тонкой засечки темнее фона поперёк неё.
+    if(edge>tone)return true;
+    return !(before&&luminance(pixels,base-4*along)<tone||after&&luminance(pixels,base+4*along)<tone);
+  }
+  // У стержня буквы локальный минимум иногда исчезает. Заполняем выемку
+  // только на сплошной опоре, если она не светлее обеих соседних точек.
+  return !!before&&!!after&&edge>=tone&&luminance(pixels,i-4*across)>=224;
+}
+
 /** Один бит на пиксель для непрозрачных скриншотов.
  * PNG с отдельной альфой требует не меньше 8 бит на канал. */
 export function monochromePng(pixels:Uint8ClampedArray,width:number,height:number):Uint8Array {
   let alpha=false;
   for(let i=3;i<pixels.length;i+=4)if(pixels[i]!==255){alpha=true;break;}
   const stride=1+(alpha?2*width:Math.ceil(width/8)),rows=new Uint8Array(stride*height);
+  // Не меняем маску при коррекции, иначе результат зависит от порядка обхода.
+  const mask=new Uint8Array(3*width),row=mask.subarray(width,2*width),next=mask.subarray(2*width);
+  inkRow(pixels,width,height,0,row);
   for(let y=0,i=0;y<height;y++){
-    const start=y*stride+1;
+    const start=y*stride+1,interior=y>0&&y+1<height;
+    if(y+1<height)inkRow(pixels,width,height,y+1,next);
     for(let x=0;x<width;x++,i+=4){
-      const tone=luminance(pixels,i);
-      let white=tone>=128;
-      if(white&&tone<=255-MIN_INK_CONTRAST&&pixels[i+3]===255){
-        const horizontal=x>0&&x+1<width,vertical=y>0&&y+1<height;
-        const left=x>=2,right=x+2<width,above=y>=2,below=y+2<height;
-        white=!(horizontal&&thinInk(pixels,i,tone,4,left,right)
-          ||vertical&&thinInk(pixels,i,tone,4*width,above,below)
-          ||horizontal&&vertical&&(thinInk(pixels,i,tone,4*(width-1),above&&right,below&&left,true)
-            ||thinInk(pixels,i,tone,4*(width+1),above&&left,below&&right,true)));
-      }
+      const ink=interior&&x>0&&x+1<width?serifInk(pixels,i,mask,width+x,width):!!row[x];
       if(alpha){
-        rows[start+2*x]=white?255:0;
+        rows[start+2*x]=ink?0:255;
         rows[start+2*x+1]=pixels[i+3];
-      }else if(white)rows[start+(x>>>3)]|=0x80>>>(x&7);
+      }else if(!ink)rows[start+(x>>>3)]|=0x80>>>(x&7);
     }
+    mask.copyWithin(0,width);
   }
   return encodeRows(rows,width,height,alpha?8:1,alpha?4:0);
 }

@@ -34,7 +34,27 @@ function flattenContour(loop:Float32Array,errorAt:(x:number,y:number)=>number,ma
   if(points.length/2<=maxPoints&&Math.hypot(points[0]-points.at(-2)!,points[1]-points.at(-1)!)<1e-9)points.splice(-2);
   return points;
 }
-export function contourCurves(loops:Loops,tolerance:number,pts?:Float32Array,compactThin=false,detailLoss=contourDetailLoss(tolerance),shorten=false):Curve[][] {
+
+// На стыках почти совпавших отпечатков после union остаются микроскопические
+// отверстия. Clipper обходит их в отрицательном направлении. Внешние петли
+// (в том числе точки) и длинные узкие просветы оставляем при любой площади.
+function microHole(p:number[],limit:(x:number,y:number)=>number,worldScale:number):boolean {
+  const x=p[0],y=p[1];
+  let minX=x,maxX=x,minY=y,maxY=y,twiceArea=0;
+  for(let i=2;i<p.length;i+=2){
+    const u=p[i],v=p[i+1];
+    minX=Math.min(minX,u);maxX=Math.max(maxX,u);minY=Math.min(minY,v);maxY=Math.max(maxY,v);
+    // Считаем относительно первой вершины, чтобы не вычитать большие площади.
+    twiceArea+=(p[i-2]-x)*(v-y)-(p[i-1]-y)*(u-x);
+  }
+  if(twiceArea>=0)return false;
+  // На стандартном допуске и выше площадь ограничена квадратом 0,004 × 0,004 px,
+  // диагональ рамки — 0,048 px. При более точном экспорте оба порога уменьшаются.
+  const tolerance=Math.min(.12/worldScale,limit(x,y));
+  return Math.hypot(maxX-minX,maxY-minY)<=.4*tolerance&&-twiceArea<=2*(tolerance/30)**2;
+}
+
+export function contourCurves(loops:Loops,tolerance:number,pts?:Float32Array,compactThin=false,detailLoss=contourDetailLoss(tolerance),shorten=false,inkScale?:number):Curve[][] {
   const limit=widthLimit(pts,tolerance,compactThin,detailLoss);
   const errorAt=(x:number,y:number)=>Math.min(.005,limit(x,y)*.06);
   const polygons:number[][]=[];
@@ -51,11 +71,13 @@ export function contourCurves(loops:Loops,tolerance:number,pts?:Float32Array,com
   // не видны: объединение внутри одного штриха убирает большую часть записи.
   let max=1;for(const p of polygons)for(const v of p)max=Math.max(max,Math.abs(v));
   const scale=Math.min(1000000,1e13/max);
-  let merged=polygons;
-  if(polygons.length&&scale*tolerance>100){
-    merged=unionPolygons(polygons,scale,true)??polygons;
-  }
-  return protectGaps(merged,limit,detailLoss).map(shorten?fitInkContour:fitContour);
+  const merged=polygons.length&&scale*tolerance>100?unionPolygons(polygons,scale,true):undefined;
+  // Сначала защищаем все просветы. Тогда исчезновение микропетли не меняет
+  // допуск для соседних вершин и подгонку остальных кривых штриха.
+  const contours=protectGaps(merged??polygons,limit,detailLoss);
+  const visible=inkScale&&merged&&merged.length>1
+    ?contours.filter((_,i)=>!microHole(merged[i],limit,inkScale)):contours;
+  return visible.map(shorten?fitInkContour:fitContour);
 }
 
 function unionPaths(paths:ClipperLib.Paths,checkWinding=false):ClipperLib.Paths|undefined {

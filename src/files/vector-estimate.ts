@@ -22,6 +22,16 @@ function sample<T>(ordered:T[],count:number):T[] {
 
 type Part={kind:'ink'|'exact'|'assets'|'artwork'|'pages';objects:Obj[];factor:number};
 
+// Отношение объёма путей Skia в PDF к gzip тех же путей SVG. В SVG координаты
+// относительные, в PDF полные. Замеры на коротких образцах и конспектах дают
+// 1,6 для самой выборки и около 2 для остального листа. Исходные контуры
+// с нажимом содержат много квадратичных дуг, которые Skia переводит в кубические.
+function pdfInkFactor(options:SvgExportOptions,factor:number):number {
+  const {inkMode,inkTolerance}=inkOptions(options);
+  if(!inkTolerance)return inkMode==='pressure'?3.8:1.6;
+  return 2-.4/factor;
+}
+
 export class ExportEstimator {
   private readonly data:DocumentData;
   private readonly parts:Part[]=[];
@@ -117,9 +127,7 @@ export class ExportEstimator {
         const pdfSource=kind==='pages'?this.data.pdf:undefined;
         return measure((await serializeSvg({...doc,objects,pdf:pdfSource,exportOptions},!pdf)).text);
       });
-      // В PDF Skia записывает полные координаты кривых. Оцениваем размер
-      // сжатого потока по тем же путям, не запуская печать и сборку страниц.
-      const expansion=pdf&&ink?1.6:1;
+      const expansion=pdf&&ink?pdfInkFactor(exportOptions,factor):1;
       total+=factor*expansion*Math.max(0,length(part)-length(empty));
     }
     if(pdf)total+=1200+(choice.pdf.layout==='pages'?this.pages:1)*350+(this.data.pdf?.data.length??0)*.75;

@@ -9,7 +9,7 @@ import { PointFilter } from '../src/core/filter.ts';
 import { History } from '../src/core/history.ts';
 import { loopArea, penOutline, strokeOutline } from '../src/core/outline.ts';
 import { defaultSettings, mergeSettings } from '../src/core/settings.ts';
-import { simplify } from '../src/core/simplify.ts';
+import { simplify, simplifyTail } from '../src/core/simplify.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 import { makeStroke } from '../src/core/types.ts';
 
@@ -203,6 +203,13 @@ test('упрощение: прямая сжимается, угол и пере�
   assert.equal(corner.length, 9);
   const bump = simplify([0, 0, 2, 5, 0, 4, 10, 0, 2], 0.1);
   assert.equal(bump.length, 9);
+});
+
+test('последний шаг сохраняет нажим и исходную точность координат', () => {
+  const seen = [0, 0, 1, .1, 0, 1, .2, 0, 1];
+  const points = [...seen, .3, 0, 1.05, .4, 0, 1.1, .5, 0, 1.05, .6, 0, 1];
+  simplifyTail(points, seen.length/3 - 1, .04);
+  assert.deepEqual(points, [...seen, .4, 0, 1.1, .6, 0, 1]);
 });
 
 test('документ: запрос по области, отмена, признак «поверх»', () => {

@@ -1,14 +1,18 @@
 // В окне экспорта и в SVG у рукописной формулы должны совпадать все пути.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeSvg } from '../src/files/codec.ts';
+import { encodeSvg, exportSize } from '../src/files/codec.ts';
 import { MAX_INK_TOLERANCE, MAX_INK_WIDTH } from '../src/files/export-options.ts';
 import { inkSample, inkSampleFrame, inkSamplePaths } from '../src/files/ink-sample.ts';
+
+const sheet = { objects: inkSample, grid: { enabled: false, step: 30 }, view: { x: 0, y: 0, scale: 1, rotSteps: 0 } };
 
 test('образец ручки целиком помещается в одну рамку при максимальной толщине', () => {
   const { x, y, width, height } = inkSampleFrame;
   const r = MAX_INK_WIDTH / 2;
   assert.equal(inkSample.length, 10);
+  assert.equal(inkSample.reduce((sum, o) => sum + o.pts.length / 3, 0), 186);
+  assert.deepEqual(inkSampleFrame, exportSize(sheet));
   for (const { ox, oy, pts } of inkSample) {
     for (let i = 0; i < pts.length; i += 3) {
       const u = ox + pts[i] - x, v = oy + pts[i + 1] - y;
@@ -18,9 +22,8 @@ test('образец ручки целиком помещается в одну 
 });
 
 test('предпросмотр формулы совпадает с SVG при каждом режиме толщины', async () => {
-  const sheet = { objects: inkSample, grid: { enabled: false, step: 30 }, view: { x: 0, y: 0, scale: 1, rotSteps: 0 } };
   for (const inkMode of ['pressure', 'per-stroke', 'uniform'] as const) {
-    for (const inkTolerance of [0, MAX_INK_TOLERANCE]) {
+    for (const inkTolerance of [0, 0.12, MAX_INK_TOLERANCE]) {
       const exportOptions = { quality: 'maximum', editable: false, inkMode, inkTolerance, inkWidth: MAX_INK_WIDTH } as const;
       const paths = inkSamplePaths(exportOptions);
       const svg = await encodeSvg({ ...sheet, exportOptions }, false);

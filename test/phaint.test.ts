@@ -8,6 +8,7 @@ import { identity, rebuildShape, shapeData } from '../src/core/shapes.ts';
 import { decodeData, encodeData } from '../src/files/codec.ts';
 import { encodePhaint, decodePhaint, type PhaintPngCodec } from '../src/files/phaint.ts';
 
+const HEADER=24;
 const page={grid:{step:30,enabled:true,save:false},view:{x:50,y:-40,rotSteps:3,scale:.75},baseScale:1.25,whiteBackground:true};
 const stroke=makeStroke(1,1,55.375,-31.25,Float32Array.of(9,-0,0,.7,1.3,-1.7,1.6,2.4,-3.8,.65).subarray(1),'#315ca8');
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==';
@@ -22,13 +23,39 @@ test('.phaint: все тройки пера, маркера и фигуры пе
   const objects=[stroke,marker,shape,pen,dot],data={...page,objects};
   const copy=structuredClone(data),file=await encodePhaint(data);
   assert.deepEqual(data,copy,'запись не меняет живой документ');
-  assert.equal(Buffer.from(file.subarray(0,8)).toString('hex'),'504841494e540100');
+  assert.equal(Buffer.from(file.subarray(0,8)).toString('hex'),'504841494e540200');
   assert.equal(new DataView(file.buffer).getUint32(12,true),objects.reduce((n,o)=>n+o.pts.length/3,0));
   const first=await decodePhaint(file);
   assert.deepEqual(first,data);
   const second=await decodePhaint(await encodePhaint(first));
   assert.deepEqual(second,data);
   assert.deepEqual(await decodePhaint(await encodePhaint({...page,objects:[]})),{...page,objects:[]});
+});
+
+test('.phaint v2: отдельные группы для начал и концов, общие кисти, большие id и равный z',async()=>{
+  const max=Number.MAX_SAFE_INTEGER-1;
+  const objects=[1,4,2,3,5,6,9,1,2,17,257,4096].map((n,i)=>{
+    const points=Float32Array.from(Array.from({length:n},(_,k)=>[k?-k/7:-0,Math.sin(i+k),.01+(k%9)/10]).flat());
+    return {...makeStroke(i===1?max:100+i,i===2?max:7,i?i/10:-0,Math.PI,points,'#315ca8'),brush:'round' as const};
+  });
+  const data={...page,objects:[objects[0],image,...objects.slice(1)]};
+  const bytes=Buffer.from(await encodePhaint(data));
+  assert.equal(bytes.readUInt32LE(20),objects.length);
+  const block=inflateSync(bytes.subarray(HEADER,HEADER+bytes.readUInt32LE(16)));
+  const meta=JSON.parse(block.subarray(0,bytes.readUInt32LE(8)).toString());
+  assert.deepEqual(meta.objects[0],{kind:'stroke',color:'#315ca8',brush:'round'});
+  assert.equal(meta.objects[1].kind,'image');
+  assert.deepEqual(meta.objects.slice(2),Array(objects.length-1).fill(0));
+  const copy=await decodePhaint(bytes);
+  assert.deepEqual(copy,data);
+  assert.deepEqual(await decodePhaint(await encodePhaint(copy)),data);
+});
+
+test('.phaint v2: тысячи разных кистей и общие вложения не меняют порядок и свойства',async()=>{
+  const strokes=Array.from({length:4100},(_,i)=>makeStroke(i+10,i,1,2,stroke.pts,'#'+i.toString(16).padStart(6,'0')));
+  const copy={...image,id:3,z:2};
+  const objects=[image,...strokes,copy,{...strokes.at(-1)!,id:4}];
+  assert.deepEqual(await decodePhaint(await encodePhaint({...page,objects})),{...page,objects});
 });
 
 test('.phaint: картинка хранится один раз, PDF, SVG, вектор и обрезка сохраняются',async()=>{
@@ -40,9 +67,9 @@ test('.phaint: картинка хранится один раз, PDF, SVG, ве
     linecap:'round' as const,linejoin:'bevel' as const,multiply:true};
   const data=decodeData(encodeData({...page,pdf,objects:[stroke,image,duplicate,svg,vector]}));
   const file=Buffer.from(await encodePhaint(data));
-  const packed=file.readUInt32LE(16),fields=inflateSync(file.subarray(20,20+packed)).subarray(0,file.readUInt32LE(8)).toString('utf8');
+  const packed=file.readUInt32LE(16),fields=inflateSync(file.subarray(HEADER,HEADER+packed)).subarray(0,file.readUInt32LE(8)).toString('utf8');
   assert.ok(!fields.includes('base64')&&!fields.includes(png)&&!fields.includes(pdf.data));
-  assert.deepEqual(file.subarray(20+packed,-32),Buffer.concat([Buffer.from(png,'base64'),Buffer.from(pdf.data,'base64')]));
+  assert.deepEqual(file.subarray(HEADER+packed,-32),Buffer.concat([Buffer.from(png,'base64'),Buffer.from(pdf.data,'base64')]));
   const sliced=Buffer.concat([Buffer.alloc(7),file,Buffer.alloc(1)]).subarray(7,-1);
   assert.deepEqual(await decodePhaint(sliced),data);
   const paper={...page,pdfPaper:[{width:50,height:80,area:image.bbox}],objects:[stroke]};
@@ -68,10 +95,10 @@ test('.phaint: упаковка только для PNG и только при �
     assert.deepEqual(await encodePhaint(data,{...codec,pack}),plain);
 });
 
-// Сами строим файл v1 для проверки внутренней валидации даже при верной контрольной сумме.
-function envelope(manifest:unknown,samples=0,payload=Buffer.alloc(0),assets=Buffer.alloc(0)):Buffer {
+// Сами строим файл v2 для проверки внутренней валидации даже при верной контрольной сумме.
+function envelope(manifest:unknown,samples=0,payload=Buffer.alloc(0),assets=Buffer.alloc(0),strokes=0):Buffer {
   const json=Buffer.from(JSON.stringify(manifest)),packed=deflateSync(Buffer.concat([json,payload]));
-  const fields=Buffer.alloc(20);fields.write('PHAINT');fields.writeUInt16LE(1,6);
+  const fields=Buffer.alloc(HEADER);fields.write('PHAINT');fields.writeUInt16LE(2,6);fields.writeUInt32LE(strokes,20);
   fields.writeUInt32LE(json.length,8);fields.writeUInt32LE(samples,12);fields.writeUInt32LE(packed.length,16);
   const raw=Buffer.concat([fields,packed,assets]);
   return Buffer.concat([raw,createHash('sha256').update(raw).digest()]);
@@ -79,22 +106,43 @@ function envelope(manifest:unknown,samples=0,payload=Buffer.alloc(0),assets=Buff
 
 test('.phaint: повреждения заголовка, данных, вложения, суммы, усечение и лишний хвост отклоняются',async()=>{
   const file=await encodePhaint({...page,objects:[image,stroke]});
-  for(const index of [0,6,9,13,16,20,file.length-33,file.length-1]){
+  const legacy=file.slice();legacy[6]=1;
+  await assert.rejects(decodePhaint(legacy),/0\.8\.5/);
+  for(const index of [0,6,9,13,16,20,24,file.length-33,file.length-1]){
     const damaged=file.slice();damaged[index]^=1;await assert.rejects(decodePhaint(damaged));
   }
   for(const length of [0,6,20,file.length-1])await assert.rejects(decodePhaint(file.subarray(0,length)));
   await assert.rejects(decodePhaint(Buffer.concat([file,Buffer.alloc(1)])));
 });
 
+test('.phaint v2: проверка колонок, индексов кистей и размеров точек до их восстановления',async()=>{
+  const brush={kind:'stroke',color:'#315ca8'},style={...page,version:17};
+  // Все записи описывают точку (0, 0, 1). Для Float32(1) ZigZag даёт 0x7f000000.
+  const build=(objects:unknown[],length=1,di=1,widthByte=0x7f)=>{
+    const n=objects.length,b=Buffer.alloc(48*n),row=Buffer.alloc(36);
+    row.writeDoubleLE(di);row.writeUInt32LE(length,32);
+    for(let i=0;i<36;i++)b.fill(row[i],i*n,(i+1)*n);
+    b.fill(widthByte,47*n);
+    return envelope({...style,objects},n,b,Buffer.alloc(0),n);
+  };
+  const dots=[1,2,3].map(id=>makeStroke(id,0,0,0,Float32Array.of(0,0,1),'#315ca8'));
+  assert.deepEqual(await decodePhaint(build([brush,0,0])),{...page,objects:dots});
+  for(const bad of [
+    build([brush],0),build([brush],0xffffffff),build([brush],1,.5),build([brush],1,NaN),build([brush],1,1,0),
+    build([brush,1]),build([1,brush]),build([brush,-1]),build([brush,.5]),build([brush,0,1]),
+    build([{...brush,groups:['a']},0]),build([{...brush,pts:1}]),build([brush,{...brush,ox:1}]),
+    envelope({...style,objects:[brush]},1,Buffer.alloc(47),Buffer.alloc(0),1),
+    envelope({...style,objects:[brush]},1,Buffer.alloc(49),Buffer.alloc(0),1),
+    envelope({...style,objects:[]},1,Buffer.alloc(0),Buffer.alloc(0),500001),
+  ])await assert.rejects(decodePhaint(bad));
+});
+
 test('.phaint: проверяются числа, размеры, ссылки и выход распаковки за пределы',async()=>{
   const empty={...page,version:17,objects:[]};
   assert.deepEqual(await decodePhaint(envelope(empty)),{...page,objects:[]});
-  const one={...empty,objects:[{...stroke,pts:1}]};
   for(const bad of [
     envelope({...empty,version:1000}),envelope(null),envelope({...empty,objects:[null]}),
     envelope(empty,0xffffffff),envelope(empty,0,Buffer.alloc(50000)),envelope(empty,1,Buffer.alloc(12)),
-    envelope(one,1,Buffer.alloc(11)),envelope(one,1,Buffer.alloc(12)), // нулевая ширина
-    envelope({...empty,objects:[{...stroke,pts:1.25}]},1,Buffer.alloc(12)),
     envelope({...empty,objects:[{...image,imageRef:9,source:undefined}]}),
     envelope({...empty,objects:[{...image,source:{type:'png',size:5}}]},0,Buffer.alloc(0),Buffer.alloc(4)),
     envelope({...empty,objects:[{...image,source:{type:'exe',size:4}}]},0,Buffer.alloc(0),Buffer.alloc(4)),

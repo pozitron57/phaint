@@ -5,6 +5,7 @@ import { DEFAULT_ARROW_HEAD, identity, strokeLoops } from '../src/core/shapes.ts
 import { encodeSvg, loopsToSvg, nativeSvgData } from '../src/files/codec.ts';
 import { inkOptions, type InkMode } from '../src/files/export-options.ts';
 import { inkExporter, inkStrokeWidth } from '../src/files/ink-export.ts';
+import { contourCurves } from '../src/files/contour-export.ts';
 import { serializeSvg } from '../src/files/svg-export.ts';
 
 const page={grid:{enabled:false,step:30},view:{x:0,y:0,scale:1,rotSteps:0}};
@@ -23,6 +24,16 @@ test('средняя ширина по длине не зависит от пл�
   assert.equal(width({...flat,nibAngle:0},'uniform'),4);
   assert.equal(width(stroke(3,[0,0,.4]),'per-stroke'),Math.fround(.4));
   assert.equal(width(stroke(4,[0,0,1,0,0,3,0,0,2]),'per-stroke'),3);
+});
+
+test('микропетля на повороте ручки убирается только в экспортной копии с положительным допуском',()=>{
+  const turn=stroke(1,Array.from({length:11},(_,i)=>[i,20*Math.sin(i/5),.3+3*Math.sin(i/25)**2]).flat());
+  const original=turn.pts.slice(),loops=strokeLoops(turn);
+  assert.equal(contourCurves(loops,.12,turn.pts,false,0,true).length,2);
+  assert.equal(geometry('pressure')(turn).d.match(/M/g)?.length,1);
+  const exact=geometry('pressure',0)(turn);
+  assert.equal(exact.d,loopsToSvg(loops,4,exact.units));
+  assert.deepEqual(turn.pts,original);
 });
 
 test('допуск 2 px сокращает контур и ось тонкого штриха по сравнению с 0,5 px',()=>{

@@ -88,3 +88,38 @@ test('все полученные отпечатки пера точно сох�
   const settled = b.finish()!;
   assert.deepEqual(settled.slice(0, contact.length), contact);
 });
+
+test('перо и каллиграфия сокращают только промежуточные отпечатки одного события', () => {
+  const settings = defaultSettings();
+  for (const profile of [settings.fountain, {...settings.calligraphy, pointed:true}]) {
+    const draw = (scale: number) => {
+      const pen = {...profile, slant:0, smoothing:0};
+      const b = new StrokeBuilder(pen, (x, y) => ({x:x/scale, y:y/scale}), scale, 0, 0);
+      b.add(0, 0, .4, 0);
+      b.add(0, 100*scale, .9, 16);
+      const down = b.previewPoints();
+      let seen = down, time = 16;
+      // Пауза с изменением нажима, продолжение той же прямой и поворот.
+      for (const [x, y, p] of [[0,100,.2], [0,140,.8], [50,150,.7], [100,130,.4]]) {
+        b.add(x*scale, y*scale, p, time += 16);
+        const next = b.previewPoints();
+        assert.ok(next.length > seen.length);
+        assert.deepEqual(next.subarray(0, seen.length), seen);
+        seen = next;
+      }
+      b.releaseAt(115*scale, 90*scale);
+      const done = b.finish()!;
+      assert.ok(done.length > seen.length);
+      assert.deepEqual(done.subarray(0, seen.length), seen);
+      assert.deepEqual(done, b.previewPoints());
+      return down;
+    };
+    const normal = draw(1), zoom = draw(8);
+    // У длинного прямого шага между контактами перо рассчитывает 16 отпечатков.
+    // Оставляем изгиб раскрытия, при увеличении сохраняем больше деталей.
+    assert.ok(normal.length > 6 && normal.length < 18*3);
+    assert.deepEqual(draw(.5), normal);
+    assert.ok(zoom.length > normal.length);
+    assert.deepEqual(zoom.subarray(-3), normal.subarray(-3));
+  }
+});

@@ -198,6 +198,7 @@
     "error.pdfSize": "Invalid PDF dimensions.",
     "error.pdfSource": "The original PDF is damaged.",
     "error.pdfWorkerExit": "PDF worker exited with code {code}",
+    "error.phaintV1": "This .phaint file uses the old format. Open it in Phaint 0.8.5 and use Cmd+Shift+S to save a copy as SVG or SVGZ.",
     "error.pngDamaged": "The PNG is damaged.",
     "error.pngFormat": "Unsupported PNG size or format.",
     "error.pngLength": "Invalid PNG data length.",

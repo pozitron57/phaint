@@ -16,7 +16,7 @@ export function packInkPoints(pts:Float32Array):Uint8Array|undefined {
   if(packed.length+20<pts.byteLength*.65)return packed;
 }
 
-/** У SVG 12 плоскостей на штрих, у .phaint — на весь документ. Начало и длина в тройках. */
+/** У SVG и резервных копий 12 плоскостей на штрих. Формат .phaint v2 описан в phaint-ink.ts. */
 export function writeInkPlanes(pts:Float32Array,planes:Uint8Array,offset:number):void {
   const total=planes.length/STRIDE,count=pts.length/3;
   const words=new Uint32Array(pts.buffer,pts.byteOffset,pts.length);

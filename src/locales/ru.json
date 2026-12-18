@@ -198,6 +198,7 @@
     "error.pdfSize": "Неверный размер PDF.",
     "error.pdfSource": "Повреждён исходный PDF.",
     "error.pdfWorkerExit": "PDF: поток завершился с кодом {code}",
+    "error.phaintV1": "Этот файл .phaint создан в старом формате. Откройте его в Phaint 0.8.5 и сохраните копию в SVG или SVGZ через Cmd+Shift+S.",
     "error.pngDamaged": "Повреждён PNG.",
     "error.pngFormat": "Неподдерживаемый размер или формат PNG.",
     "error.pngLength": "Неверная длина данных PNG.",

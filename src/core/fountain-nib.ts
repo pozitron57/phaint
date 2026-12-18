@@ -2,12 +2,14 @@
 // В документ попадают обычные тройки x, y, w с уже рассчитанной толщиной.
 import { NIB_ACROSS, NIB_DOWN, type FountainBrush } from './brush.ts';
 import type { Pt } from './geom.ts';
+import { simplifyTail } from './simplify.ts';
 
 /** Отпечаток из SVG версии 12, в которой сохранялся только угол площадки. */
 export const LEGACY_NIB_ASPECT = .22;
 const NIB_UP = .2;
 const MAX_SMOOTHING_PX = 8;
 const BLADE_OFFSET = 12 * Math.PI / 180;
+const IMPRINT_TOL = .04;
 
 /** У острого пера подъём и пологие связки остаются волосными. На ножках
  * букв близкие углы дают почти одинаковую ширину. На обеих границах
@@ -85,7 +87,16 @@ export class FountainNib {
       return;
     }
     const retain = this.motion && this.smoothingLength > 0 ? Math.exp(-length/this.smoothingLength) : 0;
+    const first = points.length / 3 - 1;
     this.append(points, x + (this.x-x)*retain, y + (this.y-y)*retain, width, previousWidth);
+    // Упругость и касательную считаем по всем отпечаткам. Только после этого
+    // сокращаем промежуток между соседними событиями, оставляя оба конца.
+    // Допуск ограничен и на экране, и на холсте, и 5 % ширины тончайшего отпечатка.
+    if (first >= 0 && points.length > 3 * (first + 2)) {
+      let tol = IMPRINT_TOL / Math.max(1, this.scale);
+      for (let i = 3*first + 2; i < points.length; i += 3) tol = Math.min(tol, .05 * points[i]);
+      simplifyTail(points, first, tol);
+    }
   }
 
   /** Интерполируем только новый шаг. Обе касательные берём из уже полученных
