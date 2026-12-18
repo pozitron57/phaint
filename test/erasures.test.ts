@@ -113,3 +113,31 @@ test('маска у предела остаётся читаемой, остал
   assert.throws(()=>encodeData(invalid));
   await assert.rejects(encodePhaint(invalid));
 });
+
+test('секции маски сохраняют порядок и точные границы перерисовки при Undo и выборе',()=>{
+  const length=3*2048+7;
+  const marks=Array.from({length},(_,i)=>[i,10,i+1,20,2]);
+  let mask=erasureMask([]);
+  const snapshots=[];
+  for(const [i,mark] of marks.entries()){
+    if(i===2047||i===2048||i===2049||i===4096||i===4097)snapshots.push({...image,erasures:mask});
+    mask=appendErasure(mask,mark);
+  }
+  const last={...image,erasures:mask};
+  assert.ok('blocks' in mask);
+  assert.equal(mask.sections.length,3);
+  assert.deepEqual(mask,erasureMask(marks));
+  assert.deepEqual(flatErasures(structuredClone(mask)),marks);
+  for(const previous of snapshots){
+    const n=previous.erasures.length;
+    const expected={minX:n-2,minY:8,maxX:length+2,maxY:22};
+    assert.deepEqual(maskDamage([last],[previous]),expected);
+    assert.deepEqual(maskDamage([previous],[last]),expected);
+    assert.ok('blocks' in previous.erasures);
+    if(previous.erasures.sections.length)assert.equal(previous.erasures.sections[0],mask.sections[0]);
+  }
+  const seen:number[]=[];
+  forEachErasure(mask,m=>seen.push(m[0]),{minX:2047,minY:10,maxX:2049,maxY:20});
+  assert.ok(seen.length<100);
+  assert.deepEqual(seen.filter(x=>x>=2044&&x<=2051),[2044,2045,2046,2047,2048,2049,2050,2051]);
+});

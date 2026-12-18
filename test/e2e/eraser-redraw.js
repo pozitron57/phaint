@@ -68,14 +68,15 @@ assert(rgb(98,y)===paper && rgb(235,y+40)===paper,'Redo снова стирае�
 const rotated={...originals[0],native:true,oy:250,matrix:{a:0,b:-1,c:1,d:0,e:0,f:0},
   bounds:{minX:0,minY:0,maxX:150,maxY:1220},d:'M0 0H150V1220H0Z'};
 app.doc.replace([rotated]);app.history.clear();await test.idle();
-const samples=Array.from({length:641},(_,t)=>({x:90+1.5*t,y:170+20*Math.sin(t/16),pressure:.5,t}));
+const samples=Array.from({length:2177},(_,t)=>({x:90+7*t/16,y:170+20*Math.sin(t/48),pressure:.5,t}));
 app.tool.begin(samples[0]);
 for(let i=1;i<samples.length;i+=64){
   app.tool.move(samples.slice(i,i+64),[]);await test.idle();
 }
 app.tool.end();await test.idle();
 const masked=app.doc.get(rotated.id);
-assert(masked.erasures?.length===samples.length&&masked.erasures.blocks?.length,'длинный проход оставил маску');
+assert(masked.erasures?.length===samples.length&&masked.erasures.sections?.length===1
+  &&masked.erasures.blocks.length,'длинный проход заполнил секцию и продолжился в следующей');
 const pixels=()=>ctx.getImageData(0,0,scene.width,scene.height).data;
 const blocked=pixels();
 app.undo();await test.idle();assert(app.doc.get(rotated.id)===rotated&&!app.history.canUndo,'длинная маска отменяется целиком');
