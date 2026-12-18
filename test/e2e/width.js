@@ -10,6 +10,30 @@ const setWidth = width => {
   input.value = String(width);
   input.dispatchEvent(new Event('input', {bubbles:true}));
 };
+const relative = () => [...brush.el.querySelectorAll('fieldset:not([hidden]) input[type=range]')]
+  .find(input => ['От исходной толщины','Of original width'].includes(input.closest('label').querySelector('.row-label span').textContent));
+const shotScale=async name=>{
+  const {x,y,width,height}=relative().closest('fieldset').getBoundingClientRect();
+  await test.shot(name,{x:Math.floor(x)-6,y:Math.floor(y)-6,width:Math.ceil(width)+12,height:Math.ceil(height)+12});
+};
+const drag = (input, ...values) => {
+  const box=input.getBoundingClientRect();
+  const move=(type,v)=>input.dispatchEvent(new PointerEvent(type,{
+    bubbles:true,cancelable:true,pointerId:40,pointerType:'pen',button:0,
+    clientX:box.left+8+(box.width-16)*(v-Number(input.min))/(input.max-input.min),
+    clientY:box.top+box.height/2,
+  }));
+  move('pointerdown',values[0]);
+  for(const value of values.slice(1))move('pointermove',value);
+  move('pointerup',values.at(-1));
+};
+const checkScale = (strokes,scale) => {
+  for(const o of strokes){
+    const n=app.doc.get(o.id);
+    assert(o.pts.every((v,i)=>n.pts[i]===(i%3===2?Math.fround(v*scale):v)),'Точный профиль и ось штриха '+o.id);
+    if(o.dash)assert(n.dash.length===o.dash.length*scale&&n.dash.gap===o.dash.gap*scale,'Штрихи и промежутки масштабируются от исходных');
+  }
+};
 test.key('KeyB');
 // Две границы ручки проверяются отдельно в pen-range.
 for (const id of ['line','arrow','coordinates','ellipse','sine','parabola','hyperbola','adiabat','marker']) {
@@ -54,13 +78,23 @@ test.key('F2');
 const currentWidth = o => app.doc.get(o.id).pts[2];
 assert(currentWidth(line) === Math.fround(line.pts[2]*1.1) && currentWidth(axes) === Math.fround(axes.pts[2]*1.1), 'F2 меняет толщины в выделении пропорционально');
 assert(widths(app.doc.get(pen.id)).every((w,i) => Math.abs(w - original[i]*1.1) < .00001), 'Профиль нажима в выделении');
-const ratio = currentWidth(axes) / currentWidth(line);
-setWidth(3.75);
-assert(currentWidth(line) === 3.75 && currentWidth(axes) === Math.fround(3.75*ratio), 'Ползунок сохраняет отношение толщин');
+const afterKey=[...app.selection.objects];
+assert(!slider()&&relative()?.value==='100','Фигура первой в смешанном выделении, шкала относительная');
+drag(relative(),120,195,53,99,125);
+checkScale(afterKey,1.25);
+assert(relative().value==='125','После жеста виден суммарный процент');
+await shotScale('scale-ru');
 await test.idle();
 await test.shot('selection');
-app.undo(); app.undo();
+app.undo();assert(afterKey.every(o=>app.doc.get(o.id)===o)&&relative().value==='100','Жест отменяется целиком, исходная толщина обновлена');
+app.undo();
 assert([line,axes,pen].every(o => app.doc.get(o.id) === o), 'Две отмены вернули точную геометрию');
+app.selection.showObjects([line,axes]);
+assert(!relative()&&slider().value==='3.1','У фигур осталась абсолютная толщина');
+const ratio=currentWidth(axes)/currentWidth(line);
+setWidth(3.75);
+assert(currentWidth(line)===3.75&&currentWidth(axes)===Math.fround(3.75*ratio),'Абсолютный ползунок сохраняет отношение толщин');
+app.undo();
 app.closePanels();
 // У ручки нажим меняет ширину от 0,05 до 0,15, у пера связка тоньше 0,05.
 Object.assign(app.settings.pen,{width:.15,pressure:2/3,curve:0,smoothing:0,speed:0,taper:0});
@@ -79,4 +113,40 @@ for (const key of ['F1','F2']) {
   app.undo();
   assert([thin,nib].every(o=>app.doc.get(o.id)===o), 'Одна отмена возвращает оба штриха после '+key);
 }
+test.key('KeyB');
+assert(relative()?.value==='100'&&!slider(),'Самый тонкий штрих не задаёт положение ручки');
+const savedState=app.history.state;
+drag(relative(),100);
+assert(app.history.state===savedState,'Касание 100 % не меняет документ');
+drag(relative(),101,197,58,99,110);checkScale([thin,nib],1.1);
+drag(relative(),130,175);checkScale([thin,nib],1.75);
+app.changeLanguage('en');
+assert(relative().value==='175'&&relative().closest('label').textContent.includes('Of original width'),'Перевод сохраняет значение');
+await shotScale('scale-en');
+app.changeLanguage('ru');
+test.key('F1');assert(relative().value==='100','F1 обновляет исходную толщину');
+const fromF1=[...app.selection.objects];drag(relative(),133);checkScale(fromF1,1.33);
+test.key('F2');assert(relative().value==='100','F2 обновляет исходную толщину');
+const fromF2=[...app.selection.objects];drag(relative(),148);checkScale(fromF2,1.48);
+app.selection.show(app.doc.get(nib.id));
+assert(relative().value==='100','После смены выделения новая точка отсчёта');
+app.setLinePattern('dash');
+const dash=app.selection.selected;
+drag(relative(),30,53,116,95);
+checkScale([dash],.95);
+drag(relative(),1);
+const tiny=app.selection.selected;
+const file=await app.files.worker.run('phaint',app.files.snapshot());
+const opened=await app.files.worker.run('open-phaint',file.bytes);
+const decoded=opened.objects.find(o=>o.id===tiny.id);
+assert(tiny.pts[2]===Math.fround(dash.pts[2]*.01)&&decoded.pts[2]===tiny.pts[2]&&decoded.dash.gap===tiny.dash.gap,'Тонкий пунктир при 1 % открывается без изменений');
+drag(relative(),107,100);
+assert(app.selection.selected===dash,'Возврат к 100 % точно восстанавливает штрих');
+app.closePanels();
+const marker=await draw('marker',[[450,650,.5],[750,650,.5]]);
+app.selectTool('select',false);app.selection.show(marker);test.key('KeyB');
+assert(!relative()&&slider().max==='240','Маркер сохраняет абсолютную шкалу');
+app.selection.showObjects([marker,dash,line]);
+assert(!slider()&&relative().value==='100','Шкала смешанного выделения не зависит от того, что первым выбран маркер');
+drag(relative(),127,143);checkScale([marker,dash,line],1.43);
 return {ok:true};

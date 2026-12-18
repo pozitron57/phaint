@@ -50,9 +50,15 @@ export interface ShapeData extends ArrowHeadStyle {
   controls?: readonly Pt[];
 }
 export interface DashStyle { length: number; gap: number; round: boolean; offset?: number; dots?:boolean }
+/** Даже при 1 % от толщины тонкой связки параметры должны читаться из рабочего файла.
+ * Обе нижние границы меньше минимального шага отрисовки в dashedPoints. */
+export function scaleDash(dash:DashStyle,factor:number):DashStyle {
+  return {...dash,length:Math.min(1e6,Math.max(.001,dash.length*factor)),gap:Math.min(1e6,Math.max(.01,dash.gap*factor))};
+}
 export function inkDash(ink:{dashed:boolean;dotted:boolean;dotSpacing:number;dashLength:number;dashGap:number;round:boolean},width:number):DashStyle|undefined {
   if(!ink.dashed)return;
-  return ink.dotted?{length:width,gap:ink.dotSpacing*width,round:true,dots:true}:{length:ink.dashLength*width,gap:ink.dashGap*width,round:ink.round};
+  return scaleDash(ink.dotted?{length:1,gap:ink.dotSpacing,round:true,dots:true}
+    :{length:ink.dashLength,gap:ink.dashGap,round:ink.round},width);
 }
 export const identity = (): Mat => ({a:1,b:0,c:0,d:1,e:0,f:0});
 export function shapeData(kind: ShapeKind, gridStep = DEFAULT_GRID_STEP): ShapeData {

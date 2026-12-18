@@ -1,6 +1,6 @@
 // Преобразования выделения. Штрихи сохраняют толщину; контуры SVG и картинки меняются целиком.
 import { matApply, matBBox, matMul, type Mat, type BBox, type Pt } from './geom.ts';
-import { coordinateFrame, identity, rebuildShape, withShapeBounds } from './shapes.ts';
+import { coordinateFrame, identity, rebuildShape, scaleDash, withShapeBounds } from './shapes.ts';
 import { makeStroke, type Obj } from './types.ts';
 import { withClipBounds } from './clip.ts';
 export function objectMatrix(o: Obj): Mat {
@@ -20,7 +20,7 @@ export function transformObject(o:Obj,m:Mat,keepWidth:boolean):Obj {
     const scale=keepWidth&&!o.marker?1:Math.sqrt(Math.abs(m.a*m.d-m.b*m.c));
     const pts=new Float32Array(o.pts.length);
     for(let i=0;i<pts.length;i+=3){const p=matApply(linear,o.pts[i],o.pts[i+1]);pts[i]=p.x;pts[i+1]=p.y;pts[i+2]=o.pts[i+2]*scale;}
-    const next={...o,...makeStroke(o.id,o.z,origin.x,origin.y,pts,o.color),...(o.clip?{clip:o.clip.map(p=>matApply(linear,p.x,p.y))}:{}),...(o.dash?{dash:{...o.dash,length:o.dash.length*scale,gap:o.dash.gap*scale}}:{})};
+    const next={...o,...makeStroke(o.id,o.z,origin.x,origin.y,pts,o.color),...(o.clip?{clip:o.clip.map(p=>matApply(linear,p.x,p.y))}:{}),...(o.dash?{dash:scaleDash(o.dash,scale)}:{})};
     if(o.nibAngle!==undefined){
       const axis=matApply(linear,Math.cos(o.nibAngle),Math.sin(o.nibAngle));
       next.nibAngle=Math.atan2(axis.y,axis.x);

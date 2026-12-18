@@ -5,7 +5,7 @@ import { PEN_MIN, WIDTH_MIN } from '../core/brush.ts';
 import { makeStroke, isLocked, isMarker, strokeBBox } from '../core/types.ts';
 import { bboxUnion, matApply, matBBox, matInvert, matMul, type BBox, type Mat, type Pt } from '../core/geom.ts';
 import { around, rotation, transformObject } from '../core/transform.ts';
-import { arrowHeads, coordinateAxes, identity, negativeAxisSign, rebuildShape, withArrowHeadCount, withShapeBounds, type ShapeData } from '../core/shapes.ts';
+import { arrowHeads, coordinateAxes, identity, negativeAxisSign, rebuildShape, scaleDash, withArrowHeadCount, withShapeBounds, type ShapeData } from '../core/shapes.ts';
 import { inheritImage } from '../view/draw.ts';
 import { ObjectPicker, PICK_RADIUS } from '../view/pick.ts';
 import { BULK_TRANSFORM_COUNT, TransformPreview } from '../view/transform-preview.ts';
@@ -771,7 +771,7 @@ export class SelectTool implements Tool {
         if(pts[i]!==w)changed=true;
       }
       if(!changed)return o;
-      const n={...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color),...(o.dash?{dash:{...o.dash,length:o.dash.length*factor,gap:o.dash.gap*factor}}:{})};return o.shape?rebuildShape(n):withShapeBounds(n);
+      const n={...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color),...(o.dash?{dash:scaleDash(o.dash,factor)}:{})};return o.shape?rebuildShape(n):withShapeBounds(n);
     }));
   }
   editShapes(edit:(o:StrokeObj)=>StrokeObj,group?:object):void {

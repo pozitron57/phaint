@@ -3,11 +3,12 @@
 import { t, type LabelKey } from '../core/language.ts';
 import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_CALLIGRAPHY, DEFAULT_PREDICTION, NIB_MIN_RATIO, thinRatio, setThinRatio } from '../core/brush.ts';
 import type { App } from '../app.ts';
-import { isMarker, makeStroke } from '../core/types.ts';
-import { rebuildShape, withShapeBounds, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
+import { isMarker } from '../core/types.ts';
+import { rebuildShape, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
 import { h, icon } from './dom.ts';
 import { fountainSamples } from './fountain-sample.ts';
 import { penRangeControl } from './pen-range.ts';
+import { selectionWidth } from './selection-width.ts';
 
 export class Panel {
   readonly el: HTMLElement;
@@ -187,10 +188,11 @@ export function brushPanel(app:App):Panel {
   const changed=()=>{app.settingsChanged();app.toolbar.update();};
   p.el.addEventListener('editstart',()=>{app.finishSlider();app.editGroup={};});
   p.el.addEventListener('change',()=>app.finishSlider());
+  const width=selectionWidth(app);
   const widthControls=(max:number)=>{
     p.slider('panel.width',.3,max,.05,()=>app.selectedStroke?.pts[2]??app.ink.width,v=>{
-      if(app.selection?.objects.length){const old=app.selectedStroke?.pts[2]??v;app.selection.editShapes(o=>{const pts=o.pts.slice();for(let i=2;i<pts.length;i+=3)pts[i]*=v/old;const next={...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color),...(o.dash?{dash:{...o.dash,length:o.dash.length*v/old,gap:o.dash.gap*v/old}}:{})};return o.shape?rebuildShape(next):withShapeBounds(next);},app.editGroup);}else app.widthSettings.width=v;
-      changed();
+      if(app.selectedStroke)width.set(v,false);
+      else {app.widthSettings.width=v;changed();}
     },v=>String(Math.round(v*100)/100));
   };
   p.section('panel.linesAndArrows',()=>app.tool.id==='line'||app.tool.id==='arrow',()=>{
@@ -205,8 +207,11 @@ export function brushPanel(app:App):Panel {
     p.choice('panel.presets',{'1.4':'panel.gammaSevenFifths',[String(DEFAULT_GAMMA)]:'panel.gammaFiveThirds'},()=>String(gamma()),v=>app.changeGamma(Number(v)));
   },()=>active('adiabat'));
   p.section('action.tool.space',()=>app.tool.id==='space',()=>p.note('help.tool.space'));
-  p.section('panel.width',()=>app.tool.id!=='pen'&&app.tool.id!=='eraser'&&app.tool.id!=='space'&&app.tool.id!=='fountain'&&!active('marker')&&!withoutStrokes(),()=>widthControls(60));
-  p.section('panel.highlighterWidth',()=>active('marker'),()=>widthControls(240));
+  p.section('panel.width',()=>app.tool.id!=='pen'&&app.tool.id!=='eraser'&&app.tool.id!=='space'&&app.tool.id!=='fountain'&&!active('marker')&&!withoutStrokes()&&!width.isRelative(),()=>widthControls(60));
+  p.section('panel.highlighterWidth',()=>active('marker')&&!width.isRelative(),()=>widthControls(240));
+  p.section('panel.width',width.isRelative,()=>{
+    p.slider('panel.originalWidthRatio',1,200,1,width.percent,v=>width.set(v,true),v=>`${v} %`);
+  });
   p.section('action.tool.pen',()=>app.tool.id==='pen',()=>{
     const pen=app.settings.pen, fixed=()=>pen.pressure===0;
     p.control(penRangeControl(()=>pen,()=>app.ink.color,changed),()=>app.tool.id==='pen');
