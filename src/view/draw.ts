@@ -9,7 +9,8 @@ import { objectMatrix } from '../core/transform.ts';
 import type { PdfPageRef } from '../files/pdf-types.ts';
 import { isPdfPage, usesMultiply, type ImageObj, type Obj, type StrokeObj, type SvgObj, type VectorObj } from '../core/types.ts';
 
-let scratch: HTMLCanvasElement | null = null;
+type Context2D=CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D;
+let scratch: HTMLCanvasElement|OffscreenCanvas|null = null;
 export function inheritImage(from: Obj, to: Obj): void {
   const image=images.get(from);
   if(image&&'source' in from&&'source' in to&&from.source===to.source)images.set(to,image);
@@ -25,7 +26,7 @@ type ImageResource={image?:HTMLImageElement|ImageBitmap};
 const images = new WeakMap<Obj, ImageResource>();
 
 /** У вставленной картинки размер на холсте может отличаться от исходного в пикселях. */
-export function imagePixelSize(o:ImageObj) {
+export function imagePixelSize(o:ImageObj|SvgObj) {
   const image=images.get(o)?.image;
   if(!image)return;
   return 'naturalWidth' in image ? {width:image.naturalWidth,height:image.naturalHeight}
@@ -33,6 +34,22 @@ export function imagePixelSize(o:ImageObj) {
 }
 const pdfImages=new WeakMap<PdfPageRef,ImageBitmap>();
 export function setPdfImage(page:PdfPageRef,image:ImageBitmap|null):void {if(image)pdfImages.set(page,image);else pdfImages.delete(page);}
+
+/** Собственная копия ресурса для оценки PNG/JPG в Worker. Учитываем и
+ * SVG-фрагменты, которые нельзя декодировать в Worker через createImageBitmap. */
+export async function previewBitmap(o:ImageObj|SvgObj,scale:number):Promise<ImageBitmap|undefined>{
+  const image=images.get(o)?.image;
+  if(!image)return;
+  const size=imagePixelSize(o)!;
+  const width=Math.max(1,Math.round(size.width*scale)),height=Math.max(1,Math.round(size.height*scale));
+  if(o.kind==='image'||image instanceof ImageBitmap)
+    return createImageBitmap(image,scale<1?{resizeWidth:width,resizeHeight:height}:{});
+  const canvas=new OffscreenCanvas(width,height);
+  canvas.getContext('2d')!.drawImage(image,0,0,width,height);
+  return canvas.transferToImageBitmap();
+}
+
+export function setPreviewBitmap(o:ImageObj|SvgObj,image:ImageBitmap):void {images.set(o,{image});}
 
 async function decodeImage(o: SvgObj | ImageObj, density: number, signal?: AbortSignal): Promise<void> {
   let source=o.source;
@@ -127,14 +144,14 @@ export function objPath(o: StrokeObj): Path2D {
 export function vectorPath(o: VectorObj):Path2D {
   let path=paths.get(o);if(!path){path=new Path2D(o.d);paths.set(o,path);}return path;
 }
-export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, D: Mat, ex: number, ey: number, pickImageBounds=false): void {
+export function drawObj(ctx: Context2D, o: Obj, D: Mat, ex: number, ey: number, pickImageBounds=false): void {
   const m=matMul({...D,e:ex,f:ey},objectMatrix(o));
   ctx.setTransform(m.a,m.b,m.c,m.d,m.e,m.f);
   ctx.save();
   if(o.clip){ctx.beginPath();o.clip.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.clip();}
   if(o.kind==='stroke'||o.kind==='vector')ctx.globalAlpha=o.opacity??1;
   if(usesMultiply(o))ctx.globalCompositeOperation='multiply';
-  const draw=(g:CanvasRenderingContext2D)=>{
+  const draw=(g:Context2D)=>{
     if(o.kind==='stroke'){g.fillStyle=o.color;g.fill(objPath(o));}
     else if(o.kind==='vector'){
       g.save();const path=vectorPath(o);
@@ -147,7 +164,7 @@ export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, D: Mat, ex: numbe
     } else {const img=(isPdfPage(o)?pdfImages.get(o.pdfPage):undefined)??images.get(o)?.image;if(img)g.drawImage(img,0,0,o.width,o.height);}
   };
   if(o.erasures?.length){
-    const c=scratch??=document.createElement('canvas');
+    const c=scratch??=typeof document==='undefined'?new OffscreenCanvas(1,1):document.createElement('canvas');
     if(c.width!==ctx.canvas.width||c.height!==ctx.canvas.height){c.width=ctx.canvas.width;c.height=ctx.canvas.height;}
     const g=c.getContext('2d',{willReadFrequently:true})!;
     g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);g.setTransform(ctx.getTransform());draw(g);

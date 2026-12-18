@@ -1,6 +1,7 @@
 // Показываем одну из экспортируемых картинок с её настоящими пикселями.
 // Сжимаем весь исходник в Worker. Масштаб и обрезка образцов влияют только на показ.
-import { currentLanguage, t } from '../core/language.ts';
+import { t } from '../core/language.ts';
+import { compactBytes } from './file-stats.ts';
 import type { ImageObj, SvgObj } from '../core/types.ts';
 import { h } from '../ui/dom.ts';
 import { drawObj, imagePixelSize, prepareObjects } from '../view/draw.ts';
@@ -20,9 +21,7 @@ function bytes(url:string):number {
 
 function caption(canvas:HTMLCanvasElement,label:string,size:Size,length:number) {
   const el=canvas.parentElement!.querySelector('figcaption')!;
-  const unit=length<1e6?1000:1e6;
-  const count=(length/unit).toLocaleString(currentLanguage(),{maximumFractionDigits:1});
-  const volume=length<1000?t('fileStats.bytes',{bytes:length}):t(unit===1000?'export.imageKB':'export.imageMB',{size:count});
+  const volume=compactBytes(length);
   const title=t('export.imageBytesHint');
   el.replaceChildren(label,h('span',{title},size.width+' × '+size.height+' px · '+volume));
 }
@@ -54,13 +53,22 @@ function detail(ctx:CanvasRenderingContext2D,zoom:number) {
   return {x:cx,y:cy};
 }
 
-function comparisonView(before:HTMLCanvasElement,after:HTMLCanvasElement) {
+function comparisonView(before:HTMLCanvasElement,after:HTMLCanvasElement,signal:AbortSignal) {
   const canvases=[before,after];
   for(const canvas of canvases){canvas.width=W;canvas.height=H;}
   const left=before.getContext('2d',{willReadFrequently:true})!;
   const right=after.getContext('2d',{willReadFrequently:true})!;
   let original:ImageObj,processed:Picture|undefined;
   let fit=1,zoom=1,x=0,y=0,focus={x:W/2,y:H/2},closeUp=false;
+  // Общий центр в координатах миниатюры, независимо от разрешения после экспорта.
+  function center(cx:number,cy:number){
+    const b=original.bbox;
+    const bound=(value:number,extent:number,viewport:number)=>{
+      const limit=Math.max(0,(extent*fit-viewport/zoom)/2);
+      return Math.max(viewport/2-limit,Math.min(viewport/2+limit,value));
+    };
+    focus={x:bound(cx,b.maxX-b.minX,W),y:bound(cy,b.maxY-b.minY,H)};
+  }
   function paint(ctx:CanvasRenderingContext2D,picture?:Picture) {
     ctx.resetTransform();ctx.clearRect(0,0,W,H);
     if(!picture)return;
@@ -68,39 +76,71 @@ function comparisonView(before:HTMLCanvasElement,after:HTMLCanvasElement) {
     const dx=closeUp?(W/2-focus.x)*zoom:0,dy=closeUp?(H/2-focus.y)*zoom:0;
     drawObj(ctx,picture,{a:s,b:0,c:0,d:s,e:0,f:0},W/2-x*s+dx,H/2-y*s+dy);
   }
-  function show(){
+  function repaint(){
     paint(left,original);paint(right,processed);
+  }
+  function show(){
+    repaint();
     for(const canvas of canvases){
       const label=closeUp?t('export.imageZoomOut'):t('export.imageZoomIn');
       canvas.title=label;canvas.setAttribute('aria-label',label);
-      canvas.style.cursor=closeUp?'zoom-out':'zoom-in';
+      canvas.style.cursor=closeUp?'grab':'zoom-in';
     }
   }
+  const scale=(canvas:HTMLCanvasElement)=>Math.min(canvas.clientWidth/W,canvas.clientHeight/H);
+  let drag:{canvas:HTMLCanvasElement;id:number;x:number;y:number;scale:number;start:typeof focus}|undefined;
+  let dragged=false;
+  function pan(e:PointerEvent){
+    if(!drag||drag.id!==e.pointerId)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(!dragged&&Math.hypot(dx,dy)<3)return;
+    dragged=true;
+    center(drag.start.x-dx/drag.scale,drag.start.y-dy/drag.scale);
+    repaint();
+  }
+  function stop(){
+    if(!drag)return;
+    drag.canvas.style.cursor='grab';
+    drag=undefined;
+  }
+  const end=(e:PointerEvent)=>{if(drag?.id===e.pointerId)stop();};
+  window.addEventListener('pointermove',pan,{signal});
+  window.addEventListener('pointerup',end,{signal});
+  window.addEventListener('pointercancel',end,{signal});
+  window.addEventListener('blur',stop,{signal});
   for(const canvas of canvases){
     canvas.tabIndex=0;
     canvas.setAttribute('role','button');
+    canvas.onpointerdown=e=>{
+      if(drag||e.button!==0)return;
+      dragged=false;
+      if(!closeUp)return;
+      drag={canvas,id:e.pointerId,x:e.clientX,y:e.clientY,scale:scale(canvas)*zoom,start:focus};
+      canvas.style.cursor='grabbing';
+      try{canvas.setPointerCapture(e.pointerId);}catch{}
+    };
+    canvas.onlostpointercapture=end;
     canvas.onclick=e=>{
-      if(!original)return;
+      // Chromium отправляет click и после перетаскивания с захватом указателя.
+      if(!original||drag)return;
+      if(dragged){dragged=false;return;}
       if(!closeUp&&(e.clientX||e.clientY)){
-        const rect=canvas.getBoundingClientRect();
-        const scale=Math.min(rect.width/W,rect.height/H);
-        const b=original.bbox;
-        const offset=(delta:number,extent:number,viewport:number)=>{
-          const limit=Math.max(0,(extent*fit-viewport/zoom)/2);
-          return Math.max(-limit,Math.min(limit,delta/scale));
-        };
-        focus={x:W/2+offset(e.clientX-rect.left-rect.width/2,b.maxX-b.minX,W),
-          y:H/2+offset(e.clientY-rect.top-rect.height/2,b.maxY-b.minY,H)};
+        const rect=canvas.getBoundingClientRect(),s=scale(canvas);
+        center(W/2+(e.clientX-rect.left-rect.width/2)/s,H/2+(e.clientY-rect.top-rect.height/2)/s);
       }
       closeUp=!closeUp;
       show();
     };
     canvas.onkeydown=e=>{
-      if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();canvas.click();}
+      if(e.key==='Enter'||e.key===' '){
+        e.preventDefault();e.stopPropagation();
+        if(!drag){dragged=false;canvas.click();}
+      }
     };
   }
   return {
     original(image:ImageObj,size:Size){
+      stop();
       original=image;processed=undefined;
       const b=image.bbox,m=image.matrix;
       x=(b.minX+b.maxX)/2;y=(b.minY+b.maxY)/2;
@@ -111,7 +151,8 @@ function comparisonView(before:HTMLCanvasElement,after:HTMLCanvasElement) {
       zoom=Math.max(2,2*Math.sqrt(size.width*size.height/Math.max(.001,area))/fit);
       closeUp=false;
       paint(left,image);
-      focus=detail(left,zoom);
+      const target=detail(left,zoom);
+      center(target.x,target.y);
       closeUp=true;
       show();
       caption(before,t('export.before'),size,bytes(image.source));
@@ -127,7 +168,7 @@ function comparisonView(before:HTMLCanvasElement,after:HTMLCanvasElement) {
 export function imagePreview(images:ImageObj[],before:HTMLCanvasElement,after:HTMLCanvasElement,hint:HTMLElement,signal:AbortSignal) {
   const pixels=(o:ImageObj)=>{const s=imagePixelSize(o);return s?s.width*s.height:0;};
   const items=images.toSorted((a,b)=>pixels(b)-pixels(a));
-  const view=comparisonView(before,after);
+  const view=comparisonView(before,after,signal);
   const worker=new DocumentWorker();
   signal.addEventListener('abort',()=>worker.dispose(),{once:true});
   const counter=h('span',{'aria-live':'polite'});

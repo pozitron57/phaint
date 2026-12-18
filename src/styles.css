@@ -288,6 +288,11 @@ input[type='range'] {
 .export-dialog[open] { display:flex; flex-direction:column; }
 .export-content { flex:1; min-height:0; overflow:auto; }
 .export-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; gap:8px; padding-top:10px; }
+.export-estimate { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 6px; margin-right:auto; font-size:12px; color:var(--ui-muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.export-result { color:var(--ui-text); font-weight:600; }
+.export-estimate[aria-busy] .export-result { opacity:.65; }
+.export-dialog:not(.with-images.with-ink) .export-estimate { flex-direction:column; }
+.export-dialog:not(.with-images.with-ink) .export-estimate [aria-hidden] { display:none; }
 .export-dialog .export-actions .btn { margin:0; flex:none; }
 .export-dialog .export-actions .btn:last-child { background:#3266ad; color:white; border-color:#3266ad; }
 .export-dialog header { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 16px; }
@@ -320,6 +325,7 @@ input[type='range'] {
 .export-comparison figcaption span { display:block; white-space:nowrap; font-variant-numeric:tabular-nums; color:var(--ui-text); }
 .with-images.with-ink .export-comparison figcaption,.export-images figcaption { min-height:2.8em; }
 .export-images canvas[aria-busy] + figcaption span { opacity:.55; }
+.export-images canvas { touch-action:none; }
 .export-sections label { margin:8px 0; gap:8px; }
 .export-sections select { min-width:0; flex:1; max-width:calc(100% - 86px); font:inherit; color:inherit; background:#fff; border:1px solid var(--ui-border); border-radius:5px; padding:3px 4px; }
 .export-sections .export-slider { display:grid; min-height:20px; }
@@ -330,6 +336,8 @@ input[type='range'] {
 .export-description,.export-sections p { color:var(--ui-muted); margin:8px 0 0; line-height:1.35; }
 .export-description { margin-top:12px; }
 @media (max-width:799px) {
+  .export-estimate { flex-direction:column; }
+  .export-estimate [aria-hidden] { display:none; }
   .export-dialog.with-images.with-ink { width:452px; height:900px; }
   .with-images.with-ink .export-sections { grid-template-columns:1fr; gap:16px; }
 }

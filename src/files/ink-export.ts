@@ -80,13 +80,24 @@ function originalAxis(p:Float32Array):string {
   return d;
 }
 
+/** И экспорт, и оценка размера расходуют один и тот же бюджет в порядке z.
+ * После его исчерпания штрихи записываются с исходными узлами. */
+export function inkFitBudget(){
+  let remaining=500000;
+  return (points:number)=>{
+    if(points>8192||points>remaining)return false;
+    remaining-=points;
+    return true;
+  };
+}
+
 export function inkExporter(options:Options,areaScale:number,exact:(loops:Loops,precision:number,units:number)=>string) {
   // До прежнего края шкалы сохраняем контуры без изменений. Дальше постепенно
   // ослабляем местные ограничения толщины и просветов, иначе у тонких штрихов
   // новый допуск почти не влияет на число точек.
   const detailLoss=Math.max(0,options.inkTolerance-.5)/(MAX_INK_TOLERANCE-.5);
   // На больших листах ограничиваем только поиск, остаток записываем без потери точек.
-  let remaining=500000;
+  const fits=inkFitBudget();
   return (o:StrokeObj):InkPath=>{
     const p=o.pts,width=inkStrokeWidth(o,options),pad=width?width/2:0;
     const scale=Math.max(1,matrixScale(o.matrix)*areaScale);
@@ -96,8 +107,7 @@ export function inkExporter(options:Options,areaScale:number,exact:(loops:Loops,
     const units=tolerance?Math.min(65536,Math.max(minUnits,2**Math.ceil(Math.log2(3.4/tolerance)))):1;
     const world=!o.matrix&&!o.clip&&!o.erasures?.length&&o.opacity===undefined&&Math.max(Math.abs(o.ox),Math.abs(o.oy))*units<1e7;
     const encode=(curves:Curve[],closed:boolean)=>pathData(curves,closed,units,world?o.ox:0,world?o.oy:0);
-    const compact=tolerance>=.0001&&p.length/3<=8192&&p.length/3<=remaining;
-    if(compact)remaining-=p.length/3;
+    const compact=tolerance>=.0001&&fits(p.length/3);
 
     // Пунктир, точки и плоские торцы формируем тем же способом, что на холсте.
     // Отдельный отпечаток иначе пропадает при оптимизации пути нулевой длины.

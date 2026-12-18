@@ -9,6 +9,8 @@ import { exportDraft, rasterSize, rasterWidthLimit, exportHasGrid, MAX_IMAGE_SID
   inkOptions, MAX_INK_TOLERANCE, MIN_INK_WIDTH, MAX_INK_WIDTH, type InkMode, imageMode, type VectorOptions } from './export-options.ts';
 import { inkPreview } from './ink-preview.ts';
 import { imagePreview } from './image-preview.ts';
+import { exportEstimate, type OriginalSize } from './export-estimate.ts';
+import { exportSize, type DocumentData } from './codec.ts';
 import { SVG_VERSIONS, type SvgVersion } from './svg-version.ts';
 export {rasterSize} from './export-options.ts';
 
@@ -85,8 +87,8 @@ function slider(group:HTMLFieldSetElement,signal:AbortSignal,id:string,label:str
   };
 }
 
-function inkControls(draft:ExportChoice,signal:AbortSignal){
-  const sample=comparison(),preview=inkPreview(sample.before,sample.after);
+function inkControls(draft:ExportChoice,signal:AbortSignal,estimate:()=>void){
+  const sample=comparison(),preview=inkPreview(sample.before,sample.after,signal);
   const mode=h('select',{id:'inkMode','aria-label':t('export.inkMode')},
     h('option',{value:'pressure'},t('export.inkPressure')),
     h('option',{value:'per-stroke'},t('export.inkPerStroke')),
@@ -95,7 +97,7 @@ function inkControls(draft:ExportChoice,signal:AbortSignal){
     h('label',{htmlFor:mode.id},t('export.inkMode'),mode));
   function change(values:Partial<VectorOptions>){
     if(draft.format==='svg'||draft.format==='pdf')Object.assign(draft[draft.format],values);
-    sync();
+    sync();estimate();
   }
   mode.onchange=()=>change({inkMode:mode.value as InkMode});
   const tolerance=slider(group,signal,'inkTolerance',t('export.inkTolerance'),0,MAX_INK_TOLERANCE,.01,inkTolerance=>change({inkTolerance}));
@@ -131,7 +133,7 @@ function sideLimits(images:ImageObj[],draft:ExportChoice){
   return [...Array.from(limits).sort((a,b)=>a-b),0,undefined];
 }
 
-function imageControls(draft:ExportChoice,images:ImageObj[],signal:AbortSignal){
+function imageControls(draft:ExportChoice,images:ImageObj[],signal:AbortSignal,estimate:()=>void){
   const sample=comparison(),hint=h('p',{id:'imageModeHint'});
   const preview=imagePreview(images,sample.before,sample.after,hint,signal);
   const mode=h('select',{id:'imageMode','aria-label':t('export.imageMode'),'aria-describedby':'imageModeHint'},
@@ -142,7 +144,7 @@ function imageControls(draft:ExportChoice,images:ImageObj[],signal:AbortSignal){
     h('label',{htmlFor:mode.id},t('export.imageMode'),mode));
   mode.onchange=()=>{
     if(draft.format==='svg'||draft.format==='pdf')draft[draft.format].imageMode=imageMode(mode.value);
-    sync();
+    sync();estimate();
   };
   const imageSides=sideLimits(images,draft);
   const side=slider(group,signal,'imageMaxSide',t('export.imageMaxSide'),0,imageSides.length-1,1,index=>{
@@ -150,11 +152,11 @@ function imageControls(draft:ExportChoice,images:ImageObj[],signal:AbortSignal){
     const options=draft[draft.format];
     if(imageSides[index]===undefined)delete options.imageMaxSide;
     else options.imageMaxSide=imageSides[index];
-    sync();
+    sync();estimate();
   },t('export.imageSizeHint'));
   const quality=slider(group,signal,'imageQuality',t('export.imageQuality'),10,100,1,q=>{
     if(draft.format==='svg'||draft.format==='pdf')draft[draft.format].imageQuality=q;
-    sync();
+    sync();estimate();
   });
   group.append(hint);
   function sync(){
@@ -172,12 +174,17 @@ function imageControls(draft:ExportChoice,images:ImageObj[],signal:AbortSignal){
   return {group,sync};
 }
 
-export function chooseExport(width:number,height:number,selected:number,settings:ExportChoice,svgOnly=false,grid?:{visible:boolean;width:number;height:number},pdfPages=0,originalPdf=false,pictures:ImageObj[]=[],hasInk=true):Promise<ExportChoice|null> {
+export function chooseExport(data:DocumentData,selected:number,settings:ExportChoice,svgOnly:boolean,pdfPages:number,original?:OriginalSize):Promise<ExportChoice|null> {
   return new Promise(resolve=>{
-    const withoutGrid={width,height};
+    const pictures=data.objects.filter((o):o is ImageObj=>o.kind==='image'&&!o.pdfPage);
+    const hasInk=data.objects.some(o=>o.kind==='stroke'&&!o.shape&&!o.marker);
+    const withoutGrid=exportSize({...data,grid:{...data.grid,save:false}});
+    const withGrid=exportSize({...data,grid:{...data.grid,save:true}});
+    let {width,height}=withoutGrid;
     const draft:ExportChoice={...exportDraft(settings),svgVersion:settings.svgVersion};
     if(svgOnly)draft.format='svg';
     const events=new AbortController();
+    const {summary,estimate}=exportEstimate(data,draft,pdfPages,original,events.signal);
     const dialog=document.createElement('dialog');dialog.className='file-dialog export-dialog';
     dialog.setAttribute('aria-label',t('file.exportDrawing'));
     const content=document.createElement('div');content.className='export-content';
@@ -200,10 +207,10 @@ export function chooseExport(width:number,height:number,selected:number,settings
     const versions=optionButtons(versionLabel.textContent,SVG_VERSIONS,v=>'SVG '+v,v=>{draft.svgVersion=v;sync();});
     versionRow.append(versionLabel,versions.group);
     const gzip=h('input',{id:'gzip',type:'checkbox',checked:draft.svg.gzip,'aria-label':t('export.gzip')});
-    gzip.onchange=()=>{draft.svg.gzip=gzip.checked;};
+    gzip.onchange=()=>{draft.svg.gzip=gzip.checked;estimate();};
     const gzipLabel=h('label',{class:'export-check',title:t('export.gzipHint')},gzip,svgOnly?t('export.gzip'):'SVGZ');
     const svgo=h('input',{type:'checkbox',checked:draft.svg.svgo,'aria-label':t('export.additionalSvgCompression')});
-    svgo.onchange=()=>{draft.svg.svgo=svgo.checked;};
+    svgo.onchange=()=>{draft.svg.svgo=svgo.checked;estimate();};
     const svgoLabel=h('label',{class:'export-check',title:t('export.optimizedSvgHint')},svgo,t('export.optimizeSvgWithSvgo'));
     const svgRow=h('div',{class:'export-svg'},versionRow,gzipLabel,svgoLabel);dialog.append(svgRow);
     const pdfLayout=select(t('export.pdfPages'),[['pages',t('export.originalPages', {count:pdfPages})],['sheet',t('export.oneLongPage')]]);
@@ -213,11 +220,11 @@ export function chooseExport(width:number,height:number,selected:number,settings
     const backgroundLabel=document.createElement('label');backgroundLabel.className='export-check';
     const background=document.createElement('input');background.type='checkbox';background.checked=draft.svgWhiteBackground;
     background.setAttribute('aria-label',t('file.saveWhiteBackground'));
-    background.onchange=()=>{draft.svgWhiteBackground=background.checked;};
+    background.onchange=()=>{draft.svgWhiteBackground=background.checked;estimate();};
     backgroundLabel.append(background,t('file.saveWhiteBackground'));
     const pageOptions=document.createElement('div');pageOptions.className='export-page-options';pageOptions.append(gridLabel,backgroundLabel);dialog.append(pageOptions);
-    const ink=hasInk?inkControls(draft,events.signal):null;
-    const images=pictures.length?imageControls(draft,pictures,events.signal):null;
+    const ink=hasInk?inkControls(draft,events.signal,estimate):null;
+    const images=pictures.length?imageControls(draft,pictures,events.signal,estimate):null;
     if(ink)dialog.classList.add('with-ink');
     if(images)dialog.classList.add('with-images');
     const sections=h('div',{class:'export-sections'},ink?.group,images?.group);
@@ -239,10 +246,10 @@ export function chooseExport(width:number,height:number,selected:number,settings
     const sync=()=>{
       const f=draft.format,vector=f==='svg'||f==='pdf';
       formats.select(f);versions.select(draft.svgVersion);images?.sync();ink?.sync();
-      const originalPages=f==='pdf'&&pdfPages>0&&draft.pdf.layout==='pages',gridIncluded=exportHasGrid(draft,grid?.visible??false,pdfPages);
-      ({width,height}=gridIncluded&&grid?grid:withoutGrid);
-      includeGrid.disabled=!grid?.visible||originalPages;includeGrid.checked=gridIncluded;gridLabel.style.opacity=includeGrid.disabled?'.5':'';
-      includeGrid.title=originalPages?t('export.gridUnavailableForPages'):!grid?.visible?t('export.theGridIsHiddenPressGOnThe'):'';
+      const originalPages=f==='pdf'&&pdfPages>0&&draft.pdf.layout==='pages',gridIncluded=exportHasGrid(draft,data.grid.enabled,pdfPages);
+      ({width,height}=gridIncluded?withGrid:withoutGrid);
+      includeGrid.disabled=!data.grid.enabled||originalPages;includeGrid.checked=gridIncluded;gridLabel.style.opacity=includeGrid.disabled?'.5':'';
+      includeGrid.title=originalPages?t('export.gridUnavailableForPages'):!data.grid.enabled?t('export.theGridIsHiddenPressGOnThe'):'';
       widthSlider.max=widthNumber.max=String(rasterWidthLimit(width,height));
       svgRow.hidden=f!=='svg';versionRow.hidden=svgOnly||f!=='svg';pdfLayout.label.hidden=f!=='pdf'||!pdfPages;
       backgroundLabel.hidden=f!=='svg';
@@ -250,7 +257,7 @@ export function chooseExport(width:number,height:number,selected:number,settings
       widthLabel.hidden=vector;jpegLabel.hidden=f!=='jpg';pngLabel.hidden=f!=='png';
       if(vector){
         description.textContent=originalPages?t('export.originalPagesHint'):'';
-        if(f==='pdf'&&originalPdf)description.textContent+=t('export.originalPageQuality');
+        if(f==='pdf'&&data.pdf&&pdfPages)description.textContent+=t('export.originalPageQuality');
       }else{
         const options=draft[f];options.width=rasterSize(width,height,options.width||width*(options.scale??2)).width;delete options.scale;
         widthSlider.value=widthNumber.value=String(draft[f].width);const size=rasterSize(width,height,draft[f].width);
@@ -259,6 +266,7 @@ export function chooseExport(width:number,height:number,selected:number,settings
       description.hidden=!description.textContent;
       jpeg.value=String(draft.jpg.quality);value.textContent=`${draft.jpg.quality} %`;
       png.value=String(draft.png.compression);pngValue.textContent=`${draft.png.compression} / 9`;
+      estimate();
     };
     includeGrid.onchange=()=>{draft.includeGrid=includeGrid.checked;sync();};
     const setWidth=(n:number)=>{if(draft.format==='png'||draft.format==='jpg')draft[draft.format].width=rasterSize(width,height,n).width;sync();};
@@ -271,7 +279,7 @@ export function chooseExport(width:number,height:number,selected:number,settings
     const finish=(value:ExportChoice|null)=>{events.abort();dialog.close();dialog.remove();resolve(value);};
     const cancel=document.createElement('button');cancel.className='btn export-cancel';cancel.textContent=t('settings.cancel');cancel.onclick=()=>finish(null);
     const save=document.createElement('button');save.className='btn';save.textContent=svgOnly?t('settings.save'):t('file.export');save.onclick=()=>finish(draft);
-    const actions=document.createElement('div');actions.className='export-actions';actions.append(cancel,save);dialog.append(actions);
+    const actions=document.createElement('div');actions.className='export-actions';actions.append(summary,cancel,save);dialog.append(actions);
     dialog.oncancel=e=>{e.preventDefault();finish(null);};
     dialog.onkeydown=e=>{if(e.code==='Enter'&&!(e.target instanceof HTMLSelectElement)&&!(e.target instanceof HTMLButtonElement)){
       e.preventDefault();

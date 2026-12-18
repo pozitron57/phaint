@@ -12,11 +12,11 @@ import { openSvg, sanitizeSvgObjects } from './svg-import.ts';
 import { objectMatrix, localBounds } from '../core/transform.ts';
 import { bboxUnion, bboxIntersects, matBBox, type BBox } from '../core/geom.ts';
 import { prepareObjects } from '../view/draw.ts';
-import { isPdfPage, usesMultiply, type ImageObj, type Obj } from '../core/types.ts';
+import { isPdfPage, usesMultiply, type Obj } from '../core/types.ts';
 import { exportSize } from './codec.ts';
 import { browserPdf, chooseExport, rasterExport, type ExportChoice } from './export.ts';
 import { VECTOR_QUALITY, vectorOptions, exportHasGrid } from './export-options.ts';
-import type { FileWriteStats, LastFileWrite, SvgFileResult } from './file-stats.ts';
+import { utf8Size, type FileWriteStats, type LastFileWrite, type SvgFileResult } from './file-stats.ts';
 import { preferredExport,workingFormat } from './names.ts';
 import { openImage } from './image-import.ts';
 import { PdfView } from './pdf-view.ts';
@@ -28,6 +28,7 @@ export class DocumentSession {
   private app: App;
   readonly worker = new DocumentWorker();
   file: FileRef | null = null;
+  private savedBytes?:number;
   private whiteBackground = false;
   private exportFormats: ExportFormats = {};
   private exportTargets: Partial<Record<keyof ExportFormats, FileRef>> = {};
@@ -191,10 +192,9 @@ export class DocumentSession {
       format:preferred==='svgz'?'svg' as const:preferred};
     const pageCount=data.pdf?data.objects.filter(isPdfPage).length:data.pdfPaper?.length??0;
     const pdfPages=this.app.platform.files.annotatedPdf?pageCount:0;
-    const withoutGrid=exportSize({...data,grid:{...data.grid,save:false}}),withGrid=exportSize({...data,grid:{...data.grid,save:true}});
-    const pictures=data.objects.filter((o):o is ImageObj=>o.kind==='image'&&!o.pdfPage);
-    const hasInk=data.objects.some(o=>o.kind==='stroke'&&!o.shape&&!o.marker);
-    const choice=await chooseExport(withoutGrid.width,withoutGrid.height,selected,initial,svgOnly,{visible:data.grid.enabled,...withGrid},pdfPages,!!data.pdf&&pdfPages>0,pictures,hasInk);
+    const original=!selected&&!this.dirty&&this.file&&this.savedBytes!==undefined
+      ?{name:this.file.name,bytes:this.savedBytes}:undefined;
+    const choice=await chooseExport(data,selected,initial,svgOnly,pdfPages,original);
     if(!choice)return false;
     data={...data,whiteBackground:choice.format==='svg'&&choice.svgWhiteBackground,grid:{...data.grid,save:exportHasGrid(choice,data.grid.enabled,pdfPages)}};
     const {width,height}=exportSize(data);
@@ -295,6 +295,7 @@ export class DocumentSession {
     const data = {...this.snapshot(),whiteBackground,svgVersion:this.app.settings.saveSvgVersion};
     const stats=await this.process(t('file.saving'), op=>this.write(file,data,op));
     this.lastWrite={...stats,name:file.name,action:'save'};
+    this.savedBytes=stats.bytes;
     if (!this.file) {
       for (const scope of ['drawing', 'selection'] as const) {
         const target = this.exportTargets[scope];
@@ -395,6 +396,7 @@ export class DocumentSession {
       await this.clearRecovery();
       const ref = {handle:file.handle,name:file.name};
       this.replace(data, ref, false);
+      this.savedBytes='bytes' in file?file.bytes.byteLength:utf8Size(file.text);
       if((workingFormat(file.name)||pdfMode==='originals')&&data.objects.length>1)this.app.renderer.presentTogether();
       this.exportFormats = await this.readExportFormats(ref);
       await this.rememberFile(file,'open');
@@ -499,6 +501,7 @@ export class DocumentSession {
       Object.assign(this.app.settings.grid, {save:false}, data.grid);
       this.app.view.restore(data.view);
       this.file = file;
+      this.savedBytes=undefined;
       this.savedState = recovered ? -1 : this.app.history.state;
       this.savedGrid = this.gridKey();
       this.app.doc.replace(data.objects);

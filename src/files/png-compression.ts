@@ -169,7 +169,28 @@ export function adaptivePng(pixels:Uint8ClampedArray,width:number,height:number,
   return encodeRows(rows,width,height,depth,3,entries);
 }
 
-/** Порог яркости 128. Один бит на пиксель для непрозрачных скриншотов.
+function luminance(pixels:Uint8ClampedArray,i:number):number {
+  return Math.floor((299*pixels[i]+587*pixels[i+1]+114*pixels[i+2])/1000);
+}
+
+const MIN_INK_CONTRAST=40;
+
+// Сглаживание делит тонкий штрих между соседними пикселями. Оба могут
+// оказаться светлее 128. Поперёк штриха ищем минимум яркости на светлом
+// фоне. Для слегка размытого текста смотрим на фон до двух пикселей с каждой стороны.
+function thinInk(pixels:Uint8ClampedArray,i:number,tone:number,step:number,moreLeft:boolean,moreRight:boolean,diagonal=false):boolean {
+  if(pixels[i-step+3]!==255||pixels[i+step+3]!==255)return false;
+  let left=luminance(pixels,i-step);
+  let right=luminance(pixels,i+step);
+  // При равном покрытии двух пикселей оставляем первый. Этот случай
+  // проверяем только по осям, иначе другая диагональ добавит второй.
+  if(left<=tone||right<tone||diagonal&&right===tone)return false;
+  if(moreLeft&&left<255&&pixels[i-2*step+3]===255)left=Math.max(left,luminance(pixels,i-2*step));
+  if(moreRight&&right<255&&pixels[i+2*step+3]===255)right=Math.max(right,luminance(pixels,i+2*step));
+  return right>tone&&Math.max(left,right)>=224&&left+right>=2*(tone+MIN_INK_CONTRAST);
+}
+
+/** Один бит на пиксель для непрозрачных скриншотов.
  * PNG с отдельной альфой требует не меньше 8 бит на канал. */
 export function monochromePng(pixels:Uint8ClampedArray,width:number,height:number):Uint8Array {
   let alpha=false;
@@ -178,7 +199,16 @@ export function monochromePng(pixels:Uint8ClampedArray,width:number,height:numbe
   for(let y=0,i=0;y<height;y++){
     const start=y*stride+1;
     for(let x=0;x<width;x++,i+=4){
-      const white=299*pixels[i]+587*pixels[i+1]+114*pixels[i+2]>=128000;
+      const tone=luminance(pixels,i);
+      let white=tone>=128;
+      if(white&&tone<=255-MIN_INK_CONTRAST&&pixels[i+3]===255){
+        const horizontal=x>0&&x+1<width,vertical=y>0&&y+1<height;
+        const left=x>=2,right=x+2<width,above=y>=2,below=y+2<height;
+        white=!(horizontal&&thinInk(pixels,i,tone,4,left,right)
+          ||vertical&&thinInk(pixels,i,tone,4*width,above,below)
+          ||horizontal&&vertical&&(thinInk(pixels,i,tone,4*(width-1),above&&right,below&&left,true)
+            ||thinInk(pixels,i,tone,4*(width+1),above&&left,below&&right,true)));
+      }
       if(alpha){
         rows[start+2*x]=white?255:0;
         rows[start+2*x+1]=pixels[i+3];

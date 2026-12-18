@@ -20,6 +20,12 @@ export function utf8Size(text:string):number {
   }
   return bytes;
 }
+export function compactBytes(bytes:number):string {
+  if(bytes<1000)return t('fileStats.bytes',{bytes});
+  const unit=bytes<1e6?1000:1e6;
+  const size=(bytes/unit).toLocaleString(currentLanguage(),{maximumFractionDigits:unit===1e6?2:1});
+  return t(unit===1000?'export.imageKB':'export.imageMB',{size});
+}
 export function formatFileBytes(bytes:number):string {
   if(bytes<1000)return t('fileStats.bytes',{bytes});
   const unit=bytes<1e6?1000:1e6;

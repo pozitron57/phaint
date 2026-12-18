@@ -10,15 +10,43 @@ import { encodeSvgz,decodeSvgz } from './svgz.ts';
 import { encodePhaint,decodePhaint } from './phaint.ts';
 import { phaintPng } from './phaint-png.ts';
 import { setImageCodec } from './image-zlib.ts';
+import { inkSamplePaths } from './ink-sample.ts';
+import { ExportEstimator } from './vector-estimate.ts';
+import { rasterEstimator } from './raster-estimate.ts';
+import type { ExportChoice } from './export.ts';
+import type { VectorOptions } from './export-options.ts';
 import deflateBytes from 'libdeflate-wasm/libdeflate.wasm';
 
 setImageCodec(deflateBytes);
 
 interface Job { id: number; kind: string; data: DocumentData; stream: boolean }
 const jobs = new Map<number, Job>();
+let estimator:ExportEstimator|undefined;
+let raster:ReturnType<typeof rasterEstimator>|undefined;
 const acknowledgements = new Map<number, { resolve(): void; reject(error: Error): void }>();
 async function run(id: number, kind: string, data: unknown, stream = false): Promise<void> {
   try {
+    if(kind==='ink-preview'){
+      self.postMessage({id,result:inkSamplePaths(data as VectorOptions)});return;
+    }
+    if(kind==='estimate-start'){
+      estimator=new ExportEstimator(data as DocumentData);
+      raster=rasterEstimator(data as DocumentData);
+      self.postMessage({id});return;
+    }
+    if(kind==='estimate-original'){
+      self.postMessage({id,result:await estimator!.original()});return;
+    }
+    if(kind==='estimate-vector'){
+      self.postMessage({id,result:await estimator!.vector(data as ExportChoice)});return;
+    }
+    if(kind==='estimate-bitmaps'){
+      raster!.setBitmaps(data as Map<number,ImageBitmap>);
+      self.postMessage({id});return;
+    }
+    if(kind==='estimate-raster'){
+      self.postMessage({id,result:await raster!.estimate(data as ExportChoice)});return;
+    }
     if(kind==='image-preview'){
       const {objects,imageLayers}=await prepareExportImages(data as DocumentData);
       const image=objects[0];

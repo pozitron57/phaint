@@ -4,7 +4,8 @@ import type { DocumentData } from './codec.ts';
 import type { FileWriteStats } from './file-stats.ts';
 import { cancelled, checkCancelled } from '../core/cancel.ts';
 type Kind = 'svg' | 'svg-file' | 'visual' | 'recovery' | 'decode' | 'native' | 'png' | 'erase' | 'pdf-pages'
-  | 'phaint' | 'svgz' | 'open-phaint' | 'open-svgz' | 'image-preview';
+  | 'phaint' | 'svgz' | 'open-phaint' | 'open-svgz' | 'image-preview' | 'ink-preview'
+  | 'estimate-start' | 'estimate-vector' | 'estimate-original' | 'estimate-raster' | 'estimate-bitmaps';
 interface Pending { resolve(value: unknown): void; reject(error: Error): void; clean(): void; chunk?: (data: Uint8Array) => Promise<void> }
 
 export class DocumentWorker {
@@ -13,8 +14,9 @@ export class DocumentWorker {
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private pending = new Map<number, Pending>();
   private readonly url: string;
+  private readonly persistent:boolean;
 
-  constructor(url='./document-worker.js') { this.url=url; }
+  constructor(url='./document-worker.js',persistent=false) { this.url=url;this.persistent=persistent; }
 
   run<T>(kind: Kind, data: unknown, signal?: AbortSignal): Promise<T> { return this.request<T>(kind, data, undefined, signal); }
   streamSvg(data: DocumentData, chunk: (data: Uint8Array) => Promise<void>, signal?: AbortSignal): Promise<FileWriteStats> { return this.request<FileWriteStats>('svg', data, chunk, signal); }
@@ -44,7 +46,7 @@ export class DocumentWorker {
         }
         this.pending.delete(data.id); task.clean();
         if (data.error) task.reject(new Error(data.error)); else task.resolve(data.result);
-        if (!this.pending.size) this.idleTimer = setTimeout(() => {
+        if (!this.pending.size && !this.persistent) this.idleTimer = setTimeout(() => {
           if (!this.pending.size && this.worker === worker) this.dispose();
         }, 5000);
       };
@@ -64,7 +66,7 @@ export class DocumentWorker {
   }
 
   private async send(worker: Worker, id: number, kind: Kind, data: unknown, stream: boolean): Promise<void> {
-    if (['svg','svg-file','svgz','phaint','visual','recovery'].includes(kind) && (data as DocumentData).objects.length > 256) {
+    if (['svg','svg-file','svgz','phaint','visual','recovery','estimate-start'].includes(kind) && (data as DocumentData).objects.length > 256) {
       const { objects, ...fields } = data as DocumentData;
       worker.postMessage({ id, kind, language:currentLanguage(), phase: 'start', data: fields, stream });
       for (let at = 0; at < objects.length; at += 256) {
@@ -73,7 +75,8 @@ export class DocumentWorker {
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
       if (worker === this.worker && this.pending.has(id)) worker.postMessage({ id, phase: 'end' });
-    } else if (kind === 'png') worker.postMessage({ id, kind, language:currentLanguage(), data }, [(data as {bytes: Uint8Array}).bytes.buffer as ArrayBuffer]);
+    } else if(kind==='estimate-bitmaps')worker.postMessage({id,kind,data},[...(data as Map<number,ImageBitmap>).values()]);
+    else if (kind === 'png') worker.postMessage({ id, kind, language:currentLanguage(), data }, [(data as {bytes: Uint8Array}).bytes.buffer as ArrayBuffer]);
     else worker.postMessage({ id, kind, language:currentLanguage(), data, stream });
   }
 }

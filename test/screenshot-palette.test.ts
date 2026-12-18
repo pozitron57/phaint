@@ -58,7 +58,7 @@ test('пёстрый растр: отказываемся от палитры п
   assert.equal(adaptivePng(pixels,w,h,80),undefined);
 });
 
-test('один бит на пиксель: порог яркости 128 и выравнивание каждой строки',()=>{
+test('один бит на пиксель: базовый порог яркости 128 и выравнивание каждой строки',()=>{
   const w=13,h=5,pixels=new Uint8ClampedArray(4*w*h);
   const colors=[[127,127,127],[128,128,128],[255,0,0],[0,255,0],[0,0,255],[255,255,255],[0,0,0]];
   const expected=[0,255,0,255,0,255,0];
@@ -70,6 +70,45 @@ test('один бит на пиксель: порог яркости 128 и вы
   assert.equal(readPng(png).expected,h*(1+Math.ceil(w/8)));
   assert.ok(rgba.every((c,i)=>c===(i%4===3?255:expected[(i>>2)%expected.length])));
   assert.deepEqual(pixels,copy);
+});
+
+test('один бит сохраняет тонкие серые штрихи на белом, не утолщая тёмный стержень',()=>{
+  const w=17,h=11,pixels=new Uint8ClampedArray(4*w*h).fill(255);
+  const put=(x:number,y:number,v:number)=>pixels.set([v,v,v,255],4*(y*w+x));
+  for(let y=0;y<h;y++){
+    put(1,y,169);put(2,y,0);put(3,y,169); // тёмная линия со сглаженными краями
+    put(6,y,180);put(7,y,180); // линия поделена поровну между двумя столбцами
+    put(10,y,213);put(11,y,179);put(12,y,204); // размытый индекс
+    put(15,y,244); // слабый шум на фоне
+  }
+  const copy=pixels.slice(),{image,rgba}=decode(monochromePng(pixels,w,h));
+  assert.equal(image.depth,1);assert.equal(image.ctype,0);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    assert.equal(rgba[4*(y*w+x)],[2,6,11].includes(x)?0:255,`x=${x}, y=${y}`);
+  }
+  assert.deepEqual(pixels,copy);
+});
+
+test('один бит не разрывает тонкие поперечины и диагонали букв',()=>{
+  const w=21,h=21,pixels=new Uint8ClampedArray(4*w*h).fill(255);
+  const put=(x:number,y:number,v:number)=>pixels.set([v,v,v,255],4*(y*w+x));
+  for(let x=1;x<w-1;x++){
+    put(x,2,[0,148,185,196][x%4]);
+    put(x,7+Math.floor(x/2),x%2?174:149);
+  }
+  const {rgba}=decode(monochromePng(pixels,w,h));
+  assert.deepEqual(rgba,pixels.map(v=>v===255?255:0));
+});
+
+test('один бит не выделяет полосы на ровном сером фоне и не склеивает соседние строки',()=>{
+  const w=9,h=16,pixels=new Uint8ClampedArray(4*w*h).fill(255);
+  for(let y=3;y<=12;y++)for(let x=0;x<w;x++)pixels.set([165,165,165,255],4*(y*w+x));
+  // Между левым и правым краями нельзя искать минимум яркости.
+  pixels.set([255,255,255,255],4*(w*8-2));
+  pixels.set([150,150,150,255],4*(w*8-1));
+  pixels.set([255,255,255,255],4*w*8);
+  const {rgba}=decode(monochromePng(pixels,w,h));
+  assert.ok(rgba.every(v=>v===255));
 });
 
 test('чёрно-белый режим сохраняет все значения альфы',()=>{
