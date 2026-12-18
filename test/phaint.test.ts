@@ -23,7 +23,7 @@ test('.phaint: все тройки пера, маркера и фигуры пе
   const objects=[stroke,marker,shape,pen,dot],data={...page,objects};
   const copy=structuredClone(data),file=await encodePhaint(data);
   assert.deepEqual(data,copy,'запись не меняет живой документ');
-  assert.equal(Buffer.from(file.subarray(0,8)).toString('hex'),'504841494e540200');
+  assert.equal(Buffer.from(file.subarray(0,8)).toString('hex'),'504841494e540300');
   assert.equal(new DataView(file.buffer).getUint32(12,true),objects.reduce((n,o)=>n+o.pts.length/3,0));
   const first=await decodePhaint(file);
   assert.deepEqual(first,data);
@@ -32,7 +32,7 @@ test('.phaint: все тройки пера, маркера и фигуры пе
   assert.deepEqual(await decodePhaint(await encodePhaint({...page,objects:[]})),{...page,objects:[]});
 });
 
-test('.phaint v2: отдельные группы для начал и концов, общие кисти, большие id и равный z',async()=>{
+test('.phaint v3: отдельные группы для начал и концов, общие кисти, большие id и равный z',async()=>{
   const max=Number.MAX_SAFE_INTEGER-1;
   const objects=[1,4,2,3,5,6,9,1,2,17,257,4096].map((n,i)=>{
     const points=Float32Array.from(Array.from({length:n},(_,k)=>[k?-k/7:-0,Math.sin(i+k),.01+(k%9)/10]).flat());
@@ -53,7 +53,7 @@ test('.phaint v2: отдельные группы для начал и конц�
   assert.deepEqual(await decodePhaint(await encodePhaint(copy)),data);
 });
 
-test('.phaint v2: тысячи разных кистей и общие вложения не меняют порядок и свойства',async()=>{
+test('.phaint v3: тысячи разных кистей и общие вложения не меняют порядок и свойства',async()=>{
   const strokes=Array.from({length:4100},(_,i)=>makeStroke(i+10,i,1,2,stroke.pts,'#'+i.toString(16).padStart(6,'0')));
   const copy={...image,id:3,z:2};
   const objects=[image,...strokes,copy,{...strokes.at(-1)!,id:4}];
@@ -111,14 +111,26 @@ test('.phaint: упаковка только для PNG и только при �
     assert.deepEqual(await encodePhaint(data,{...codec,pack}),plain);
 });
 
-// Сами строим файл v2 для проверки внутренней валидации даже при верной контрольной сумме.
+// Сами строим файл v3 для проверки внутренней валидации даже при верной контрольной сумме.
 function envelope(manifest:unknown,samples=0,payload=Buffer.alloc(0),assets=Buffer.alloc(0),strokes=0):Buffer {
   const json=Buffer.from(JSON.stringify(manifest)),packed=deflateSync(Buffer.concat([json,payload]));
-  const fields=Buffer.alloc(HEADER);fields.write('PHAINT');fields.writeUInt16LE(2,6);fields.writeUInt32LE(strokes,20);
+  const fields=Buffer.alloc(HEADER);fields.write('PHAINT');fields.writeUInt16LE(3,6);fields.writeUInt32LE(strokes,20);
   fields.writeUInt32LE(json.length,8);fields.writeUInt32LE(samples,12);fields.writeUInt32LE(packed.length,16);
   const raw=Buffer.concat([fields,packed,assets]);
   return Buffer.concat([raw,createHash('sha256').update(raw).digest()]);
 }
+
+test('.phaint: только v3 для пустого холста, рукописи и изображений, даже при верной сумме у v2',async()=>{
+  for(const objects of [[],[stroke],[image],[stroke,image]]){
+    const data={...page,objects},file=Buffer.from(await encodePhaint(data));
+    assert.equal(file.readUInt16LE(6),3);
+    assert.deepEqual(await decodePhaint(file),data);
+    // В v2 без подложек PDF отличается только номер версии и контрольная сумма.
+    file.writeUInt16LE(2,6);
+    createHash('sha256').update(file.subarray(0,-32)).digest().copy(file,file.length-32);
+    await assert.rejects(decodePhaint(file),/0\.8\.8/);
+  }
+});
 
 test('.phaint: повреждения заголовка, данных, вложения, суммы, усечение и лишний хвост отклоняются',async()=>{
   const file=await encodePhaint({...page,objects:[image,stroke]});
@@ -131,7 +143,7 @@ test('.phaint: повреждения заголовка, данных, влож
   await assert.rejects(decodePhaint(Buffer.concat([file,Buffer.alloc(1)])));
 });
 
-test('.phaint v2: проверка колонок, индексов кистей и размеров точек до их восстановления',async()=>{
+test('.phaint v3: проверка колонок, индексов кистей и размеров точек до их восстановления',async()=>{
   const brush={kind:'stroke',color:'#315ca8'},style={...page,version:17};
   // Все записи описывают точку (0, 0, 1). Для Float32(1) ZigZag даёт 0x7f000000.
   const build=(objects:unknown[],length=1,di=1,widthByte=0x7f)=>{

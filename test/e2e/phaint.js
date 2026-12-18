@@ -21,7 +21,7 @@ const name='урок.phaint';
 await choose({saves:[name]});assert(await app.files.save(),'рабочий файл');
 const packed=await bytes(name);
 assert(app.files.lastWrite.bytes===packed.length&&new TextDecoder().decode(packed.slice(0,6))==='PHAINT','размер и сигнатура');
-assert(new DataView(packed.buffer,packed.byteOffset).getUint16(6,true)===2,'новый документ имеет версию 2');
+assert(new DataView(packed.buffer,packed.byteOffset).getUint16(6,true)===3,'документ без PDF тоже имеет версию 3');
 assert(new TextDecoder('latin1').decode(packed).includes('WEBPVP8L'),'использован WebP Lossless');
 // Новый Worker на каждое сохранение, кэш принадлежит окну. При отмене не теряем
 // ни последний записанный файл, ни проверенный wp1 для очередной попытки.
@@ -85,10 +85,15 @@ await open('чужой.svgz');
 assert(app.doc.size===1&&[...app.doc.values()][0].kind==='vector','обычный SVGZ без metadata');
 await draw(260);
 const state=app.history.state;
+const v2=packed.slice();v2[6]=2;
+v2.set(new Uint8Array(await crypto.subtle.digest('SHA-256',v2.subarray(0,-32))),v2.length-32);
+await native.testFiles('prepareBytes',{name:'v2.phaint',bytes:v2});await choose({opens:['v2.phaint'],unsaved:['discard']});
+assert(!await app.files.open()&&app.files.dirty&&app.history.state===state&&app.files.file.name==='чужой.svgz','отказ от v2 сохраняет текущий документ');
+assert((await native.testFiles('errors'))[0]?.includes('0.8.8'),'есть подсказка о переносе v2');
 packed[25]^=1;
 for(const bad of ['ошибка.phaint','ошибка.svgz']){
   await native.testFiles('prepareBytes',{name:bad,bytes:packed});await choose({opens:[bad],unsaved:['discard']});
   assert(!await app.files.open()&&app.files.dirty&&app.history.state===state&&app.files.file.name==='чужой.svgz','повреждение не меняет холст');
 }
-assert((await native.testFiles('errors')).length===2,'два сообщения о повреждении');
+assert((await native.testFiles('errors')).length===3,'отказ от v2 и два сообщения о повреждении');
 return {ok:true,packed:packed.length};

@@ -1,4 +1,4 @@
-// .phaint v2/v3, little-endian. «PHAINT», u16 версии, четыре u32 (байты JSON, число троек,
+// .phaint v3, little-endian. «PHAINT», u16 версии, четыре u32 (байты JSON, число троек,
 // байты zlib, число штрихов). Один поток zlib — UTF-8 JSON, колонки штрихов и точки.
 // Далее идут картинки в порядке объектов, исходный PDF и SHA-256 всех предыдущих байтов.
 import { t } from '../core/language.ts';
@@ -7,7 +7,7 @@ import { MAX_FILE_BYTES, phaintManifest, readDocument, type DocumentData } from 
 import { imageZlib } from './image-zlib.ts';
 import { readStrokes, writeStrokes, strokeFields, STROKE_BYTES, SAMPLE_BYTES } from './phaint-ink.ts';
 
-const MAGIC=new TextEncoder().encode('PHAINT'),HEADER=24,HASH=32;
+const MAGIC=new TextEncoder().encode('PHAINT'),VERSION=3,HEADER=24,HASH=32;
 const MAX_PNG=8*1024*1024;
 const MIME=/^data:image\/(png|jpeg|webp);base64,/;
 const b64Length=(n:number)=>4*Math.ceil(n/3);
@@ -41,7 +41,6 @@ function binary(source:string):Uint8Array {
 export async function encodePhaint(data:DocumentData,png?:PhaintPngCodec):Promise<Uint8Array<ArrayBuffer>> {
   if(data.objects.length>500000)throw new Error(t('error.objectList'));
   const manifest:Manifest=phaintManifest(data);
-  let version=2;
   const assets:{info:Asset;bytes:Uint8Array}[]=[];
   let samples=0,budget=0;
   const detach=(type:string,source:string):Asset=>{
@@ -55,10 +54,6 @@ export async function encodePhaint(data:DocumentData,png?:PhaintPngCodec):Promis
       const count=item.pts as number;
       if(!Number.isInteger(count)||count<=0)damaged();
       samples+=count;
-    }else if(item.kind==='image'&&item.pdfPage!==undefined){
-      // v3 восстанавливает растровые подложки из единственного исходного PDF.
-      if(!data.pdf)damaged();
-      version=3;
     }else if(item.kind==='image'&&typeof item.source==='string'){
       const match=MIME.exec(item.source);
       if(!match)throw new Error(t('error.image'));
@@ -101,7 +96,7 @@ export async function encodePhaint(data:DocumentData,png?:PhaintPngCodec):Promis
   const length=HEADER+packed.length+assets.reduce((n,a)=>n+a.bytes.length,0)+HASH;
   limit(length);
   const result=new Uint8Array(length),header=new DataView(result.buffer);
-  result.set(MAGIC);header.setUint16(6,version,true);header.setUint32(8,fields.length,true);
+  result.set(MAGIC);header.setUint16(6,VERSION,true);header.setUint32(8,fields.length,true);
   header.setUint32(12,samples,true);header.setUint32(16,packed.length,true);header.setUint32(20,strokes.length,true);
   result.set(packed,HEADER);
   let at=HEADER+packed.length;
@@ -131,7 +126,8 @@ export async function decodePhaint(bytes:Uint8Array,png?:PhaintPngCodec):Promise
   const header=new DataView(bytes.buffer,bytes.byteOffset,HEADER);
   const version=header.getUint16(6,true);
   if(version===1)throw new Error(t('error.phaintV1'));
-  if(version!==2&&version!==3)throw new Error(t('error.documentVersion'));
+  if(version===2)throw new Error(t('error.phaintV2'));
+  if(version!==VERSION)throw new Error(t('error.documentVersion'));
   const jsonSize=header.getUint32(8,true),samples=header.getUint32(12,true),packed=header.getUint32(16,true);
   const strokes=header.getUint32(20,true),metadata=jsonSize+strokes*STROKE_BYTES;
   if(strokes>500000||strokes>samples||(!strokes&&samples))damaged();
@@ -165,7 +161,7 @@ export async function decodePhaint(bytes:Uint8Array,png?:PhaintPngCodec):Promise
   };
   for(const item of raw.objects){
     if(item.kind==='image'){
-      if(version===3&&item.pdfPage!==undefined){
+      if(item.pdfPage!==undefined){
         if(!raw.pdf||item.source!==undefined||item.imageRef!==undefined)damaged();
         continue;
       }
@@ -175,5 +171,5 @@ export async function decodePhaint(bytes:Uint8Array,png?:PhaintPngCodec):Promise
   }
   if(raw.pdf)raw.pdf.data=await restore(raw.pdf.data,true);
   if(at!==end)damaged();
-  return readDocument(raw,version===3);
+  return readDocument(raw,'phaint');
 }

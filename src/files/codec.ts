@@ -172,7 +172,10 @@ function documentFields(data:DocumentData,references:boolean,vectorPrefix:string
       }
       return {...fields,...path};
     }
-    if(axes==='binary'&&o.kind==='image'&&o.pdfPage)return {...fields,source:undefined};
+    if(axes==='binary'&&o.pdfPage){
+      if(!data.pdf)throw new Error(t('error.pdfPageSource'));
+      if(o.kind==='image')return {...fields,source:undefined};
+    }
     const owner=o.kind==='image'?images.get(o.source):undefined;
     if(!references&&owner&&owner.id!==o.id){
       version=Math.max(version,17);
@@ -204,7 +207,7 @@ export function decodeData(text: string): DocumentData {
 }
 
 /** Единая проверка восстановленных полей SVG, резервной копии и .phaint. */
-export function readDocument(raw:Record<string,unknown>,pdfReferences=false):DocumentData {
+export function readDocument(raw:Record<string,unknown>,format:'metadata'|'phaint'='metadata'):DocumentData {
   const version = raw.version;
   if (typeof version!=='number'||!Number.isInteger(version)||version<1||version>20) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
@@ -309,7 +312,7 @@ export function readDocument(raw:Record<string,unknown>,pdfReferences=false):Doc
       return clipped({...vector,bbox:matBBox(objectMatrix(vector),bounds)});
     }
     // У ссылки .phaint v3 миниатюру подготовит PDF.js до показа документа.
-    const fromPdf=pdfReferences&&o.kind==='image'&&o.pdfPage!==undefined&&o.source===undefined&&o.imageRef===undefined;
+    const fromPdf=format==='phaint'&&o.kind==='image'&&o.pdfPage!==undefined;
     const source=fromPdf?'':o.kind==='image'&&version>=17&&o.imageRef!==undefined?images.get(finite(o.imageRef,1,Number.MAX_SAFE_INTEGER-1)):o.source;
     if ((o.kind === 'svg' || o.kind === 'image') && typeof source === 'string' && source.length <= MAX_FILE_BYTES) {
       const width=finite(o.width,0.001,1e9), height=finite(o.height,0.001,1e9);

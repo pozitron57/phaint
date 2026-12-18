@@ -139,7 +139,7 @@ Touch the canvas where you want a gap and drag down. Everything entirely below t
 
 **To keep editing later**, clear the selection and press **⌘S**. Phaint saves the entire drawing, including pressure data and shape settings. Existing working files keep their format. New drawings, imported images and PDFs default to **.phaint**. Use **⌘+Shift+S** to choose **.phaint**, **SVG** or **SVGZ**. SVG and SVGZ backgrounds are transparent by default. For white, check **Save white background**.
 
-Starting with Phaint 0.8.8, **.phaint** files saved with PDF page backgrounds require 0.8.8 or later to open. To share with the previous version, save the whole drawing as **SVG** or **SVGZ**.
+Phaint 0.8.9 and later use **.phaint v3** exclusively. To move a v2 drawing, open it in Phaint 0.8.8. Clear the selection and press **⌘+Shift+S** to save the whole drawing as **SVG** or **SVGZ**. Open that copy in the new version and save it as **.phaint**.
 
 With a selection, **⌘S** and **⌘+Shift+S** export only the selected objects to a separate SVG or SVGZ. Like copies exported with **⌘E**, this file omits the Phaint data needed to restore pen pressure and shape settings. Your working file stays unchanged.
 
