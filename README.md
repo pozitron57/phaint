@@ -19,8 +19,9 @@ https://github.com/user-attachments/assets/7017a1b9-11e9-455e-ad0d-e97039950ad6
 
 ## Features and functions
 
-- The program’s native format is the SVG vector format. You can edit SVG files
-  created in other programs.
+- Drawings are saved as `.phaint` by default. Saving a drawing as SVG or SVGZ
+  also keeps strokes and shapes editable. You can edit SVG files created in
+  other programs, too.
 
 - You can export to the vector formats SVG and PDF and the raster formats
   JPG and PNG. The output files are small. You can export just the selected part.
