@@ -11,6 +11,8 @@ export type Erasures = ErasureList | {
   readonly blocks:readonly Block[];
   readonly tail:ErasureList;
 };
+/** Ограничение рабочего файла на один объект, общее для инструмента и кодека. */
+export const MAX_ERASURES=500_000;
 const BLOCK = 32;
 
 /** Без внешней матрицы — рамка в локальных координатах объекта. */

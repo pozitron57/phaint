@@ -2,7 +2,7 @@
 // Хеш видимого SVG защищает внешние правки: при несовпадении читается сам SVG, а не старая metadata.
 // Всё тяжёлое (контуры, JSON, хеш) вызывается в Worker, без остановки пера.
 import { t } from '../core/language.ts';
-import { erasureMask, flatErasures, type Erasures } from '../core/erasures.ts';
+import { erasureMask, flatErasures, MAX_ERASURES, type Erasures } from '../core/erasures.ts';
 import { maskedSvg } from '../core/svg-mask.ts';
 import { vectorErasedSvg } from './eraser-clip.ts';
 import { bboxUnion, matBBox, type Mat, type BBox } from '../core/geom.ts';
@@ -142,7 +142,10 @@ function documentFields(data:DocumentData,references:boolean,vectorPrefix:string
   let version=references&&data.imageLayers?.size?20:dataVersion(data);
   const objects=data.objects.map(o=>{
     const {bbox,...fields}=o;
-    if(fields.erasures)fields.erasures=flatErasures(fields.erasures);
+    if(fields.erasures){
+      if(fields.erasures.length>MAX_ERASURES)throw new Error(t('error.eraserPath'));
+      fields.erasures=flatErasures(fields.erasures);
+    }
     if(o.kind==='stroke'){
       if(axes==='binary')return {...fields,pts:o.pts.length/3};
       // Старый SVG может содержать ось, построенную по другим правилам. Сокращаем
@@ -361,7 +364,7 @@ function paint(v:unknown):string {
   if(typeof v!=='string'||! /^(none|transparent|[a-z]+|#[\da-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(v))throw new Error(t('error.svgColor'));return v;
 }
 function marks(v:unknown):Erasures {
-  if(!Array.isArray(v)||v.length>500000)throw new Error(t('error.eraserPath'));
+  if(!Array.isArray(v)||v.length>MAX_ERASURES)throw new Error(t('error.eraserPath'));
   return erasureMask(v.map(mark=>{if(!Array.isArray(mark)||(mark.length!==5&&mark.length!==11))throw new Error(t('error.eraserPath'));return mark.map((x,i)=>finite(x,i===4?.001:-1e12,i===4?1e6:1e12));}));
 }
 function withMatrix<T extends Exclude<Obj,StrokeObj|VectorObj>>(o:T,value:unknown):T {

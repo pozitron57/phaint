@@ -716,6 +716,7 @@
     "tool.circle": "Circle",
     "tool.square": "square",
     "tool.ellipse": "ellipse",
+    "tool.eraserLimit": "This object has reached its eraser limit",
     "tool.eraserAddedStrokes": "Eraser affects added strokes only",
     "tool.eraserIncludesOriginal": "Eraser includes SVGs, images and PDF pages",
     "tool.grid": "grid",

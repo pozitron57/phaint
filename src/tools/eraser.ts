@@ -8,7 +8,8 @@ import { loopsToSvg } from '../files/codec.ts';
 import { drawObj, inheritImage } from '../view/draw.ts';
 import type { App } from '../app.ts';
 import type { Pt } from '../core/geom.ts';
-import { appendErasure } from '../core/erasures.ts';
+import { t } from '../core/language.ts';
+import { appendErasure, MAX_ERASURES } from '../core/erasures.ts';
 import { eraseStroke } from '../core/erase.ts';
 import { canCutVector } from '../core/vector-erase.ts';
 import type { ErasedVector } from './vector-eraser.ts';
@@ -23,6 +24,7 @@ export class EraserTool implements Tool {
   private previous: Pt | null = null;
   private group: object | null = null;
   private radius = 12;
+  private limitShown=false;
   private hitCanvas:HTMLCanvasElement|null=null;
   private vectors=new Map<number,ErasedVector>();
 
@@ -30,7 +32,7 @@ export class EraserTool implements Tool {
 
   begin(s: PenSample): void {
     this.radius=this.app.settings.eraser.width/2;
-    this.group={};
+    this.group={};this.limitShown=false;
     this.previous=this.app.view.toWorld(s.x,s.y);
     this.app.renderer.settle();
     this.app.renderer.busy=true;
@@ -72,6 +74,12 @@ export class EraserTool implements Tool {
       }
       if(o.kind!=='stroke') {
         if(!this.app.settings.eraser.original&&!(o.kind==='vector'&&o.native)) continue;
+        // Не создаём маску, которую нельзя будет открыть после сохранения.
+        if(o.erasures&&o.erasures.length>=MAX_ERASURES){
+          if(!this.limitShown)this.app.hud.toast(t('tool.eraserLimit'));
+          this.limitShown=true;
+          continue;
+        }
         const m=matInvert(objectMatrix(o));
         const next={...o,erasures:appendErasure(o.erasures,[from.x,from.y,to.x,to.y,r,m.a,m.b,m.c,m.d,m.e,m.f])};
         if(original.kind==='vector'&&next.kind==='vector'&&canCutVector(original)){

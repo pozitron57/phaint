@@ -716,6 +716,7 @@
     "tool.circle": "Окружность",
     "tool.square": "квадрат",
     "tool.ellipse": "эллипс",
+    "tool.eraserLimit": "Достигнут предел стирания для этого объекта",
     "tool.eraserAddedStrokes": "Ластик: только добавленные штрихи",
     "tool.eraserIncludesOriginal": "Ластик стирает SVG, картинки и страницы PDF",
     "tool.grid": "сетка",

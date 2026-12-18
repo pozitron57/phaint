@@ -6,9 +6,9 @@ import { Doc } from '../src/core/doc.ts';
 import { History } from '../src/core/history.ts';
 import { makeImage, makeSvg } from '../src/core/types.ts';
 import { maskDamage } from '../src/core/mask-damage.ts';
-import { appendErasure, erasureMask, flatErasures, forEachErasure } from '../src/core/erasures.ts';
+import { appendErasure, erasureMask, flatErasures, forEachErasure, MAX_ERASURES } from '../src/core/erasures.ts';
 import { EraserTool } from '../src/tools/eraser.ts';
-import { encodeData, decodeData, encodeSvg, nativeSvgData } from '../src/files/codec.ts';
+import { encodeData, decodeData, encodeSvg, nativeSvgData, phaintManifest } from '../src/files/codec.ts';
 import { encodePhaint, decodePhaint } from '../src/files/phaint.ts';
 import { recognitionErasures } from '../src/files/image-text.ts';
 
@@ -91,4 +91,25 @@ test('длинная маска записывается так же, как п�
   assert.equal(await encodeSvg({...data,exportOptions},false),await encodeSvg({...plain,exportOptions},false));
   const expected=marks.flatMap(([x,y,u,v,r,a=1,b=0,c=0,d=1,e=0,f=0])=>[x,y,u,v,r,a/800,b/600,c/800,d/600,e/800,f/600]);
   assert.deepEqual(recognitionErasures({...image,erasures}),Float64Array.from(expected));
+});
+
+test('маска у предела остаётся читаемой, остальные объекты стираются тем же проходом',async()=>{
+  const doc=new Doc(),history=new History(doc);
+  const mark=[1,1,1,1,10],full={...image,erasures:erasureMask(Array(MAX_ERASURES).fill(mark))};
+  doc.replace([full,page]);
+  let notices=0;
+  const eraser=new EraserTool({doc,history,settings:{eraser:{width:24,original:true}},renderer:{settle(){}},
+    hud:{toast(){notices++;}},view:{toWorld:(x:number,y:number)=>({x,y})},
+    vectorEraser:{finish(h:History,g:object){h.endGroup(g);}}} as unknown as App);
+  eraser.begin({x:10,y:15,pressure:.5,t:0});
+  eraser.move([{x:12,y:15,pressure:.5,t:1}]);eraser.end();
+  assert.equal(notices,1);
+  assert.equal(doc.get(image.id),full);
+  assert.equal(doc.get(page.id)?.erasures?.length,2);
+  assert.ok(history.undo());assert.equal(doc.get(page.id),page);
+  const invalid={grid:{step:24,enabled:false},view:{x:0,y:0,scale:1,rotSteps:0},
+    objects:[{...full,erasures:appendErasure(full.erasures,mark)}]};
+  assert.doesNotThrow(()=>phaintManifest({...invalid,objects:[full]}));
+  assert.throws(()=>encodeData(invalid));
+  await assert.rejects(encodePhaint(invalid));
 });
