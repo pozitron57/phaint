@@ -31,7 +31,7 @@ export const DETAIL_LOSS_TOLERANCE=3;
 export const MAX_CONTOUR_TOLERANCE=14;
 export const MAX_VECTOR_COMPRESSION=20;
 export const MAX_IMAGE_SIDE=12000;
-export const MAX_INK_TOLERANCE=.5;
+export const MAX_INK_TOLERANCE=2;
 export const MIN_INK_WIDTH=.1;
 export const MAX_INK_WIDTH=24;
 /** Старые допуски до 12 не меняются; новый край немного сильнее ослабляет защиту. */

@@ -4,6 +4,7 @@ import { isLanguage, setLanguage } from '../core/language.ts';
 import { decodeData, encodeData, nativeSvgData, type DocumentData } from './codec.ts';
 import { recompressPng } from './png-compression.ts';
 import { serializeSvg } from './svg-export.ts';
+import { prepareExportImages } from './export-images.ts';
 import { utf8Size } from './file-stats.ts';
 import { encodeSvgz,decodeSvgz } from './svgz.ts';
 import { encodePhaint,decodePhaint } from './phaint.ts';
@@ -18,6 +19,13 @@ const jobs = new Map<number, Job>();
 const acknowledgements = new Map<number, { resolve(): void; reject(error: Error): void }>();
 async function run(id: number, kind: string, data: unknown, stream = false): Promise<void> {
   try {
+    if(kind==='image-preview'){
+      const {objects,imageLayers}=await prepareExportImages(data as DocumentData);
+      const image=objects[0];
+      if(image.kind!=='image')throw new Error('image-preview');
+      self.postMessage({id,result:imageLayers?.get(image.id)??image.source});
+      return;
+    }
     if(kind==='open-phaint'||kind==='open-svgz'){
       const result=kind==='open-phaint'?await decodePhaint(data as Uint8Array,phaintPng):await decodeSvgz(data as Uint8Array);
       self.postMessage({id,result});return;

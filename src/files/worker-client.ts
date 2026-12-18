@@ -4,7 +4,7 @@ import type { DocumentData } from './codec.ts';
 import type { FileWriteStats } from './file-stats.ts';
 import { cancelled, checkCancelled } from '../core/cancel.ts';
 type Kind = 'svg' | 'svg-file' | 'visual' | 'recovery' | 'decode' | 'native' | 'png' | 'erase' | 'pdf-pages'
-  | 'phaint' | 'svgz' | 'open-phaint' | 'open-svgz';
+  | 'phaint' | 'svgz' | 'open-phaint' | 'open-svgz' | 'image-preview';
 interface Pending { resolve(value: unknown): void; reject(error: Error): void; clean(): void; chunk?: (data: Uint8Array) => Promise<void> }
 
 export class DocumentWorker {

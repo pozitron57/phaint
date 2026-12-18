@@ -20,19 +20,19 @@ svgButton.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',code:'Arro
 assert(document.activeElement.dataset.format==='pdf'&&document.activeElement.getAttribute('aria-checked')==='true','формат доступен с клавиатуры');
 svgButton.click();
 const slider=job.dialog.querySelector('#inkTolerance');
-assert(slider.min==='0'&&slider.max==='0.5'&&slider.step==='0.01','допуск меняется с шагом в сотую долю пикселя');
+assert(slider.min==='0'&&slider.max==='2'&&slider.step==='0.01','допуск до 2 px с шагом в сотую долю пикселя');
 slider.scrollIntoView({block:'nearest'});
 const rect=slider.getBoundingClientRect(),fire=(type,x,y)=>window.dispatchEvent(new PointerEvent(type,{pointerId:503,pointerType:'pen',button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:y,bubbles:true}));
 slider.dispatchEvent(new PointerEvent('pointerdown',{pointerId:503,pointerType:'pen',button:0,buttons:1,clientX:rect.left+8,clientY:rect.top+4,bubbles:true}));
-for(let i=0;i<=50;i++){
- fire('pointermove',rect.left+8+(rect.width-16)*i/50,rect.top-80);
+for(let i=0;i<=200;i++){
+ fire('pointermove',rect.left+8+(rect.width-16)*i/200,rect.top-80);
  assert(Math.abs(slider.valueAsNumber-i/100)<1e-8,'равные расстояния дают одинаковые приращения допуска: '+i);
 }
 fire('pointerup',rect.right-8,rect.top-80);
 assert(slider.getAttribute('aria-valuetext').includes('px'),'единицы измерения видны на шкале');
 await test.frames(3);await test.shot('settings');
 slider.focus();slider.dispatchEvent(new KeyboardEvent('keydown',{code:'Enter',key:'Enter',bubbles:true,cancelable:true}));
-assert(await job.pending&&app.settings.export.svg.inkTolerance===.5,'Enter подтверждает положение бегунка');
+assert(await job.pending&&app.settings.export.svg.inkTolerance===2,'Enter подтверждает положение бегунка');
 const svg=await native.testFiles('read',{name:'безье.svg'}),paths=new DOMParser().parseFromString(svg,'image/svg+xml').querySelectorAll('path');
 assert(!svg.includes('<metadata')&&svg.length<original.length&&[...paths].some(p=>/[CcQq]/.test(p.getAttribute('d'))),'сохранён компактный SVG с кривыми');
 const legacy=await app.files.worker.run('svg',{...data,exportOptions:{quality:'compact',compression:20,editable:true,inkMode:'pressure',inkTolerance:.5}});
@@ -40,7 +40,7 @@ const restored=await app.files.worker.run('native',legacy);
 assert(restored.objects[0].pts.every((v,i)=>v===objects[0].pts[i]),'прежний SVG с максимальным сжатием читается без потери точек пера');
 job=await start('pdf','безье.pdf');assert(job.dialog.querySelector('#inkTolerance').valueAsNumber===.12,'положение независимо для PDF');
 set(job.dialog,.18);await test.frames(3);await test.shot('pdf');[...job.dialog.querySelectorAll('button')].at(-1).click();assert(await job.pending,'PDF экспортирован');
-assert(app.settings.export.pdf.inkTolerance===.18&&app.settings.export.svg.inkTolerance===.5,'настройки форматов независимы');
+assert(app.settings.export.pdf.inkTolerance===.18&&app.settings.export.svg.inkTolerance===2,'настройки форматов независимы');
 const before=JSON.stringify(app.settings.export);job=await start('svg','отмена.svg');set(job.dialog,0);job.dialog.querySelector('.export-cancel').click();assert(!await job.pending&&before===JSON.stringify(app.settings.export),'отмена не меняет настройки');
 job=await start('png','растр.png');assert(job.dialog.querySelector('.export-ink').hidden,'для PNG нет векторного сжатия');job.dialog.querySelector('.export-cancel').click();await job.pending;
 assert(await app.files.worker.run('svg',app.files.snapshot())===original&&objects.every(o=>app.doc.get(o.id)===o),'экспорт не меняет рисунок и обычное сохранение');

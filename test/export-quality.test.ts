@@ -35,7 +35,7 @@ test('SVGZ, допуск Безье и толщина рукописи хран�
   saved.svg.gzip=false;saved.svg.inkMode='per-stroke';
   assert.deepEqual(mergeSettings({export:saved}).export,saved);
   const limits=mergeSettings({export:{svg:{inkTolerance:20,inkWidth:-2},pdf:{inkTolerance:-1,inkWidth:200}}}).export;
-  assert.equal(limits.svg.inkTolerance,.5);assert.equal(limits.svg.inkWidth,.1);
+  assert.equal(limits.svg.inkTolerance,2);assert.equal(limits.svg.inkWidth,.1);
   assert.equal(limits.pdf.inkTolerance,0);assert.equal(limits.pdf.inkWidth,24);
   const bad={inkMode:'toString',inkWidth:NaN,inkTolerance:Infinity,gzip:'true'};
   assert.deepEqual(mergeSettings({export:{svg:bad,pdf:bad}}).export,defaultExportSettings());

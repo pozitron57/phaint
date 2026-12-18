@@ -53,7 +53,7 @@ const exportState=app.history.state,dirty=app.files.dirty,file=app.files.file;
 const exporting=async(format,name,selection=true)=>{
   await choose({saves:[name]});test.key('KeyE',{metaKey:true});
   const dialog=document.querySelector('.export-dialog');assert(dialog&&dialog.open,'Cmd+E открыл экспорт');
-  assert(dialog.textContent.includes(selection?'Выделенные объекты':'Весь рисунок'),'правильная область экспорта');
+  assert(!dialog.textContent.includes('Весь рисунок')&&dialog.textContent.includes('Выделенные объекты')===selection,'область подписана только при экспорте выделения');
   dialog.querySelector(`[data-format="${format}"]`).click();
   if(format==='png')await test.shot('export-dialog');
   [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Экспортировать').click();

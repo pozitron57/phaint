@@ -93,7 +93,7 @@ const imageSide=(dialog,px)=>{
   const slider=dialog.querySelector('#imageMaxSide');
   for(let i=0;i<=Number(slider.max);i++){
     change(dialog,'#imageMaxSide',i);
-    if(slider.getAttribute('aria-valuetext')===px+' px')return;
+    if(slider.getAttribute('aria-valuetext')==='до '+px+' px')return;
   }
   throw new Error('Нет положения для '+px+' px');
 };
@@ -102,7 +102,7 @@ const auto=dialog=>{const side=dialog.querySelector('#imageMaxSide');return side
 assert(!job.dialog.querySelector('.export-images input[type=checkbox]')&&job.dialog.querySelector('#imageMode').value==='hybrid'&&auto(job.dialog),'по умолчанию автоматическая длина и качество 80 % без отдельных флажков');
 imageSide(job.dialog,640);assert(job.dialog.querySelector('#imageQuality').valueAsNumber===80,'длина стороны не меняет качество');
 change(job.dialog,'#imageQuality',100);
-assert(job.dialog.querySelector('#imageMaxSide').getAttribute('aria-valuetext')==='640 px','качество не меняет длину стороны');
+assert(job.dialog.querySelector('#imageMaxSide').getAttribute('aria-valuetext')==='до 640 px','качество не меняет длину стороны');
 await test.shot('image-settings');await finish(job);
 const [picture,small]=embeddedImages(await read('картинки.svg'));
 assert((await decodeImage(picture.source)).width===640&&picture.source.startsWith('data:image/png;'),'заданы точные пиксели и кодирование без потерь');

@@ -4,7 +4,7 @@ import { strokeLoops } from '../core/shapes.ts';
 import type { Loops } from '../core/outline.ts';
 import { contourCurves } from './contour-export.ts';
 import { fitInkAxis, type Curve, type ContourPoint } from './contour-fit.ts';
-import { matrixScale, type inkOptions } from './export-options.ts';
+import { matrixScale, MAX_INK_TOLERANCE, type inkOptions } from './export-options.ts';
 
 type Options=ReturnType<typeof inkOptions>;
 type Point={x:number;y:number};
@@ -81,13 +81,19 @@ function originalAxis(p:Float32Array):string {
 }
 
 export function inkExporter(options:Options,areaScale:number,exact:(loops:Loops,precision:number,units:number)=>string) {
+  // До прежнего края шкалы сохраняем контуры без изменений. Дальше постепенно
+  // ослабляем местные ограничения толщины и просветов, иначе у тонких штрихов
+  // новый допуск почти не влияет на число точек.
+  const detailLoss=Math.max(0,options.inkTolerance-.5)/(MAX_INK_TOLERANCE-.5);
   // На больших листах ограничиваем только поиск, остаток записываем без потери точек.
   let remaining=500000;
   return (o:StrokeObj):InkPath=>{
     const p=o.pts,width=inkStrokeWidth(o,options),pad=width?width/2:0;
     const scale=Math.max(1,matrixScale(o.matrix)*areaScale);
     const tolerance=options.inkTolerance/scale;
-    const units=tolerance?Math.min(65536,2**Math.ceil(Math.log2(3.4/tolerance))):1;
+    // На слишком редкой сетке узкие места требуют дробных координат и файл растёт.
+    const minUnits=width===undefined?8:4;
+    const units=tolerance?Math.min(65536,Math.max(minUnits,2**Math.ceil(Math.log2(3.4/tolerance)))):1;
     const world=!o.matrix&&!o.clip&&!o.erasures?.length&&o.opacity===undefined&&Math.max(Math.abs(o.ox),Math.abs(o.oy))*units<1e7;
     const encode=(curves:Curve[],closed:boolean)=>pathData(curves,closed,units,world?o.ox:0,world?o.oy:0);
     const compact=tolerance>=.0001&&p.length/3<=8192&&p.length/3<=remaining;
@@ -104,7 +110,7 @@ export function inkExporter(options:Options,areaScale:number,exact:(loops:Loops,
         const points:ContourPoint[]=[];
         for(let i=0;i<p.length;i+=3){
           const x=p[i],y=p[i+1],prev=points.at(-1);
-          if(!prev||x!==prev.x||y!==prev.y)points.push({x,y,tolerance:Math.min(tolerance,width*.2)});
+          if(!prev||x!==prev.x||y!==prev.y)points.push({x,y,tolerance:Math.min(tolerance,width*(.2+.35*detailLoss))});
         }
         return {d:encode(fitInkAxis(points),false),units,world,width,pad};
       }
@@ -114,7 +120,7 @@ export function inkExporter(options:Options,areaScale:number,exact:(loops:Loops,
     }
     const loops=strokeLoops(stroke);
     if(compact&&loops.reduce((n,loop)=>n+loop.length/2,0)<=16384){
-      const curves=contourCurves(loops,tolerance,stroke.pts,options.inkTolerance>=.25,0,true);
+      const curves=contourCurves(loops,tolerance,stroke.pts,options.inkTolerance>=.25,detailLoss,true);
       if(curves.length&&curves.every(loop=>loop.length))return {d:curves.map(loop=>encode(loop,true)).join(''),units,world,pad};
     }
     // У исходного B-сплайна сохраняются все вершины. Целая сетка вдвое плотнее,

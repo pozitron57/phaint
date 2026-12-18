@@ -284,11 +284,10 @@ input[type='range'] {
 /* Высота самого полного SVG-варианта; на маленьком экране прокручивается содержимое. */
 .export-dialog { width:452px; max-width:calc(100vw - 32px); height:340px; max-height:calc(100vh - 32px); overflow:hidden; }
 .export-dialog:is(.with-images,.with-ink) { height:590px; }
-.export-dialog.with-images.with-ink { width:828px; height:558px; }
+.export-dialog.with-images.with-ink { width:828px; height:574px; }
 .export-dialog[open] { display:flex; flex-direction:column; }
 .export-content { flex:1; min-height:0; overflow:auto; }
 .export-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; gap:8px; padding-top:10px; }
-.export-actions span { color:var(--ui-muted); margin-right:auto; font-size:12px; }
 .export-dialog .export-actions .btn { margin:0; flex:none; }
 .export-dialog .export-actions .btn:last-child { background:#3266ad; color:white; border-color:#3266ad; }
 .export-dialog header { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 16px; }
@@ -310,14 +309,22 @@ input[type='range'] {
 .with-images.with-ink .export-sections { grid-template-columns:repeat(2,minmax(0,1fr)); gap:26px; }
 .export-sections fieldset { margin:0; min-width:0; padding:0; border:0; border-top:1px solid var(--ui-border); }
 .export-sections legend { padding:0 10px 0 0; font-weight:600; font-size:14px; }
+.export-image-nav { display:inline-flex; vertical-align:middle; align-items:center; gap:4px; margin:-4px 0 -3px 8px; }
+.export-image-nav span { font-size:12px; font-variant-numeric:tabular-nums; color:var(--ui-muted); font-weight:400; }
+.export-image-nav button { width:25px; height:23px; padding:0 0 3px; border:1px solid var(--ui-border); background:white; color:var(--ui-text); border-radius:5px; font:18px/1 system-ui; cursor:pointer; }
+.export-image-nav button:hover { background:var(--ui-hover); }
 .export-comparison { display:flex; gap:8px; margin:10px 0; }
-.export-comparison:has(canvas[hidden]) { display:none; }
 .export-comparison figure { margin:0; flex:1; min-width:0; }
 .export-comparison canvas { width:100%; height:104px; display:block; object-fit:contain; background:white; border:1px solid var(--ui-border); border-radius:7px; }
 .export-comparison figcaption { margin-top:3px; text-align:center; font-size:12px; color:var(--ui-muted); }
+.export-comparison figcaption span { display:block; white-space:nowrap; font-variant-numeric:tabular-nums; color:var(--ui-text); }
+.with-images.with-ink .export-comparison figcaption,.export-images figcaption { min-height:2.8em; }
+.export-images canvas[aria-busy] + figcaption span { opacity:.55; }
 .export-sections label { margin:8px 0; gap:8px; }
 .export-sections select { min-width:0; flex:1; max-width:calc(100% - 86px); font:inherit; color:inherit; background:#fff; border:1px solid var(--ui-border); border-radius:5px; padding:3px 4px; }
-.export-sections .export-slider { display:grid; grid-template-columns:116px minmax(0,1fr) 68px; min-height:20px; }
+.export-sections .export-slider { display:grid; min-height:20px; }
+.export-images .export-slider { grid-template-columns:116px minmax(0,1fr) 90px; }
+.export-ink .export-slider { grid-template-columns:104px minmax(0,1fr) 54px; gap:4px; }
 .export-slider input { min-width:0; margin:0; }
 .export-slider output { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .export-description,.export-sections p { color:var(--ui-muted); margin:8px 0 0; line-height:1.35; }

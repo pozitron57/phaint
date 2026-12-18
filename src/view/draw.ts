@@ -23,6 +23,14 @@ const paths = new WeakMap<Obj, Path2D>();
 // До окончания decode перенос и Undo/Redo разделяют тот же ресурс со всеми версиями объекта.
 type ImageResource={image?:HTMLImageElement|ImageBitmap};
 const images = new WeakMap<Obj, ImageResource>();
+
+/** У вставленной картинки размер на холсте может отличаться от исходного в пикселях. */
+export function imagePixelSize(o:ImageObj) {
+  const image=images.get(o)?.image;
+  if(!image)return;
+  return 'naturalWidth' in image ? {width:image.naturalWidth,height:image.naturalHeight}
+    : {width:image.width,height:image.height};
+}
 const pdfImages=new WeakMap<PdfPageRef,ImageBitmap>();
 export function setPdfImage(page:PdfPageRef,image:ImageBitmap|null):void {if(image)pdfImages.set(page,image);else pdfImages.delete(page);}
 

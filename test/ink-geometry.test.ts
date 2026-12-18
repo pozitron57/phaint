@@ -25,6 +25,16 @@ test('средняя ширина по длине не зависит от пл�
   assert.equal(width(stroke(4,[0,0,1,0,0,3,0,0,2]),'per-stroke'),3);
 });
 
+test('допуск 2 px сокращает контур и ось тонкого штриха по сравнению с 0,5 px',()=>{
+  const coordinates=(path:string)=>path.match(/-?\d+(?:\.\d+)?/g)!.length;
+  for(const mode of ['pressure','per-stroke','uniform'] as const){
+    const previous=geometry(mode,.5)(writing),coarse=geometry(mode,2)(writing);
+    assert.ok(coarse.d.length<previous.d.length,mode);
+    assert.ok(coordinates(coarse.d)<coordinates(previous.d),mode);
+    assert.equal(coarse.width,previous.width);
+  }
+});
+
 test('выбор геометрии влияет только на видимые пути, исходный нажим в metadata сохраняется во всех режимах',async()=>{
   const data={...page,objects:[writing]},before=await encodeSvg(data);
   const original=geometry('pressure',0)(writing);
