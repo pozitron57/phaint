@@ -62,4 +62,45 @@ await test.idle();
 assert(restored() && app.history.canRedo && rgb(200,y+35)===beforeMixed,'Esc при смешанном стирании должен вернуть рисунок и Redo');
 test.key('KeyY');await test.idle();
 assert(rgb(98,y)===paper && rgb(235,y+40)===paper,'Redo снова стирает линию и весь маркер');
+
+// Длинная маска на повёрнутой подложке пересекает несколько плиток.
+// Сравниваем с прежней отрисовкой всех капсул, включая полупрозрачные края.
+const rotated={...originals[0],native:true,oy:250,matrix:{a:0,b:-1,c:1,d:0,e:0,f:0},
+  bounds:{minX:0,minY:0,maxX:150,maxY:1220},d:'M0 0H150V1220H0Z'};
+app.doc.replace([rotated]);app.history.clear();await test.idle();
+const samples=Array.from({length:641},(_,t)=>({x:90+1.5*t,y:170+20*Math.sin(t/16),pressure:.5,t}));
+app.tool.begin(samples[0]);
+for(let i=1;i<samples.length;i+=64){
+  app.tool.move(samples.slice(i,i+64),[]);await test.idle();
+}
+app.tool.end();await test.idle();
+const masked=app.doc.get(rotated.id);
+assert(masked.erasures?.length===samples.length&&masked.erasures.blocks?.length,'длинный проход оставил маску');
+const pixels=()=>ctx.getImageData(0,0,scene.width,scene.height).data;
+const blocked=pixels();
+app.undo();await test.idle();assert(app.doc.get(rotated.id)===rotated&&!app.history.canUndo,'длинная маска отменяется целиком');
+app.redo();await test.idle();assert(app.doc.get(rotated.id)===masked,'Redo восстанавливает маску');
+const redone=pixels();
+app.selectTool('select',false);
+const click=(x,y)=>{test.pointer('pointerdown',x,y,.5);test.pointer('pointerup',x,y,0);};
+click(samples[96].x,samples[96].y);assert(!app.selection.selected,'внутри выреза картинка не выбирается');
+click(samples[96].x,225);assert(app.selection.selected===masked,'соседний участок подложки доступен в X');
+app.selectTool('eraser',false);
+const erasures=samples.map((sample,i)=>{
+  const prev=samples[Math.max(0,i-1)],p=view.toWorld(prev.x,prev.y),q=view.toWorld(sample.x,sample.y);
+  return [p.x,p.y,q.x,q.y,17,0,1,-1,0,250,0];
+});
+// У полупрозрачных краёв Canvas округляет координаты относительно начала
+// участка. Для обеих масок повторяем один и тот же порядок частичных обновлений.
+app.doc.replace([rotated]);app.history.clear();await test.idle();
+const group={};
+for(let i=0;i<erasures.length;i++){
+  const next={...rotated,erasures:erasures.slice(0,i+1)};
+  app.history.commit({added:[next],removed:[app.doc.get(rotated.id)]},group);
+  if(i&&i%64===0)await test.idle();
+}
+app.history.endGroup(group);await test.idle();
+assert(pixels().every((v,i)=>v===blocked[i]),'блоки и полный массив дают одинаковые пиксели');
+app.undo();await test.idle();app.redo();await test.idle();
+assert(pixels().every((v,i)=>v===redone[i]),'восстановление совпадает с прежним до каждого пикселя');
 return {ok:true};

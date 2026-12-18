@@ -5,6 +5,7 @@ import ClipperLib from 'clipper-lib';
 import type { VectorObj } from './types.ts';
 import { matBBox, type BBox } from './geom.ts';
 import { objectMatrix } from './transform.ts';
+import { flatErasures, type ErasureList } from './erasures.ts';
 import { withClipBounds } from './clip.ts';
 import { protectGaps } from '../files/contour-limits.ts';
 import { fitContour } from '../files/contour-fit.ts';
@@ -56,7 +57,7 @@ function sweepPath(kit:PathKit,path:SkPath,lines:ClipperLib.Paths,r:number):void
 
 // Сначала обводим в координатах пера, лишь затем применяем обратную матрицу.
 // Разные матрицы у старых масок могут иметь противоположную ориентацию.
-function footprint(kit:PathKit,marks:NonNullable<VectorObj['erasures']>):SkPath {
+function footprint(kit:PathKit,marks:ErasureList):SkPath {
   let total:SkPath|undefined;
   try {
     for(let i=0;i<marks.length;){
@@ -148,7 +149,7 @@ export function cutVector(kit:PathKit,o:VectorObj):VectorCut {
         if(!ink.op(clip.close(),kit.PathOp.INTERSECT))return 'mask';
       } finally {clip.delete();}
     }
-    eraser=footprint(kit,o.erasures);
+    eraser=footprint(kit,flatErasures(o.erasures));
     // Попадание только в рамку (например, в просвет буквы) не переписывает путь.
     const hit=kit.MakeFromOp(ink,eraser,kit.PathOp.INTERSECT);
     if(!hit)return 'mask';

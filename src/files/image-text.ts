@@ -2,15 +2,17 @@
 import { t } from '../core/language.ts';
 import type { App } from '../app.ts';
 import { isCancelled } from '../core/cancel.ts';
+import { forEachErasure } from '../core/erasures.ts';
 import { isPdfPage, type ImageObj } from '../core/types.ts';
 import { FileProcessing } from './processing.ts';
 
 /** Капсулы с матрицей в долях ширины/высоты исходного изображения, как у clip. */
-function recognitionErasures(image:ImageObj):Float64Array|undefined {
+export function recognitionErasures(image:ImageObj):Float64Array|undefined {
   if(!image.erasures?.length)return;
   const {width,height}=image,marks=new Float64Array(image.erasures.length*11);
-  image.erasures.forEach(([x,y,u,v,r,a=1,b=0,c=0,d=1,e=0,f=0],i)=>{
-    marks.set([x,y,u,v,r,a/width,b/height,c/width,d/height,e/width,f/height],i*11);
+  let offset=0;
+  forEachErasure(image.erasures,([x,y,u,v,r,a=1,b=0,c=0,d=1,e=0,f=0])=>{
+    marks.set([x,y,u,v,r,a/width,b/height,c/width,d/height,e/width,f/height],offset);offset+=11;
   });
   return marks;
 }

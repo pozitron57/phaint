@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import init from 'pathkit-wasm';
 import { applyCut, canCutVector, cutVector } from '../src/core/vector-erase.ts';
+import { erasureMask } from '../src/core/erasures.ts';
 import { Doc } from '../src/core/doc.ts';
 import { History } from '../src/core/history.ts';
 import { matBBox, matInvert } from '../src/core/geom.ts';
@@ -118,4 +119,11 @@ test('фоновая правка сохраняет перенос и цвет 
   assert.ok(history.undo());assert.equal(doc.get(1),square);
   assert.ok(history.redo());assert.equal(doc.get(1),first);assert.ok(history.redo());assert.equal(doc.get(1),current);
   history.clear();assert.equal(history.bytes,0);
+});
+
+test('векторный ластик сохраняет непрерывный проход через границы блоков в Worker',()=>{
+  const marks=Array.from({length:120},(_,i)=>[i-10,50,i-9,50,5,1,0,0,1,0,0]);
+  const result=cutVector(kit,structuredClone({...square,erasures:erasureMask(marks)}));
+  assert.equal(typeof result,'object');
+  assert.deepEqual(result,erase(square,...marks));
 });

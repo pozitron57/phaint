@@ -2,7 +2,8 @@
 // Контур штриха строится один раз на объект и хранится, пока жив сам объект.
 // Маркер заливается один раз с multiply; маска вырезает прозрачность до общего наложения.
 import { abortable, cancellationPoint, checkCancelled } from '../core/cancel.ts';
-import { matMul, type Mat } from '../core/geom.ts';
+import { forEachErasure } from '../core/erasures.ts';
+import { matBBox, matInvert, matMul, type Mat } from '../core/geom.ts';
 import { type Loops } from '../core/outline.ts';
 import { strokeLoops } from '../core/shapes.ts';
 import { objectMatrix } from '../core/transform.ts';
@@ -169,7 +170,17 @@ export function drawObj(ctx: Context2D, o: Obj, D: Mat, ex: number, ey: number, 
     const g=c.getContext('2d',{willReadFrequently:true})!;
     g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);g.setTransform(ctx.getTransform());draw(g);
     g.globalCompositeOperation='destination-out';g.fillStyle='black';g.strokeStyle='black';g.lineCap='round';
-    for(const [x,y,u,v,r,...m] of o.erasures){g.save();if(m.length===6)g.transform(m[0],m[1],m[2],m[3],m[4],m[5]);g.beginPath();if(x===u&&y===v){g.arc(x,y,r,0,Math.PI*2);g.fill();}else{g.moveTo(x,y);g.lineTo(u,v);g.lineWidth=2*r;g.stroke();}g.restore();}
+    // У плитки, участка под ластиком и проверки попадания свой маленький холст.
+    // Два пикселя по краям оставляем для сглаживания при любом масштабе.
+    const local='blocks' in o.erasures&&m.a*m.d!==m.b*m.c
+      ?matBBox(matInvert(m),{minX:-2,minY:-2,maxX:c.width+2,maxY:c.height+2}):undefined;
+    forEachErasure(o.erasures,mark=>{
+      const [x,y,u,v,r,a,b,c,d,e,f]=mark;
+      g.save();if(mark.length===11)g.transform(a,b,c,d,e,f);g.beginPath();
+      if(x===u&&y===v){g.arc(x,y,r,0,Math.PI*2);g.fill();}
+      else{g.moveTo(x,y);g.lineTo(u,v);g.lineWidth=2*r;g.stroke();}
+      g.restore();
+    },local);
     g.globalCompositeOperation='source-over';ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(c,0,0);ctx.restore();
   }else draw(ctx);
   ctx.restore();

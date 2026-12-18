@@ -2,6 +2,7 @@
 // Хеш видимого SVG защищает внешние правки: при несовпадении читается сам SVG, а не старая metadata.
 // Всё тяжёлое (контуры, JSON, хеш) вызывается в Worker, без остановки пера.
 import { t } from '../core/language.ts';
+import { erasureMask, flatErasures, type Erasures } from '../core/erasures.ts';
 import { maskedSvg } from '../core/svg-mask.ts';
 import { vectorErasedSvg } from './eraser-clip.ts';
 import { bboxUnion, matBBox, type Mat, type BBox } from '../core/geom.ts';
@@ -141,6 +142,7 @@ function documentFields(data:DocumentData,references:boolean,vectorPrefix:string
   let version=references&&data.imageLayers?.size?20:dataVersion(data);
   const objects=data.objects.map(o=>{
     const {bbox,...fields}=o;
+    if(fields.erasures)fields.erasures=flatErasures(fields.erasures);
     if(o.kind==='stroke'){
       if(axes==='binary')return {...fields,pts:o.pts.length/3};
       // Старый SVG может содержать ось, построенную по другим правилам. Сокращаем
@@ -162,8 +164,8 @@ function documentFields(data:DocumentData,references:boolean,vectorPrefix:string
     if(o.kind==='vector'){
       const path=references&&!preciseMarkers?.has(o.id)?{d:undefined,asset:o.id}:{d:o.d};
       if(o.marker){
-        const {id,z,ox,oy,matrix,bounds,fill,opacity,groups,clip,erasures}=o;
-        return {kind:'vector',marker:true,id,z,ox,oy,matrix,bounds,fill,opacity,groups,clip,erasures,...path};
+        const {id,z,ox,oy,matrix,bounds,fill,opacity,groups,clip}=o;
+        return {kind:'vector',marker:true,id,z,ox,oy,matrix,bounds,fill,opacity,groups,clip,erasures:fields.erasures,...path};
       }
       return {...fields,...path};
     }
@@ -358,9 +360,9 @@ function box(v:unknown):BBox {const b=object(v);return {minX:finite(b.minX),minY
 function paint(v:unknown):string {
   if(typeof v!=='string'||! /^(none|transparent|[a-z]+|#[\da-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(v))throw new Error(t('error.svgColor'));return v;
 }
-function marks(v:unknown):number[][] {
+function marks(v:unknown):Erasures {
   if(!Array.isArray(v)||v.length>500000)throw new Error(t('error.eraserPath'));
-  return v.map(mark=>{if(!Array.isArray(mark)||(mark.length!==5&&mark.length!==11))throw new Error(t('error.eraserPath'));return mark.map((x,i)=>finite(x,i===4?.001:-1e12,i===4?1e6:1e12));});
+  return erasureMask(v.map(mark=>{if(!Array.isArray(mark)||(mark.length!==5&&mark.length!==11))throw new Error(t('error.eraserPath'));return mark.map((x,i)=>finite(x,i===4?.001:-1e12,i===4?1e6:1e12));}));
 }
 function withMatrix<T extends Exclude<Obj,StrokeObj|VectorObj>>(o:T,value:unknown):T {
   if(value===undefined)return o;const next={...o,matrix:matrix(value)};
@@ -511,7 +513,7 @@ export async function svgArtwork(data:DocumentData,precision:number,mode:'docume
         const pose=o.matrix?transform(objectMatrix(o)):`translate(${o.ox} ${o.oy})`;
         const path=`<path ${paint}${weight}${local} d="${d}"/>`;
         const b=strokeBBox(0,0,o.pts);
-        const body=erase(path,b.maxX-b.minX+2*pad,b.maxY-b.minY+2*pad,o.erasures,`${prefix}mask-${o.id}`,b.minX-pad,b.minY-pad,matrixScale(o.matrix));
+        const body=erase(path,b.maxX-b.minX+2*pad,b.maxY-b.minY+2*pad,flatErasures(o.erasures),`${prefix}mask-${o.id}`,b.minX-pad,b.minY-pad,matrixScale(o.matrix));
         parts.push(`<g${o.opacity===undefined?'':` opacity="${o.opacity}"`} transform="${pose}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
       }
       continue;
@@ -544,7 +546,7 @@ export async function svgArtwork(data:DocumentData,precision:number,mode:'docume
         continue;
       }
       const b=makeStroke(o.id,o.z,0,0,o.pts,o.color).bbox;
-      const body=erase(path+(workingInk?' transform="scale(.001)"/>':'/>'),b.maxX-b.minX,b.maxY-b.minY,o.erasures,`${prefix}mask-${o.id}`,b.minX,b.minY,scale);
+      const body=erase(path+(workingInk?' transform="scale(.001)"/>':'/>'),b.maxX-b.minX,b.maxY-b.minY,flatErasures(o.erasures),`${prefix}mask-${o.id}`,b.minX,b.minY,scale);
       parts.push(`<g${o.opacity===undefined?'':` opacity="${o.opacity}"`}${o.marker?multiplyStyle:''} transform="${pose}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
     } else if(o.kind==='vector') {
       const matrix=transform(objectMatrix(o),exportPrecision);
@@ -561,7 +563,7 @@ export async function svgArtwork(data:DocumentData,precision:number,mode:'docume
       const id=mode==='export'?'':` id="${prefix}${o.id}"`;
       const asset=`<path${id} d="${visiblePath}"${vectorAttributes(o)}${o.multiply&&!wrap?multiplyStyle:''}/>`;
       const b=o.bounds;
-      const body=erase(asset,b.maxX-b.minX,b.maxY-b.minY,o.erasures,`${prefix}mask-${o.id}`,b.minX,b.minY,matrixScale(o.matrix));
+      const body=erase(asset,b.maxX-b.minX,b.maxY-b.minY,flatErasures(o.erasures),`${prefix}mask-${o.id}`,b.minX,b.minY,matrixScale(o.matrix));
       const clipped=clippedSvg(body,o,`${prefix}clip-${o.id}`);
       parts.push(wrap?`<g${multiplyStyle}>${clipped}</g>`:clipped);
     } else {
@@ -577,7 +579,7 @@ export async function svgArtwork(data:DocumentData,precision:number,mode:'docume
           : isPdfPage(o) ? pdfPageSvgVersion(source,version) : source;
         asset=assetMarkup(o.id,content);
       }
-      const body=erase(asset,o.width,o.height,o.erasures,`${prefix}mask-${o.id}`,0,0,matrixScale(o.matrix));
+      const body=erase(asset,o.width,o.height,flatErasures(o.erasures),`${prefix}mask-${o.id}`,0,0,matrixScale(o.matrix));
       parts.push(`<g${o.kind==='svg'&&o.multiply?multiplyStyle:''} transform="${o.matrix?transform(objectMatrix(o),exportPrecision):`translate(${position(o.ox,exportPrecision)} ${position(o.oy,exportPrecision)})`}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
     }
   }

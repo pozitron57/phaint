@@ -1,6 +1,7 @@
 // Область изменений при добавлении/отмене маски. Геометрия и оформление должны остаться прежними.
 // Это позволяет перерисовать маленький участок плитки, не трогая остальной большой SVG-контур.
-import { bboxUnion, matBBox, matMul, type BBox } from './geom.ts';
+import { markBounds } from './erasures.ts';
+import { bboxUnion, type BBox } from './geom.ts';
 import { objectMatrix } from './transform.ts';
 import type { Obj } from './types.ts';
 
@@ -14,11 +15,20 @@ export function maskDamage(added:readonly Obj[],removed:readonly Obj[]):BBox|und
     for(const key of new Set([...Object.keys(a),...Object.keys(b)]))if(key!=='erasures'&&a[key]!==b[key])return;
     const before=old.erasures??[],after=o.erasures??[];
     const short=before.length<after.length?before:after,long=short===before?after:before;
-    if(short.length===long.length||short.some((mark,i)=>mark!==long[i]))return;
-    for(const [x,y,u,v,r,...basis] of long.slice(short.length)){
-      const matrix=objectMatrix(o),m=basis.length===6?matMul(matrix,{a:basis[0],b:basis[1],c:basis[2],d:basis[3],e:basis[4],f:basis[5]}):matrix;
-      const box=matBBox(m,{minX:Math.min(x,u)-r,minY:Math.min(y,v)-r,maxX:Math.max(x,u)+r,maxY:Math.max(y,v)+r});
-      bounds=bounds?bboxUnion(bounds,box):box;
+    if(short.length===long.length)return;
+    const prefix='blocks' in short?short.blocks:[],blocks='blocks' in long?long.blocks:[];
+    const head='blocks' in short?short.tail:short,tail='blocks' in long?long.tail:long;
+    // При обычном движении общие все завершённые блоки. Сравниваем только хвост.
+    if(prefix!==blocks&&prefix.some((block,i)=>block!==blocks[i]))return;
+    const next=blocks[prefix.length]?.marks??tail;
+    if(head!==next&&head.some((mark,i)=>mark!==next[i]))return;
+    const matrix=objectMatrix(o);
+    for(let i=prefix.length;i<=blocks.length;i++){
+      const marks=blocks[i]?.marks??tail;
+      for(let j=i===prefix.length?head.length:0;j<marks.length;j++){
+        const box=markBounds(marks[j],matrix);
+        bounds=bounds?bboxUnion(bounds,box):box;
+      }
     }
   }
   return bounds;

@@ -1,4 +1,5 @@
 // Браузер раскладывает всё слово до разбиения: кернинг, привязка text-anchor и координаты tspan уже учтены.
+import { erasureMask, flatErasures } from '../core/erasures.ts';
 import { withClipBounds } from '../core/clip.ts';
 import { objectMatrix, transformObject } from '../core/transform.ts';
 import type { SvgObj } from '../core/types.ts';
@@ -61,11 +62,11 @@ function textLetters(text:SVGTextElement) {
 function placeLetter(o:SvgObj,part:SvgObj):SvgObj {
   const dx=part.ox,dy=part.oy;
   const clip=o.clip?.map(p=>({x:p.x-dx,y:p.y-dy}));
-  const erasures=o.erasures?.map(([x,y,u,v,r,...m])=>{
+  const erasures=flatErasures(o.erasures)?.map(([x,y,u,v,r,...m])=>{
     if(!m.length)return [x-dx,y-dy,u-dx,v-dy,r];
     return [x,y,u,v,r,...m.slice(0,4),m[4]-dx,m[5]-dy];
   });
-  const local={...part,z:o.z,...(clip?{clip}:{}),...(erasures?{erasures}:{}),...(o.multiply?{multiply:true}:{})};
+  const local={...part,z:o.z,...(clip?{clip}:{}),...(erasures?{erasures:erasureMask(erasures)}:{}),...(o.multiply?{multiply:true}:{})};
   return withClipBounds(transformObject(local,objectMatrix(o),false) as SvgObj);
 }
 

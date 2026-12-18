@@ -10,6 +10,7 @@ import { DocumentWorker } from './worker-client.ts';
 import { FileProcessing } from './processing.ts';
 import { abortable, checkCancelled, isCancelled } from '../core/cancel.ts';
 import { openSvg, sanitizeSvgObjects } from './svg-import.ts';
+import { flatErasures } from '../core/erasures.ts';
 import { objectMatrix, localBounds } from '../core/transform.ts';
 import { bboxUnion, bboxIntersects, matBBox, type BBox } from '../core/geom.ts';
 import { prepareObjects } from '../view/draw.ts';
@@ -279,7 +280,7 @@ export class DocumentSession {
     const bounds=exportSize(data);
     const request:PdfExportRequest={source:data.pdf!,layout,bounds,pages:pages.map(o=>({
       page:o.pdfPage,x:o.ox,y:o.oy,width:o.width,height:o.height,matrix:objectMatrix(o),z:o.z,
-      area:matBBox(objectMatrix(o),localBounds(o)),clip:o.clip,erasures:o.erasures,
+      area:matBBox(objectMatrix(o),localBounds(o)),clip:o.clip,erasures:flatErasures(o.erasures),
     }))};
     if(layout==='sheet'){
       request.grid=data.grid.enabled&&data.grid.save?{step:data.grid.step}:undefined;

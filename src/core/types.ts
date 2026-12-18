@@ -3,6 +3,7 @@
 // не терять точность и чтобы перенос объекта не трогал массив точек.
 import type { ShapeData, DashStyle } from './shapes.ts';
 import type { BBox, Mat, Pt } from './geom.ts';
+import type { Erasures } from './erasures.ts';
 import type { PdfPageRef } from '../files/pdf-types.ts';
 
 interface GroupMember {
@@ -33,7 +34,7 @@ export interface StrokeObj extends GroupMember {
   readonly opacity?: number;
   /** Маркер масштабируется как целая полоса, включая некруглые концы после растяжения. */
   readonly matrix?: Mat;
-  readonly erasures?: readonly (readonly number[])[];
+  readonly erasures?: Erasures;
   /** Мировая рамка с запасом на толщину. */
   readonly bbox: BBox;
 }
@@ -45,7 +46,7 @@ export interface SvgObj extends GroupMember {
   readonly clip?: readonly Pt[];
   readonly kind: 'svg';
   readonly matrix?: Mat;
-  readonly erasures?: readonly (readonly number[])[];
+  readonly erasures?: Erasures;
   readonly id: number;
   readonly z: number;
   readonly ox: number;
@@ -66,7 +67,7 @@ export interface VectorObj extends GroupMember {
   readonly d: string; readonly fill: string; readonly stroke: string; readonly strokeWidth: number;
   readonly fillRule: 'nonzero' | 'evenodd'; readonly linecap: CanvasLineCap; readonly linejoin: CanvasLineJoin;
   readonly opacity: number; readonly bounds: BBox; readonly bbox: BBox;
-  readonly erasures?: readonly (readonly number[])[];
+  readonly erasures?: Erasures;
   readonly background?: boolean;
   readonly multiply?: boolean;
   /** Контур собственной фигуры после стирания доступен обычному ластику. */

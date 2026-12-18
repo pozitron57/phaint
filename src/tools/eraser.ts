@@ -8,6 +8,7 @@ import { loopsToSvg } from '../files/codec.ts';
 import { drawObj, inheritImage } from '../view/draw.ts';
 import type { App } from '../app.ts';
 import type { Pt } from '../core/geom.ts';
+import { appendErasure } from '../core/erasures.ts';
 import { eraseStroke } from '../core/erase.ts';
 import { canCutVector } from '../core/vector-erase.ts';
 import type { ErasedVector } from './vector-eraser.ts';
@@ -72,7 +73,7 @@ export class EraserTool implements Tool {
       if(o.kind!=='stroke') {
         if(!this.app.settings.eraser.original&&!(o.kind==='vector'&&o.native)) continue;
         const m=matInvert(objectMatrix(o));
-        const next={...o,erasures:[...(o.erasures??[]),[from.x,from.y,to.x,to.y,r,m.a,m.b,m.c,m.d,m.e,m.f]]};
+        const next={...o,erasures:appendErasure(o.erasures,[from.x,from.y,to.x,to.y,r,m.a,m.b,m.c,m.d,m.e,m.f])};
         if(original.kind==='vector'&&next.kind==='vector'&&canCutVector(original)){
           this.vectors.set(o.id,{original:this.vectors.get(o.id)?.original??original,masked:next});
         }
