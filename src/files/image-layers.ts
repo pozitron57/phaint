@@ -1,7 +1,7 @@
 // В экспортной копии один скриншот может состоять из PNG и нескольких JPEG.
 // В SVG слои пользуются общей системой координат, обрезкой и маской. При чтении
 // собственного SVG в Worker собираем из них одну картинку для X, OCR и ластика.
-import { base64 } from './binary.ts';
+import { base64, fromBase64 } from './binary.ts';
 import { t } from '../core/language.ts';
 import { MAX_IMAGE_SIDE } from './export-options.ts';
 import type { PhotoRegion } from './photo-regions.ts';
@@ -25,9 +25,7 @@ export function imageMarkup(width:number|string,height:number|string,href:string
 }
 
 export function imageBytes(source:string):Uint8Array<ArrayBuffer> {
-  const raw=atob(source.slice(source.indexOf(',')+1)),bytes=new Uint8Array(raw.length);
-  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-  return bytes;
+  return fromBase64(source.slice(source.indexOf(',')+1));
 }
 
 function invalid():never {throw new Error(t('error.image'));}

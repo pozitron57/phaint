@@ -50,7 +50,7 @@ await draw(550*k,80*k,620*k,140*k); // Пометка вне всех стран
 const notes=[...app.doc.values()].filter(o=>!o.pdfPage);
 app.selectTool('eraser',false);app.settings.eraser.width=24;app.settings.eraser.original=false;
 await draw(130*k,110*k,130*k,110*k);assert(pages.every(p=>app.doc.get(p.id)===p),'выключенный режим защищает страницы');assert(!app.doc.get(notes[0].id),'ластик стирает пометки');app.undo();
-app.settings.eraser.original=true;await draw(130*k,110*k,130*k,110*k);assert(app.doc.get(pages[0].id).erasures?.length,'ластик стёр и страницу');app.undo();
+app.settings.eraser.original=true;await draw(130*k,110*k,130*k,110*k);assert(app.doc.get(pages[0].id).erasures?.length===1,'одно касание оставило одну маску на странице');app.undo();
 app.selectTool('select',false);app.selection.selectAll();assert(app.selection.objects.length===7,'Cmd+A выбирает страницы и пометки');app.selection.show(null);
 await choices({saves:['1889p.svg']});assert(await app.files.save(true),'рабочий SVG с PDF');
 let svg=await read('1889p.svg'),data=await app.files.worker.run('native',svg);

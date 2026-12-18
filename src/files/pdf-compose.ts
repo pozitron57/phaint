@@ -55,8 +55,13 @@ function clipPolygons(page:PDFPage,polygons:readonly number[][]):void {
   page.pushOperators(clipEvenOdd(),endPath());
 }
 
+function pageBox(page:PDFPage) {
+  const {x,y,width,height}=page.getCropBox();
+  return {left:x,bottom:y,right:x+width,top:y+height};
+}
+
 /** Бумага и исходные потоки получают одну матрицу и одну маску в локальных координатах. */
-async function drawOriginal(doc:PDFDocument,target:PDFPage,original:PDFPage,p:PdfPagePlacement,local:Mat):Promise<void> {
+async function drawOriginal(doc:PDFDocument,target:PDFPage,original:PDFPage,p:PdfPagePlacement,local:Mat,form?:PDFEmbeddedPage):Promise<void> {
   const cut=p.erasures?.length?eraserClipPolygons({minX:0,minY:0,maxX:p.width,maxY:p.height},p.erasures,matrixScale(pagePose(p))):undefined;
   if(cut&&!cut.length)return;
   target.pushOperators(pushGraphicsState(),concatTransformationMatrix(local.a,local.b,local.c,local.d,local.e,local.f));
@@ -64,9 +69,7 @@ async function drawOriginal(doc:PDFDocument,target:PDFPage,original:PDFPage,p:Pd
   if(cut)clipPolygons(target,cut);
   target.drawRectangle({x:0,y:0,width:p.width,height:p.height,color:rgb(1,1,1)});
   if(original.node.Contents()){
-    const crop=original.getCropBox();
-    const form=await doc.embedPage(original,{left:crop.x,bottom:crop.y,right:crop.x+crop.width,top:crop.y+crop.height},identity);
-    drawForm(target,form,p.page.transform);
+    drawForm(target,form??await doc.embedPage(original,pageBox(original),identity),p.page.transform);
   }
   target.pushOperators(popGraphicsState());
 }
@@ -122,11 +125,17 @@ export async function composePdf({request:r,overlays}:PdfComposition):Promise<Ui
     for(let y=Math.ceil(r.bounds.y/step)*step;y<=r.bounds.y+r.bounds.height;y+=step){const py=(r.bounds.y+r.bounds.height-y)*sy;page.drawLine({start:{x:0,y:py},end:{x:width,y:py},thickness,color});}
     page.drawRectangle({x:0,y:0,width,height,borderColor:rgb(158/255,175/255,201/255),borderWidth:1.5*Math.min(sx,sy)});
   }
+  // В одном вызове embedPages общие картинки и шрифты копируются один раз.
+  // Страницы с маской могут оказаться полностью стёртыми. Их вкладываем после проверки в drawOriginal.
+  const originals=[...new Set(r.pages.filter(p=>!p.erasures?.length).map(p=>source.getPage(p.page.index)))]
+    .filter(page=>page.node.Contents());
+  const embedded=await doc.embedPages(originals,originals.map(pageBox),originals.map(()=>identity));
+  const shared=new Map(originals.map((page,i)=>[page,embedded[i]]));
   const layers=[...r.pages.map(p=>({z:p.z??-Infinity,page:p})),...forms].sort((a,b)=>a.z-b.z);
   for(const layer of layers){
     if('page' in layer){
-      const p=layer.page;
-      await drawOriginal(doc,page,source.getPage(p.page.index),p,matMul(world,pagePose(p)));
+      const p=layer.page,original=source.getPage(p.page.index);
+      await drawOriginal(doc,page,original,p,matMul(world,pagePose(p)),shared.get(original));
     }else drawForm(page,layer.form,{a:1,b:0,c:0,d:1,e:0,f:0},layer.multiply);
   }
   return doc.save({useObjectStreams:true});

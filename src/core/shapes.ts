@@ -208,7 +208,16 @@ export function strokeLoops(o: StrokeObj): Loops {
   const angle = o.nibAngle;
   const outline = angle !== undefined ? (p: Float32Array) => fountainOutline(p, angle, o.nibAspect)
     : o.brush === 'round' ? penOutline : strokeOutline;
+  const flat=body.length>=6&&dash&&!dash.round&&o.shape?.kind!=='arrow';
   const loops=pieces.flatMap(p=>{
+    if(flat){
+      // Плоские торцы обрезаем по касательным в начале и конце каждого штриха.
+      const n=p.length;let polys=outline(p);
+      for(const [x,y,dx,dy] of [[p[0],p[1],p[3]-p[0],p[4]-p[1]],[p[n-3],p[n-2],p[n-6]-p[n-3],p[n-5]-p[n-2]]]){
+        polys=polys.map(poly=>clip(poly,x,y,dx,dy));
+      }
+      return polys;
+    }
     if(!parts||dash?.dots)return outline(p);
     // Внутренние концы штрихов сохраняют оформление, даже если перед головкой попал пробел.
     const round=dash?.round??true;
@@ -222,17 +231,6 @@ export function strokeLoops(o: StrokeObj): Loops {
     };
     return strokeOutline(p,undefined,cap(first),cap(last));
   });
-  // Плоские концы штрихов: клип контура плоскостями начала и конца отрезка.
-  if(body.length>=6&&o.dash&&!o.dash.round&&o.shape?.kind!=='arrow'){
-    loops.length=0;
-    for(const p of pieces){
-      const n=p.length;let polys=outline(p);
-      for(const [x,y,dx,dy] of [[p[0],p[1],p[3]-p[0],p[4]-p[1]],[p[n-3],p[n-2],p[n-6]-p[n-3],p[n-5]-p[n-2]]]){
-        polys=polys.map(poly=>clip(poly,x,y,dx,dy));
-      }
-      loops.push(...polys);
-    }
-  }
   if(!parts)return loops;
   for(const p of [parts.endHead,parts.startHead]){
     if(!p)continue;

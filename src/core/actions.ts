@@ -82,7 +82,11 @@ export function comboLabel(combo: string): string {
   return mods + key+(code.startsWith('Numpad')?' (Num)':'');
 }
 
-/** В запросе «+» обозначает клавишу: Shift с «=» или отдельный плюс цифрового блока. */
+const searchModifiers:Record<string,string>={
+  '⌃':'ctrl','⌥':'alt','⇧':'shift','⌘':'cmd',control:'ctrl',option:'alt',command:'cmd',
+};
+
+/** У полного сочетания порядок модификаторов произволен. «+» — Shift с «=» или плюс цифрового блока. */
 export function shortcutSearchBindings(keys:readonly string[],description:string,query:string):readonly string[]|null {
   const words=query.toLocaleLowerCase().trim().split(/\s+/);
   if(!words[0])return keys;
@@ -90,15 +94,21 @@ export function shortcutSearchBindings(keys:readonly string[],description:string
   const text=[description,...labels].join(' ').toLocaleLowerCase();
   let visible=keys;
   for(const word of words){
-    if(word!=='+'&&!word.endsWith('++')&&!/^[⌃⌥⇧⌘]+\+$/.test(word)){
+    const plus=word==='+'||word.endsWith('++')||/^[⌃⌥⇧⌘]+\+$/.test(word);
+    if(!plus&&!(word.includes('+')&&!word.endsWith('+'))&&!/^[⌃⌥⇧⌘]./.test(word)){
       if(!text.includes(word))return null;
       continue;
     }
-    const names:Record<string,string>={'⌃':'ctrl+','⌥':'alt+','⇧':'shift+','⌘':'cmd+'};
-    const mods=word.slice(0,-1).replace(/[⌃⌥⇧⌘]/g,s=>names[s]).split('+').filter(Boolean);
+    const mods=word.replace(/[⌃⌥⇧⌘]/g,s=>s+'+').split('+').filter(Boolean)
+      .map(s=>searchModifiers[s]??s);
+    const key=plus||MODIFIERS.some(m=>m.toLowerCase()===mods.at(-1))?'':mods.pop();
     visible=visible.filter(k=>{
-      const parts=k.toLowerCase().split('+'),code=parts.pop();
-      return (code==='numpadadd'||(code==='equal'&&parts.includes('shift')))&&mods.every(m=>parts.includes(m));
+      const parts=normalizeCombo(k).split('+'),code=MODIFIERS.includes(parts.at(-1)!)?'':parts.pop()!;
+      if(!mods.every(m=>parts.some(p=>p.toLowerCase()===m)))return false;
+      if(plus)return code==='NumpadAdd'||code==='Equal'&&parts.includes('Shift');
+      if(parts.length!==mods.length)return false;
+      const label=comboLabel(code).toLowerCase().replace('−','-');
+      return key===code.toLowerCase()||key===label||key==='−'&&label==='-';
     });
     if(!visible.length)return null;
   }

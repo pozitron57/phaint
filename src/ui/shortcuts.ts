@@ -138,13 +138,17 @@ export class ShortcutSettings {
     const scroll=this.rows.scrollTop;
     this.rows.replaceChildren();
     const saveKeys:string[]=[];
+    let count=0;
     for(const def of this.app.actions.list()){
+      const changed=this.changed(def);
+      if(changed)count++;
       if(def.id==='file.save'||def.id==='file.saveAs'){
         const key=this.keys(def)[0];if(key)saveKeys.push(comboLabel(key));
       }
-      if((this.group!=='all'&&def.group!==this.group)||(this.changedOnly&&!this.changed(def)))continue;
+      if((this.group!=='all'&&def.group!==this.group)||(this.changedOnly&&!changed))continue;
       const groupKey=SHORTCUT_GROUPS[def.group as keyof typeof SHORTCUT_GROUPS],groupLabel=groupKey?t(groupKey):'';
-      const keys=this.keys(def),description=[def.title,def.description,groupLabel].join(' ');
+      const menu=def.id.startsWith('selection.order.')?t('menu.arrange'):'';
+      const keys=this.keys(def),description=[def.title,def.description,groupLabel,menu].join(' ');
       const visible=shortcutSearchBindings(keys,description,this.filter);
       if(visible===null)continue;
       const bindings=h('div',{class:'shortcut-bindings'});
@@ -156,14 +160,13 @@ export class ShortcutSettings {
       }
       if(!keys.length)bindings.append(h('span',{class:'shortcut-unassigned'},t('settings.unassigned')));
       bindings.append(h('button',{class:'shortcut-add',title:t('settings.addShortcut'),'aria-label':t('settings.addShortcutFor', {action:def.title}),onclick:()=>this.record(def,-1)},icon('plus')));
-      if(this.changed(def))bindings.append(h('button',{class:'shortcut-default',title:t('settings.resetAction'),'aria-label':t('settings.resetShortcut', {action:def.title}),onclick:()=>this.resetOne(def)},icon('undo')));
-      const title=h('div',{class:'shortcut-title'},def.title,this.changed(def)?h('span',{class:'shortcut-changed',title:t('settings.modified')},'•'):null);
-      this.rows.append(h('div',{class:'shortcut-row','data-shortcut-id':def.id},h('div',{},title,h('p',{},def.description||groupLabel)),bindings));
+      if(changed)bindings.append(h('button',{class:'shortcut-default',title:t('settings.resetAction'),'aria-label':t('settings.resetShortcut', {action:def.title}),onclick:()=>this.resetOne(def)},icon('undo')));
+      const title=h('div',{class:'shortcut-title'},def.title,changed?h('span',{class:'shortcut-changed',title:t('settings.modified')},'•'):null);
+      this.rows.append(h('div',{class:'shortcut-row','data-shortcut-id':def.id},h('div',{},title,def.description&&h('p',{},def.description)),bindings));
     }
     this.saveKeys.textContent=saveKeys.join(' / ');
     if(!this.rows.childElementCount)this.rows.append(h('p',{class:'shortcut-empty'},t('settings.noMatches')));
     this.rows.scrollTop=scroll;
-    const count=this.app.actions.list().filter(d=>this.changed(d)).length;
     this.status.textContent=count?t('settings.modifiedCount', {count}):t('settings.editShortcutHint');
   }
   private record(def:ActionDef,index:number):void {

@@ -36,6 +36,15 @@ assert((await state()).svg===null,'в буфере только текст, пр
 assert(app.doc.get(image.id)===image&&app.doc.size===1&&app.history.state===history&&app.files.dirty===dirty,'OCR сохраняет картинку, историю и признак изменений');
 assert(app.selection.selected===image,'выделение сохранено');
 await test.shot('copied');
+test.key('KeyB');
+const brush=app.panels.brush.el,ocr=brush.querySelector('[data-action="edit.copyImageText"]');
+assert(ocr?.offsetWidth&&ocr.textContent.includes('⌃C'),'у выделенной картинки есть кнопка распознавания с подсказкой');
+assert(!brush.querySelector('fieldset:not([hidden]) input[type=range]'),'нет настроек ширины и штриха');
+assert(app.toolbar.el.querySelector('[data-action="file.save"]').title.includes('выделение'),'подсказка сообщает о сохранении выделения');
+await test.shot('image-settings');
+await app.platform.writeClipboardSvg(sentinel);ocr.click();await idle();
+assert((await state()).text===recognized,'кнопка копирует тот же текст');
+test.key('KeyB');
 // Мелкая и повёрнутая картинка на холсте распознаётся из исходных пикселей.
 app.view.restore({x:400,y:250,scale:.12,rotSteps:3});assert(await copy()===recognized,'качество не зависит от масштаба и поворота вида');
 app.view.restore({x:app.view.width/app.view.dpr/2,y:app.view.height/app.view.dpr/2,scale:1,rotSteps:0});

@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync,gunzipSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
+import { gzip } from 'libdeflate-wasm';
+import { setImageCodec } from '../src/files/image-zlib.ts';
 import { encodeSvgz,decodeSvgz } from '../src/files/svgz.ts';
 import { exportFormat,exportName,workingName,workingFormat,repeatExportName } from '../src/files/names.ts';
 
@@ -16,6 +19,17 @@ test('SVGZ: совместимость gzip в обе стороны, UTF-8 и �
   bytes[bytes.length-8]^=1;
   await assert.rejects(decodeSvgz(bytes),/SVGZ/);
   await assert.rejects(decodeSvgz(gzipSync(Uint8Array.of(0xff))),/SVGZ/);
+});
+
+test('SVGZ: встроенный gzip и запасной кодек сохраняют тот же UTF-8',async()=>{
+  const svg='<svg><text>'+'Задача № 5 🖋'.repeat(1000)+'</text></svg>';
+  setImageCodec(Uint8Array.of(42));
+  assert.equal(gunzipSync(await encodeSvgz(svg)).toString(),svg);
+  setImageCodec(new Uint8Array(readFileSync(new URL(import.meta.resolve('libdeflate-wasm/libdeflate.wasm')))));
+  const bytes=await encodeSvgz(svg);
+  assert.deepEqual(bytes,gzip(new TextEncoder().encode(svg),9));
+  assert.equal(gunzipSync(bytes).toString(),svg);
+  assert.equal(await decodeSvgz(bytes),svg);
 });
 
 test('рабочее расширение, история SVGZ и имена выделений',()=>{

@@ -57,20 +57,29 @@ const groups = [
   ['keyboard.group.shapes', [
     ['tool.arrowBoth', 'keyboard.legend.tool.arrowBoth'],
     ['tool.adiabat', 'keyboard.legend.tool.adiabat'],
-    ['gesture.ellipse', 'keyboard.legend.gesture.ellipse', 'ellipse'],
+    ['gesture.ellipse', 'keyboard.legend.gesture.ellipse', 'tool.ellipse'],
+    ['gesture.square', 'keyboard.legend.gesture.square', 'tool.rectangle'],
+    ['gesture.bezier', 'keyboard.legend.gesture.bezier'],
     ['arrowHead.shorter', 'keyboard.legend.arrowHead.shorter', 'heads'],
   ]],
   ['help.canvas', [
     ['tool.eraser', 'action.tool.eraser'], ['ui.background', 'keyboard.legend.ui.background'],
-    ['ui.toolbar', 'keyboard.legend.ui.toolbar', 'last'],
+    ['gesture.grid', 'action.gesture.grid'],
+    ['tool.selectBox', 'keyboard.legend.tool.selectBox'],
+    ['gesture.selectionBox', 'keyboard.legend.gesture.selectionBox'],
     ['tool.space', 'keyboard.legend.tool.space'],
   ]],
   ['keyboard.group.files', [
     ['file.open', 'keyboard.legend.file.open'],
-    ['file.save', 'action.file.save'], ['file.export', 'export.export'],
+    ['file.save', 'keyboard.legend.file.save'], ['file.saveAs', 'action.file.saveAs'],
+    ['file.export', 'export.export'], ['edit.copyImageText', 'keyboard.legend.edit.copyImageText'],
     ['ui.shortcuts', 'keyboard.legend.ui.shortcuts'],
   ]],
 ];
+const shown = new Set([...singles.values(), ...groups.flatMap(([, entries]) => entries.map(([id]) => id))]);
+for (const { id } of actions.list()) {
+  if (id.startsWith('tool.') && !shown.has(id)) throw new Error('В шпаргалке отсутствует ' + id);
+}
 const keyLabel = key => symbols[key] ?? key.replace(/^(Key|Digit)/, '');
 function combo(id, last = false) {
   const keys = actions.keysOf(id);
@@ -86,9 +95,9 @@ const ink = '#192e48', blue = '#315ca8', muted = '#526576';
 const pitch = 82, margin = 36;
 function render() {
   const title = t('keyboard.title');
-  const parts = ['<svg xmlns="http://www.w3.org/2000/svg" width="1302" height="722" viewBox="0 0 1302 722" role="img" aria-labelledby="title desc">',
+  const parts = ['<svg xmlns="http://www.w3.org/2000/svg" width="1302" height="752" viewBox="0 0 1302 752" role="img" aria-labelledby="title desc">',
     '<title id="title">Phaint · ' + title + '</title><desc id="desc">' + t('keyboard.description') + '</desc>',
-    '<g font-family="Helvetica Neue, Helvetica, Arial, sans-serif">', rect(0, 0, 1302, 722, 18, '#f8fafc'),
+    '<g font-family="Helvetica Neue, Helvetica, Arial, sans-serif">', rect(0, 0, 1302, 752, 18, '#f8fafc'),
     xmlText(margin, 63, 'Phaint', 34, blue, 750), xmlText(160, 63, title, 32, ink, 650),
     xmlText(1209, 62, 'macOS', 16, muted, 600)];
   function keycap(code, x, y, w, h) {
@@ -130,10 +139,10 @@ function render() {
     const x = [margin, 481, 882][i];
     parts.push(xmlText(x, 519, t(heading), 23, ink, 650));
     entries.forEach(([id, message, variant], j) => {
-      let keys = combo(id, variant === 'last');
-      if (variant === 'ellipse') keys = combo('tool.ellipse') + ' → ' + keys;
+      let keys = combo(id);
+      if (variant?.startsWith('tool.')) keys = combo(variant) + ' → ' + keys;
       if (variant === 'heads') keys = combo(id, true) + ' / ' + combo('arrowHead.longer', true);
-      const rowY = 554 + j * 37;
+      const rowY = 553 + j * 33;
       parts.push(xmlText(x, rowY, keys, 20, blue, 650), xmlText(x + 94, rowY, t(message), 17, ink));
     });
   });

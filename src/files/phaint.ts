@@ -2,7 +2,7 @@
 // байты zlib, число штрихов). Один поток zlib — UTF-8 JSON, колонки штрихов и точки.
 // Далее идут картинки в порядке объектов, исходный PDF и SHA-256 всех предыдущих байтов.
 import { t } from '../core/language.ts';
-import { base64 } from './binary.ts';
+import { base64, fromBase64 } from './binary.ts';
 import { MAX_FILE_BYTES, phaintManifest, readDocument, type DocumentData } from './codec.ts';
 import { imageZlib } from './image-zlib.ts';
 import { readStrokes, writeStrokes, strokeFields, STROKE_BYTES, SAMPLE_BYTES } from './phaint-ink.ts';
@@ -33,10 +33,8 @@ async function digest(bytes:Uint8Array):Promise<Uint8Array> {
 }
 function binary(source:string):Uint8Array {
   limit(source.length);
-  const raw=atob(source);
-  if(!raw.length)damaged();
-  const bytes=new Uint8Array(raw.length);
-  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  const bytes=fromBase64(source);
+  if(!bytes.length)damaged();
   return bytes;
 }
 

@@ -28,9 +28,13 @@ export class Panel {
     this.sync();
   }
 
-  constructor(title:LabelKey, onClose: () => void) {
-    const close=h('button', { class:'tb-btn small', onclick:onClose }, icon('close'));
-    this.attribute(close,'title','panel.closeEsc');
+  constructor(title:LabelKey, app:App) {
+    const close=h('button', { class:'tb-btn small', onclick:()=>app.closePanels() }, icon('close'));
+    this.attribute(close,'aria-label','panel.close');
+    this.syncs.push(()=>{
+      const key=app.actions.hint('ui.escape');
+      close.title=t('panel.close')+(key?` (${key})`:'');
+    });
     this.el = h(
       'section',
       { class: 'panel', hidden: true },
@@ -94,17 +98,18 @@ export class Panel {
     return row;
   }
 
-  checkbox(label:LabelKey, get: () => boolean, set: (v: boolean) => void, disabled=()=>false): void {
+  checkbox(label:LabelKey, get: () => boolean, set: (v: boolean) => void, disabled=()=>false, hidden=()=>false): void {
     const input = h('input', { type: 'checkbox' });
+    const row=h('label', { class: 'check' }, input, h('span', null, this.label(label)));
     input.addEventListener('change', () => {
       set(input.checked);
       this.sync();
       input.blur();
     });
     this.syncs.push(() => {
-      input.checked = get(); input.disabled=disabled();
+      input.checked = get(); input.disabled=disabled(); row.hidden=hidden();
     });
-    this.container.append(h('label', { class: 'check' }, input, h('span', null, this.label(label))));
+    this.container.append(row);
   }
 
   number(label:LabelKey,min:number,max:number,get:()=>number,set:(value:number)=>void):void {
@@ -173,11 +178,11 @@ export class Panel {
 const percent = (v: number): string => `${Math.round(v * 100)} %`;
 
 export function brushPanel(app:App):Panel {
-  const p=new Panel('panel.tool',()=>app.closePanels());
+  const p=new Panel('panel.tool',app);
   const selected=(kind:string)=>app.selection?.objects.find(o=>o.kind==='stroke'&&(kind==='marker'?o.marker:o.shape?.kind===kind||(kind==='arrow'&&o.shape?.kind==='coordinates'))) as import('../core/types.ts').StrokeObj|undefined;
   const active=(kind:string)=>app.tool.id===kind||(kind==='arrow'&&app.tool.id==='coordinates')||!!selected(kind);
   const marker=()=>app.selection?.objects.find(isMarker);
-  const footprintOnly=()=>marker()?.kind==='vector'&&!app.selectedStroke;
+  const withoutStrokes=()=>!!app.selection?.objects.length&&!app.selectedStroke;
   const coordinates=()=>app.tool.id==='coordinates'||selected('arrow')?.shape?.kind==='coordinates';
   const changed=()=>{app.settingsChanged();app.toolbar.update();};
   p.el.addEventListener('editstart',()=>{app.finishSlider();app.editGroup={};});
@@ -199,8 +204,8 @@ export function brushPanel(app:App):Panel {
     p.number('panel.exponent',MIN_GAMMA,MAX_GAMMA,gamma,v=>app.changeGamma(v));
     p.choice('panel.presets',{'1.4':'panel.gammaSevenFifths',[String(DEFAULT_GAMMA)]:'panel.gammaFiveThirds'},()=>String(gamma()),v=>app.changeGamma(Number(v)));
   },()=>active('adiabat'));
-  p.section('action.tool.space',()=>app.tool.id==='space',()=>p.note('panel.spaceHint'));
-  p.section('panel.width',()=>app.tool.id!=='pen'&&app.tool.id!=='eraser'&&app.tool.id!=='space'&&app.tool.id!=='fountain'&&!active('marker')&&!footprintOnly(),()=>widthControls(60));
+  p.section('action.tool.space',()=>app.tool.id==='space',()=>p.note('help.tool.space'));
+  p.section('panel.width',()=>app.tool.id!=='pen'&&app.tool.id!=='eraser'&&app.tool.id!=='space'&&app.tool.id!=='fountain'&&!active('marker')&&!withoutStrokes(),()=>widthControls(60));
   p.section('panel.highlighterWidth',()=>active('marker'),()=>widthControls(240));
   p.section('action.tool.pen',()=>app.tool.id==='pen',()=>{
     const pen=app.settings.pen, fixed=()=>pen.pressure===0;
@@ -234,7 +239,7 @@ export function brushPanel(app:App):Panel {
       p.button('panel.resetNib',()=>{Object.assign(app.nibSettings,script.enabled?DEFAULT_CALLIGRAPHY:DEFAULT_FOUNTAIN);changed();});
     });
   });
-  p.section('panel.stroke',()=>app.tool.id!=='eraser'&&app.tool.id!=='space'&&!footprintOnly(),()=>{
+  p.section('panel.stroke',()=>app.tool.id!=='eraser'&&app.tool.id!=='space'&&!withoutStrokes(),()=>{
     p.checkbox('action.style.perTool',()=>app.settings.stylePerTool,v=>app.setStylePerTool(v));
     const dash=()=>app.selectedStroke?.dash,width=()=>app.selectedStroke?.pts[2]??app.ink.width;
     const length=()=>dash()&&!dash()!.dots?dash()!.length/width():app.ink.dashLength;
@@ -285,7 +290,16 @@ export function brushPanel(app:App):Panel {
     p.note('panel.sineHint');
   });
   p.section('help.selection',()=>app.tool.id==='select',()=>{
-    p.checkbox('panel.preserveLineWidth',()=>app.settings.selection.keepWidth,v=>{app.settings.selection.keepWidth=v;changed();});
+    p.checkbox('panel.preserveLineWidth',()=>app.settings.selection.keepWidth,v=>{app.settings.selection.keepWidth=v;changed();},undefined,withoutStrokes);
+    if(app.platform.native){
+      const action='edit.copyImageText';
+      const el=h('button',{class:'btn','data-action':action,onclick:()=>app.actions.run(action)});
+      p.control({el,sync:()=>{
+        el.hidden=!app.imageText.selectedImage;
+        const key=app.actions.hint(action);
+        el.textContent=t('action.edit.copyImageText')+(key?` (${key})`:'');
+      }},()=>app.tool.id==='select');
+    }
     p.note(()=>{
       const free=app.actions.hint('gesture.resizeFree'),center=app.actions.hint('gesture.resizeCenter');
       return [t('panel.resizeHint'),free&&t('panel.freeResize', {key:free}),center&&t('panel.centerResize', {key:center})].filter(Boolean).join(' ');
@@ -305,7 +319,7 @@ export function backgroundPanel(app: App): Panel {
     app.files.changed();
     app.renderer.invalidateScene(); p.sync();
   };
-  const p = new Panel('action.ui.background', () => app.closePanels());
+  const p = new Panel('action.ui.background', app);
   p.checkbox('panel.showGrid', () => grid.enabled, (v) => { grid.enabled = v; changed(); });
   p.slider('panel.gridSpacing', 8, 120, 1, () => grid.step, (v) => { grid.step = v; changed(); }, (v) => String(Math.round(v)));
   p.checkbox('panel.snapToGridByDefault',()=>app.settings.snapToGrid,v=>{app.settings.snapToGrid=v;app.settingsChanged();});

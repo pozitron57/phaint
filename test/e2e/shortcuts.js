@@ -17,6 +17,8 @@ const bind=async(id,code,mods={},index=0)=>{
 test.key('Comma',{metaKey:true});assert(app.shortcuts.open,'Cmd+, открывает настройки');
 assert(document.querySelectorAll('.shortcut-row').length===app.actions.list().length,'все действия включены');
 assert(row('gesture.pan')&&row('gesture.bezier')&&row('app.quit')&&row('file.export'),'включены удержание, модификаторы и системные команды');
+search('Cmd+S');assert(document.querySelectorAll('.shortcut-row').length===1&&row('file.save'),'Cmd+S находит только сохранение');
+search('Option+X');assert(document.querySelectorAll('.shortcut-row').length===1&&row('tool.selectBox'),'Option+X находит рамку');
 search('+');assert(document.querySelectorAll('.shortcut-row').length===1&&row('view.zoomIn'),'поиск плюса находит увеличение масштаба');
 const zoomKeys=()=>Array.from(row('view.zoomIn').querySelectorAll('.shortcut-key'),b=>b.textContent);
 assert(zoomKeys().join('|')==='⇧=|⌃⇧=|⌃+ (Num)','показаны только сочетания с клавишей плюс');

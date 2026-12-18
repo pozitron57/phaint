@@ -55,7 +55,10 @@ for(const x of [100,160,200])window.dispatchEvent(new PointerEvent('pointermove'
 window.dispatchEvent(new PointerEvent('pointerup',{pointerId:67,bubbles:true}));
 const setting=app.settings.arrow.headWidth;assert(setting>8&&app.selection.selected.shape.headWidth===setting,'настройка выбранной стрелки и последующих');
 test.key('KeyZ');assert(app.selection.selected.shape.headWidth===8,'одна отмена всего ползунка');app.closePanels();
-tool('eraser');await drag([380,180],[380,260]);assert(pixel(380,220)[0]===255&&String(pixel(620,230))===String(head),'стирание стержня сохраняет заполненную головку');
+tool('eraser');const arrow=last(),state=app.history.state;
+await drag([294,220],[294,220]);
+assert(last()===arrow&&app.history.state===state&&app.history.canRedo,'промах в пробеле штрихов сохраняет параметры стрелки и повтор');
+await drag([380,180],[380,260]);assert(pixel(380,220)[0]===255&&String(pixel(620,230))===String(head),'стирание стержня сохраняет заполненную головку');
 assert(last().kind==='vector'&&last().native,'стёртая фигура становится собственным контуром');
 await drag([620,200],[620,250]);assert(pixel(620,230)[0]===255,'обычный ластик стирает оставшийся наконечник');
 await test.shot('arrow-erased');

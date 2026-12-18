@@ -40,6 +40,8 @@ test('.phaint v2: отдельные группы для начал и конц�
   });
   const data={...page,objects:[objects[0],image,...objects.slice(1)]};
   const bytes=Buffer.from(await encodePhaint(data));
+  const reset=data.objects.map(o=>o.kind==='stroke'?{...o,dash:undefined,matrix:undefined}:o);
+  assert.deepEqual(Buffer.from(await encodePhaint({...data,objects:reset})),bytes,'сброшенные параметры не мешают повторному использованию кисти');
   assert.equal(bytes.readUInt32LE(20),objects.length);
   const block=inflateSync(bytes.subarray(HEADER,HEADER+bytes.readUInt32LE(16)));
   const meta=JSON.parse(block.subarray(0,bytes.readUInt32LE(8)).toString());

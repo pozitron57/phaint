@@ -72,7 +72,12 @@ export class DocumentWorker {
       for (let at = 0; at < objects.length; at += 256) {
         if (worker !== this.worker || !this.pending.has(id)) return;
         worker.postMessage({ id, phase: 'append', data: objects.slice(at, at + 256) });
-        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        // Цепочка таймеров в Chromium задерживает каждую пачку примерно на 4 мс.
+        // Уступаем очередь вводу и кадру без обязательной паузы.
+        if(at+256<objects.length){
+          const scheduler=(globalThis as {scheduler?:{yield?():Promise<void>}}).scheduler;
+          await (scheduler?.yield?.()??new Promise<void>(resolve=>setTimeout(resolve,0)));
+        }
       }
       if (worker === this.worker && this.pending.has(id)) worker.postMessage({ id, phase: 'end' });
     } else if(kind==='estimate-bitmaps')worker.postMessage({id,kind,data},[...(data as Map<number,ImageBitmap>).values()]);

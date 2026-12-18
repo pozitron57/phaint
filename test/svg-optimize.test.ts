@@ -93,7 +93,9 @@ test('SVGO: точная запись затрагивает только имп
   const data={...page,objects},options={quality:'compact' as const,editable:false,compression:14};
   const plain=await serializeSvg({...data,exportOptions:options},true);
   const compact=await serializeSvg({...data,exportOptions:{...options,svgo:true}},true);
-  assert.match(plain.text,/id="phaint1-1"/);
+  assert.match(plain.text,/id="phaint-1"/,'сохранён собственный id вложенного SVG');
+  assert.doesNotMatch(plain.text,/id="phaint1-\d+"|<!--phaint-(asset|end)-/);
+  assert.equal(compact.processing?.before,utf8Size(plain.text));
   assert.ok(compact.text.includes('M100 100c.15 8e-7 .25.5.75.875Z'));
   for(const [,path] of plain.text.matchAll(/ d="([^"]+)"/g)){
     if(path!==d)assert.ok(compact.text.includes(`d="${path}"`),path);

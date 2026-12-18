@@ -370,9 +370,13 @@ input[type='range'] {
 .color-btn:hover { background: var(--ui-hover); }
 
 /* Компактные инструменты и встроенный переключатель импорта у ластика. */
-.toolbar { max-height:calc(100vh - 24px); overflow-y:auto; }
 .toolbar .tb-btn { min-height:30px; height:30px; }
 .toolbar .tb-btn.reserved { visibility:hidden; }
+/* При высоте от 800 px все 25 кнопок доступны без прокрутки. Сжимаем только промежутки. */
+@media (max-height:879px) {
+  .toolbar { gap:clamp(0px, (100vh - 800px) / 28, 2px); }
+  .toolbar .tb-sep { margin-block:1px; }
+}
 .panel { max-height:calc(100vh - 24px); overflow-y:auto; }
 .panel fieldset { border:0; border-top:1px solid #ddd; margin:12px 0 0; padding:10px 0 0; }
 .panel legend { color:#626875; font-size:12px; }
@@ -534,6 +538,7 @@ input[type='range'] {
 .keyboard-sheet { flex:1; min-height:0; overflow:auto; padding:12px; }
 .keyboard-sheet button { display:block; width:100%; padding:0; border:0; background:transparent; cursor:zoom-in; }
 .keyboard-sheet img { display:block; width:100%; height:auto; }
+.keyboard-sheet button[aria-pressed=false], .keyboard-sheet button[aria-pressed=false] img { height:100%; object-fit:contain; }
 .keyboard-sheet button[aria-pressed=true] { width:max-content; min-width:100%; cursor:zoom-out; }
 .keyboard-sheet button[aria-pressed=true] img { width:auto; min-width:100%; }
 .color-cycle-editor { flex:1; min-height:0; overflow:auto; padding:10px 24px 20px; }

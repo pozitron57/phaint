@@ -32,11 +32,14 @@ assert(!/\b(?:action|help|panel|menu|settings)\.[a-z]/.test(dialog.innerText),'�
 await test.frames(4);await test.shot('settings-en');
 dialog.querySelector('[data-section="keyboard"]').click();
 const sheet=dialog.querySelector('.keyboard-sheet img');
+const viewport=sheet.closest('.keyboard-sheet');
 const zeroCaption=async()=>{
   const svg=new DOMParser().parseFromString(await (await fetch(sheet.src)).text(),'image/svg+xml');
   return [...svg.querySelectorAll('text')].find(el=>el.textContent==='0')?.nextElementSibling?.textContent;
 };
 await sheet.decode();assert(sheet.src.endsWith('/keyboard.svg')&&sheet.naturalWidth>1000,'Английская схема входит в приложение');
+assert(viewport.scrollHeight<=viewport.clientHeight&&viewport.scrollWidth<=viewport.clientWidth,'схема с легендой видна целиком');
+if(innerHeight>=800)assert(app.toolbar.el.scrollHeight<=app.toolbar.el.clientHeight,'все кнопки панели доступны без прокрутки');
 assert(await zeroCaption()==='100%','Краткая подпись около 0 на английской схеме');
 await test.frames();await test.shot('keyboard-map-en');
 choose('ru');await sheet.decode();assert(sheet.src.endsWith('/keyboard.ru.svg'),'Предпросмотр следует выбранному языку');

@@ -61,4 +61,22 @@ await test.idle();
 await test.shot('selection');
 app.undo(); app.undo();
 assert([line,axes,pen].every(o => app.doc.get(o.id) === o), 'Две отмены вернули точную геометрию');
+app.closePanels();
+// У ручки нажим меняет ширину от 0,05 до 0,15, у пера связка тоньше 0,05.
+Object.assign(app.settings.pen,{width:.15,pressure:2/3,curve:0,smoothing:0,speed:0,taper:0});
+const thin = await draw('pen', [[450,560,0],[590,580,1]]);
+Object.assign(app.settings.fountain,{width:.08,pressure:0,contrast:1,slant:0,smoothing:0});
+const nib = await draw('fountain', [[650,560,.5],[650,600,.5]]);
+assert(thin.pts[2]===Math.fround(.05) && thin.pts.at(-1)===Math.fround(.15) && nib.pts[2]===Math.fround(.02), 'Тонкие штрихи D и F');
+app.selectTool('select',false);
+app.selection.showObjects([thin,nib]);
+for (const key of ['F1','F2']) {
+  test.key(key);
+  for (const o of [thin,nib]) {
+    const updated=widths(app.doc.get(o.id));
+    assert(widths(o).every((w,i)=>updated[i]===Math.fround(key==='F1'?(w<.05?w:Math.max(.05,w/1.1)):w*1.1)), key+' меняет тонкое письмо без скачков');
+  }
+  app.undo();
+  assert([thin,nib].every(o=>app.doc.get(o.id)===o), 'Одна отмена возвращает оба штриха после '+key);
+}
 return {ok:true};

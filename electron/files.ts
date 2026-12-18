@@ -104,6 +104,10 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     const recent=await readRecent();
     return recent?register(recent.path):null;
   }));
+  ipcMain.handle('files:changed-on-disk',async(_e,ref:FileRef)=>{
+    const entry=entries.get(ref?.handle);if(!entry)throw new Error(t('file.missingSelection'));
+    return await stamp(entry.path)!==entry.stamp;
+  });
   ipcMain.handle('files:read',async(_e,ref:FileRef)=>{
     const entry=entries.get(ref?.handle);if(!entry)throw new Error(t('file.missingSelection'));
     try{return await openPath(entry.path);}

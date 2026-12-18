@@ -10,6 +10,7 @@ const files: FileApi = {
   initialFile:()=>ipcRenderer.invoke('files:initial'),
   recent:()=>ipcRenderer.invoke('files:recent'),
   read:file=>ipcRenderer.invoke('files:read',file),
+  changedOnDisk:file=>ipcRenderer.invoke('files:changed-on-disk',file),
   remember:(file,action)=>ipcRenderer.invoke('files:remember',file,action),
   chooseSave: (current, saveAs, selection, whiteBackground, gzip) => ipcRenderer.invoke('files:choose-save', current, saveAs, selection, whiteBackground, gzip),
   chooseExport: (current, format, selection, previous) => ipcRenderer.invoke('files:choose-export', current, format, selection, previous),

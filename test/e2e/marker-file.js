@@ -24,7 +24,7 @@ assert(await app.files.open(),'открытие маркера');await test.idle
 const spot=app.doc.get(original.id);
 assert(spot.kind==='vector'&&spot.marker&&app.doc.get(second.id).marker,'два отдельных маркера');
 const compact=await app.files.worker.run('visual',{...app.files.snapshot(),exportOptions:{quality:'compact',editable:false,compression:12}});
-const display=new DOMParser().parseFromString(compact,'image/svg+xml').getElementById('phaint-'+spot.id);
+const display=new DOMParser().parseFromString(compact,'image/svg+xml').querySelector('path[style*="multiply"]');
 assert(display?.getAttribute('d').length<spot.d.length,'сжатие готового пятна после открытия');
 const after=region();let error=0,large=0;
 for(let i=0;i<after.length;i++){

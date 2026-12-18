@@ -7,6 +7,17 @@ import {mergeSettings} from '../src/core/settings.ts';
 import {registerActions} from '../src/actions-list.ts';
 import type {App} from '../src/app.ts';
 const key=(code:string,mods={})=>({code,ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,...mods});
+test('у каждого инструмента есть пояснение в настройках',()=>{
+  const actions=new Actions();
+  registerActions({actions} as App);
+  for(const command of actions.list())if(command.id.startsWith('tool.'))assert.ok(command.description,command.id);
+});
+test('поиск полного сочетания отличает клавишу от начала названия модификатора',()=>{
+  const keys=['Cmd+Shift+KeyS','Cmd+KeyS','Cmd+Shift+KeyE','Alt+Cmd','Ctrl+Comma','Alt+KeyX'];
+  for(const [query,key] of [['Cmd+S',keys[1]],['⌘⇧S',keys[0]],['cmd+alt',keys[3]],['Ctrl+,',keys[4]],['Option+X',keys[5]]]){
+    assert.deepEqual(shortcutSearchBindings(keys,'',query),[key]);
+  }
+});
 test('прямые клавиши цвета и штриха совместимы с пользовательскими назначениями перебора',()=>{
   const actions=new Actions();
   registerActions({actions} as App);

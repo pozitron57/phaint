@@ -94,7 +94,7 @@ test('перекрытия маркера: повторные проходы о�
   const editable=await encodeSvg(lossy,true,1),visual=await encodeSvg(lossy,false,1);
   assert.deepEqual(await nativeSvgData(editable),saved,'экспорт с редактированием восстанавливает рабочую границу');
   assert.ok(editable.length<=svg.length,'экспорт с редактированием выбирает меньшую запись');
-  assert.ok(/<path id="[^"]+" d="([^"]*)"/.exec(visual)![1].length<spot.d.length,'чистый SVG упрощает границу');
+  assert.ok(/<path d="([^"]+)"/.exec(visual)![1].length<spot.d.length,'чистый SVG упрощает границу');
   assert.equal(b.pts.length,61*3);
   const simple={...makeStroke(1,1,0,0,Float32Array.of(0,0,12,100,20,12,200,30,12),'#abcdef'),marker:true,opacity:.4};
   assert.deepEqual((await nativeSvgData(await encodeSvg({...page,objects:[simple]})))?.objects,[simple]);
@@ -126,6 +126,11 @@ test('копии одного растра с разными размерами,
     assert.equal(svg.split(source).length,2);assert.equal(svg.match(/<use /g)?.length,2);
     assert.match(svg,svgVersion==='1.1'?/xlink:href="#phaint-image-8"/:/ href="#phaint-image-8"/);
     assert.deepEqual(await nativeSvgData(svg),data);
+    const visual=await encodeSvg({...data,svgVersion},false);
+    assert.doesNotMatch(visual,/<!--phaint-(asset|end)-/);
+    assert.match(visual,/<symbol id="phaint-image-8"/);
+    assert.equal(visual.match(/href="#phaint-image-8"/g)?.length,2);
+    assert.match(visual,/mask="url\(#phaint-mask-1\)"/);
   }
   const backup=encodeData(data);assert.equal(backup.split(source).length,2);
   const raw=JSON.parse(backup);raw.objects.reverse();

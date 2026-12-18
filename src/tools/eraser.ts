@@ -37,7 +37,12 @@ export class EraserTool implements Tool {
   }
 
   move(samples: PenSample[]): void {
-    for (const s of samples) this.erase(this.app.view.toWorld(s.x,s.y));
+    for (const s of samples) {
+      const to=this.app.view.toWorld(s.x,s.y);
+      // Неподвижное перо и отрыв в той же точке не добавляют копии маски.
+      if (this.previous?.x===to.x && this.previous.y===to.y) continue;
+      this.erase(to);
+    }
   }
 
   private erase(to: Pt): void {
@@ -52,8 +57,8 @@ export class EraserTool implements Tool {
       if(isLocked(o)) continue;
       const original=o;
       if(o.kind==='stroke'&&(o.shape?.kind==='rectangle'||(o.shape?.kind==='arrow'||o.shape?.kind==='coordinates')&&o.shape.headType==='filled')){
-        // Сохраняем точные углы и заливку. Проход по пустой середине оставляет фигуру редактируемой.
-        if(o.shape.kind==='rectangle'&&!strokeIntersectsSweep(o,from,to,r))continue;
+        // При промахе внутри рамки сохраняем параметры фигуры и историю.
+        if(!strokeIntersectsSweep(o,from,to,r))continue;
         const bounds={minX:o.bbox.minX-o.ox,minY:o.bbox.minY-o.oy,maxX:o.bbox.maxX-o.ox,maxY:o.bbox.maxY-o.oy};
         o={kind:'vector',id:o.id,z:o.z,ox:o.ox,oy:o.oy,matrix:identity(),d:loopsToSvg(strokeLoops(o)),
           fill:o.color,stroke:'none',strokeWidth:0,fillRule:'nonzero',linecap:'round',linejoin:'round',opacity:1,

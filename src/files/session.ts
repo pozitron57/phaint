@@ -44,6 +44,7 @@ export class DocumentSession {
   lastWrite:LastFileWrite|null=null;
   private savedState: number;
   private savedGrid: string;
+  private lastTitle?:{name:string;dirty:boolean};
   private switching = false;
   private timer = 0;
   private due = 0;
@@ -81,7 +82,12 @@ export class DocumentSession {
   }
 
   get name(): string { return this.file?.name ?? t('file.untitled'); }
-  refreshTitle():void { this.app.platform.files.status(this.name, this.dirty); }
+  refreshTitle():void {
+    const {name,dirty}=this;
+    if(this.lastTitle?.name===name&&this.lastTitle.dirty===dirty)return;
+    this.app.platform.files.status(name,dirty);
+    this.lastTitle={name,dirty};
+  }
   get dirty(): boolean { return this.app.history.state !== this.savedState || this.gridKey() !== this.savedGrid; }
   private gridKey(): string { return `${this.app.settings.grid.enabled}:${this.app.settings.grid.step}:${!!this.app.settings.grid.save}`; }
 
@@ -308,8 +314,8 @@ export class DocumentSession {
     this.file = file;
     this.whiteBackground = whiteBackground;
     this.savedState = state; this.savedGrid = grid;
-    if (!this.dirty) await this.clearRecovery();
-    this.changed();
+    if (this.dirty) this.changed();
+    else await this.clearRecovery();
     await this.rememberFile(file,'save');
     this.app.hud.toast(this.dirty ? t('file.savedWithNewChanges') : t('file.saved', {name:file.name}));
     return true;
@@ -373,7 +379,7 @@ export class DocumentSession {
       const { view, settings } = this.app;
       // Сначала читаем и проверяем новый файл. При ошибке текущий рисунок остаётся на месте.
       const w=view.width/view.dpr,h=view.height/view.dpr;
-      const data=await this.process(t('file.openingFile'), async op=>{
+      const decode=(file:OpenFile)=>this.process(t('file.openingFile'), async op=>{
         let data:DocumentData;
         if(file.type==='pdf'){
           if(pdfMode==='originals')data=await openPdfObjects(file.bytes,settings.grid,w,h,op);
@@ -392,7 +398,18 @@ export class DocumentSession {
         await prepareObjects(data.objects,op.signal);
         return data;
       });
-      if (!recent&&!await this.canLeave()) return false;
+      let data:DocumentData|null=await decode(file);
+      if(!recent&&this.dirty){
+        if(!await this.canLeave())return false;
+        // Cmd+O мог открыть тот же файл, который мы только что сохранили.
+        // Новая ссылка получит и актуальную отметку для следующего Cmd+S.
+        const target={handle:file.handle,name:file.name};
+        if(!this.dirty&&workingFormat(file.name)&&api.read&&await api.changedOnDisk?.(target)){
+          data=null;
+          file=await api.read(target);
+          data=await decode(file);
+        }
+      }
       await this.clearRecovery();
       const ref = {handle:file.handle,name:file.name};
       this.replace(data, ref, false);

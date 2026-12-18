@@ -73,6 +73,13 @@ test('страницы PDF при смене версии SVG сохраняют
   for(const page of legacy.objects.filter(isPdfPage)){
     if(page.source.includes(' xlink:href='))assert.match(page.source,/<svg\b[^>]* xmlns:xlink="http:\/\/www\.w3\.org\/1999\/xlink"/);
   }
+  for(const [doc,svgVersion] of [[legacy,'2.0'],[restored,'1.1']] as const){
+    const {text}=await serializeSvg({...doc,objects:[doc.objects[0]],standalonePages:true,svgVersion},true);
+    const copy=await nativeSvgData(text);
+    assert.ok(copy&&!copy.pdf&&!isPdfPage(copy.objects[0]));
+    assert.match(text,svgVersion==='1.1'?/<use\b[^>]* xlink:href="#/:/<use\b[^>]* href="#/);
+    assert.doesNotMatch(text,svgVersion==='1.1'?/ href="/:/xlink:href/);
+  }
 });
 
 test('малые координаты PDF не склеиваются с предыдущим числом при сжатии SVG',()=>{

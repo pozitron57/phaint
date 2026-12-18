@@ -1,14 +1,25 @@
-// Одинаковый Deflate для палитр SVG и PDF. Бинарный модуль встроен только в
+// Общий Deflate для Phaint, SVGZ и палитр SVG/PDF. Бинарный модуль встроен только в
 // два Worker. При отказе WebAssembly остаётся штатный кодировщик платформы.
-import { initSync, isReady, zlib } from 'libdeflate-wasm';
+import { gzip, initSync, isReady, zlib } from 'libdeflate-wasm';
 
 let binary:Uint8Array<ArrayBuffer>|undefined;
 export function setImageCodec(bytes:Uint8Array<ArrayBuffer>):void {binary=bytes;}
 
-export function imageZlib(rows:Uint8Array):Uint8Array|undefined {
-  if(!binary||rows.length<4096||rows.length>16_016_000)return;
+function ready(length:number):boolean {
+  if(!binary||length<4096||length>16_016_000)return false;
+  if(!isReady())initSync(binary);
+  return true;
+}
+
+export async function svgGzip(blob:Blob):Promise<Uint8Array|undefined> {
   try{
-    if(!isReady())initSync(binary);
+    if(ready(blob.size))return gzip(new Uint8Array(await blob.arrayBuffer()),9);
+  }catch{binary=undefined;}
+}
+
+export function imageZlib(rows:Uint8Array):Uint8Array|undefined {
+  try{
+    if(!ready(rows.length))return;
     // Уровень 11 экономит ещё около 10 % на тексте. На больших растрах
     // ограничиваем время подбора совпадений.
     return zlib(rows,rows.length<=4_000_000?11:9);

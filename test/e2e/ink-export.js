@@ -64,7 +64,7 @@ await test.idle();await test.shot('strokes',{x:160,y:94,width:280,height:274});
 const nib=restored[1];
 app.selectTool('select');app.selection.show(nib);app.selection.width(1.25);
 const wider=app.doc.get(nib.id);
-assert(wider.pts.every((v,i)=>i%3===2?v===Math.fround(Math.max(.3,Math.min(240,nib.pts[i]*1.25))):v===nib.pts[i]),'правка толщины после открытия');
+assert(wider.pts.every((v,i)=>i%3===2?v===Math.fround(nib.pts[i]*1.25):v===nib.pts[i]),'правка толщины после открытия');
 app.undo();app.selectTool('eraser');app.settings.eraser.width=9;app.settings.eraser.original=false;
 const cross=view.toScreen(nib.ox+nib.pts[0],nib.oy+nib.pts[1]);
 await test.pen([[cross.x,cross.y,.5]]);

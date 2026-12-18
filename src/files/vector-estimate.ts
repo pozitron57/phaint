@@ -12,7 +12,6 @@ import { serializeSvg } from './svg-export.ts';
 import { encodeSvgz } from './svgz.ts';
 
 type Volume={plain:number;gzip:number};
-const measure=async(text:string):Promise<Volume>=>({plain:utf8Size(text),gzip:(await encodeSvgz(text)).length});
 
 // Берём по одному штриху из каждой группы по длине. Иначе несколько
 // длинных линий или точек могут сильно изменить прогноз при экспорте.
@@ -101,6 +100,10 @@ export class ExportEstimator {
 
   async vector(choice:ExportChoice):Promise<number>{
     const pdf=choice.format==='pdf';
+    // Коэффициенты для PDF получены с обычным gzip Chromium.
+    const measure=async(text:string):Promise<Volume>=>({
+      plain:utf8Size(text),gzip:(await encodeSvgz(text,pdf?'platform':'compact')).length,
+    });
     const options:SvgExportOptions=pdf?{...choice.pdf,editable:false,grid:'paths',vectorMasks:true}:choice.svg;
     const grid={...this.data.grid,save:choice.includeGrid};
     const {x,y,width,height}=exportSize({...this.data,grid});

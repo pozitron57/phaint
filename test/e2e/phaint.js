@@ -31,6 +31,8 @@ ctx.clearRect(0,0,900,450);ctx.drawImage(image,0,0);
 const restored=ctx.getImageData(0,0,900,450).data;
 assert(original.every((n,i)=>n===restored[i]),'каждый пиксель PNG');
 await draw(420);
+await choose({opens:[name],unsaved:['save']});
+assert(await app.files.open()&&app.doc.size===3&&!app.files.dirty,'Cmd+O того же файла показывает только что сохранённую версию');
 assert(await app.files.save()&&!app.files.dirty,'повторный Cmd+S не вызывает диалог');
 assert(await app.files.open(true)&&app.doc.size===3,'Cmd+R открывает .phaint');
 await choose({saves:['копия.svgz']});

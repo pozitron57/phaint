@@ -70,3 +70,18 @@ test('PDF-композиция сохраняет исходные потоки/
   }
   assert.equal(forms,2,'две непустые страницы вложены как векторные формы');assert.equal(images,1,'только исходный PNG');assert.ok(lines>70,'сетка длинного листа векторная');
 });
+test('длинный лист PDF разделяет общую картинку и не вкладывает стёртую страницу',async()=>{
+  const doc=await PDFDocument.create();
+  const png=await doc.embedPng('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==');
+  for(let i=0;i<3;i++)doc.addPage([100,100]).drawImage(png,{x:10*i,y:20,width:20,height:30});
+  const pages=[0,1,1,2].map((index,i)=>({
+    page:{index,transform:{a:1,b:0,c:0,d:-1,e:0,f:100}},x:0,y:i*100,width:100,height:100,
+    erasures:index===2?[[50,50,50,50,100]]:undefined,
+  }));
+  const request:PdfExportRequest={source:{name:'общий.pdf',data:base64(await doc.save())},layout:'sheet',bounds:{x:0,y:0,width:100,height:400},pages};
+  const result=await PDFDocument.load(await composePdf({request,overlays:[null]}));
+  const count=(type:string)=>result.context.enumerateIndirectObjects().filter(([,o])=>
+    o instanceof PDFRawStream&&o.dict.get(PDFName.of('Subtype'))===PDFName.of(type)).length;
+  assert.equal(count('Image'),1);
+  assert.equal(count('Form'),2,'повтор страницы ссылается на прежнюю форму, стёртая не добавляется');
+});

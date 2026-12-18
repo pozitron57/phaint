@@ -4,7 +4,7 @@ import { prepareExportImages } from './export-images.ts';
 import { vectorOptions } from './export-options.ts';
 import { utf8Size, type SvgResult } from './file-stats.ts';
 import { isPdfPage } from '../core/types.ts';
-import { SVG11_VERSION } from './svg-version.ts';
+import { DEFAULT_SVG_VERSION, pdfPageSvgVersion, SVG11_VERSION } from './svg-version.ts';
 
 export async function serializeSvg(data:DocumentData,editable:boolean):Promise<SvgResult> {
   // editable обозначает запись SVG-файла. Cmd+E отдельно отключает metadata.
@@ -12,15 +12,20 @@ export async function serializeSvg(data:DocumentData,editable:boolean):Promise<S
   if(editable&&data.pdf&&data.objects.some(o=>isPdfPage(o)&&o.kind==='image'))data=(await import('./pdf-svg.ts')).pdfVectorPages(data);
   if(editable&&data.pdf&&data.standalonePages){
     // Копирование одной страницы не вкладывает в буфер или SVG исходник со всеми страницами.
-    data={...data,pdf:undefined,objects:data.objects.map(o=>isPdfPage(o)?{...o,pdfPage:undefined}:o)};
+    const version=data.svgVersion??DEFAULT_SVG_VERSION;
+    data={...data,pdf:undefined,objects:data.objects.map(o=>isPdfPage(o)
+      ?{...o,pdfPage:undefined,source:o.kind==='svg'?pdfPageSvgVersion(o.source,version):o.source}:o)};
   }
   const options=data.exportOptions,minify=options?.svgo===true,{precision,tolerance}=vectorOptions(options);
   if(options||editable)data=await prepareExportImages(data);
   if(!minify&&(!editable||options?.editable!==false))return {text:await encodeSvg(data,editable,precision)};
-  const {head,underlay,body,prefix}=await svgArtwork(data,precision),artwork=head+body;
+  const {head,underlay,body,prefix}=await svgArtwork(data,precision,minify?'svgo':'export'),artwork=head+body;
+  // Временные id нужны SVGO для выбора внешних путей. Сравниваем и отдаём
+  // исходный вариант без них. Префикс заранее выбран вне вложенных SVG.
+  const temporaryId=new RegExp(`<path id="${prefix}[0-9]+" d=`,'g');
   // Только наш корневой <svg>. SVGO может свернуть пустой рисунок в <svg/>.
   // Белый фон и сетка добавляются под рисунок после оптимизации.
-  const finish=(svg:string)=>svg.replace(/<svg\b([^>]*?)(\/?)>/,(_,attrs:string,closed:string)=>{
+  const finish=(svg:string)=>(minify&&svg===artwork?svg.replace(temporaryId,'<path d='):svg).replace(/<svg\b([^>]*?)(\/?)>/,(_,attrs:string,closed:string)=>{
     // SVGO удаляет version="1.1" как значение по умолчанию.
     const version=data.svgVersion!=='2.0'&&!attrs.includes(SVG11_VERSION)?SVG11_VERSION:'';
     return `<svg${attrs}${version} data-phaint-step="${data.grid.step}">${underlay}${closed?'</svg>':''}`;

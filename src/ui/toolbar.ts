@@ -37,10 +37,10 @@ export class Toolbar {
       this.button('edit.pasteImage', 'image', 'action.edit.pasteImage'),
       this.button('color.menu', 'color', 'panel.color'),
       h('div', { class: 'tb-sep' }),
-      this.button('file.open', 'open', 'panel.openSvg'),
+      this.button('file.open', 'open', 'action.file.open'),
       this.button('file.save', 'save', 'action.file.save'),
       h('div', { class: 'tb-sep' }),
-      this.button('ui.brush', 'sliders', 'panel.brushSettings'),
+      this.button('ui.brush', 'sliders', 'action.ui.brush'),
       this.button('ui.background', 'grid', 'action.ui.background'),
       this.button('ui.shortcuts','keyboard','panel.settings'),
       h('div', { class: 'tb-sep' }),
@@ -78,6 +78,7 @@ export class Toolbar {
         }
       }
       else if (b.action.startsWith('tool.')) active=app.tool.id===b.action.slice(5);
+      else if (b.action==='file.save'&&app.selection?.objects.length) title=t('file.saveSelectionAs');
       else if (b.action === 'eraser.original') { active=app.settings.eraser.original;disabled=app.tool.id!=='eraser';b.el.classList.toggle('reserved',disabled);b.el.setAttribute('aria-pressed',String(active)); }
       else if (b.action === 'color.menu') b.el.style.color = app.currentColor;
       else if (b.action === 'style.dash') {
@@ -104,6 +105,7 @@ export class Toolbar {
         if(box)b.el.title+=` · ${t('action.tool.selectBox')} (${box})`;
       }
       if(['tool.line','tool.select'].includes(b.action)&&app.actions.hint('gesture.bezier'))b.el.title+=` · ${app.actions.hint('gesture.bezier')}+${t('toolbar.dragForBezierControlPoints')}`;
+      if(b.el.getAttribute('aria-label')!==title)b.el.setAttribute('aria-label',title);
     }
   }
 

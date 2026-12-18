@@ -76,6 +76,14 @@ const data=app.files.snapshot(),svg=await app.files.worker.run('svg',data),resto
 assert(restored.objects.length===4&&restored.objects.every(o=>o.shape.kind==='coordinates'),'SVG восстанавливает четыре редактируемых системы координат');
 assert(restored.objects.every((o,i)=>JSON.stringify(o.pts)===JSON.stringify(data.objects[i].pts)),'SVG сохраняет все оси после редактирования');
 
+// При заполненных головках переводим оси в контур только после касания краски.
+app.doc.replace([]);app.history.clear();tool('coordinates');app.settings.coordinates.headType='filled';
+await drag([240,180],[760,600]);const filled=last(),state=app.history.state;tool('eraser');
+await drag([500,390],[500,390]);
+assert(last()===filled&&app.history.state===state,'пустота между осями сохраняет параметры и историю');
+await drag([500,600],[500,600]);
+assert(last().kind==='vector'&&last().erasures?.length===1&&white(500,600)&&!white(240,390),'одно касание вырезает участок оси');
+test.key('KeyZ');assert(last()===filled,'одна отмена возвращает редактируемые оси');
 // У открытых головок ластик не видит выдуманную диагональ между наконечниками.
 app.doc.replace([]);app.history.clear();tool('coordinates');app.settings.coordinates.headType='open';app.settings.arrow.width=5;
 await drag([240,180],[760,600]);const axes=last();tool('eraser');app.settings.eraser.width=24;

@@ -114,6 +114,22 @@ await drag([ah.point.x,ah.point.y],[ah.point.x,ah.point.y-50]);assert(app.select
 tool('parabola');await drag([600,400],[1000,500]);assert(app.tool.pending&&app.doc.size===1,'парабола ждёт второго жеста');
 await drag([800,250],[800,210]);assert(app.doc.size===2&&last().shape.bend<0,'парабола фиксируется вторым жестом');
 await test.shot('curves');
+// При захвате за край ручки отсчитываем движение от касания, включая возврат к началу.
+tool('select');
+for(const o of [...app.doc.values()]){
+  const sine=o.shape.kind==='sine',name=sine?'length':'bend',state=app.history.state;
+  app.selection.show(o);
+  const {x,y}=app.selection.handles().find(h=>h.name===name).point;
+  const start=[x+2,y+2];
+  await drag(start,start);
+  assert(app.doc.get(o.id)===o&&app.history.state===state,'касание края ручки без движения: '+name);
+  pointer('pointerdown',...start);pointer('pointermove',x+26,y+26);
+  const changed=app.doc.get(o.id).shape;
+  const delta=sine?(changed.cycles-o.shape.cycles)*o.shape.period:changed.bend-o.shape.bend;
+  assert(Math.abs(delta-24)<.001,'ручка следует за пером без скачка: '+name);
+  pointer('pointerup',...start);
+  assert(app.doc.get(o.id)===o&&app.history.state===state,'возврат ручки сохраняет историю: '+name);
+}
 // Маркер: один контур не темнеет сам в себе; отдельные проходы усиливают цвет.
 await reset();tool('marker');app.settings.marker.color='#79ad65';app.settings.marker.width=48;
 await test.pen([[200,200,.2],[600,200,.8],[400,200,.4],[600,200,.7]],2);await test.idle();

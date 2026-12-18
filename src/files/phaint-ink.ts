@@ -15,7 +15,8 @@ const brushFields=new Set(['kind','color','brush','nibAngle','nibAspect','opacit
 function sharedBrush(item:Fields):boolean {
   return item.kind==='stroke'&&Object.keys(item).every(k=>{
     const v=item[k];
-    return brushFields.has(k)&&(v===undefined||typeof v==='number'||typeof v==='boolean'||typeof v==='string'&&v.length<=16);
+    // Сброшенные параметры (например, dash) JSON всё равно пропускает.
+    return v===undefined||brushFields.has(k)&&(typeof v==='number'||typeof v==='boolean'||typeof v==='string'&&v.length<=16);
   });
 }
 

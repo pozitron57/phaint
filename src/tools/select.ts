@@ -1,6 +1,7 @@
 // X и Alt+X: временная группа, рамка, перенос, размер, отражение, поворот, порядок и ручки фигур.
 import type { App } from '../app.ts';
 import type { Obj, StrokeObj } from '../core/types.ts';
+import { PEN_MIN, WIDTH_MIN } from '../core/brush.ts';
 import { makeStroke, isLocked, isMarker, strokeBBox } from '../core/types.ts';
 import { bboxUnion, matApply, matBBox, matInvert, matMul, type BBox, type Mat, type Pt } from '../core/geom.ts';
 import { around, rotation, transformObject } from '../core/transform.ts';
@@ -410,8 +411,12 @@ export class SelectTool implements Tool {
           this.applyStrokeDrag();return;
         }
       }
-      if(this.mode==='length')shape.cycles=Math.min(1000,Math.max(0,local.x/shape.period));
-      if(this.mode==='bend')shape.bend=local.y-shape.height/2;
+      if(this.mode==='length'||this.mode==='bend'){
+        const dx=p.x-a.x,dy=p.y-a.y;
+        if(this.mode==='length')shape.cycles=Math.min(1000,Math.max(0,shape.cycles+(inverse.a*dx+inverse.c*dy)/shape.period));
+        else shape.bend+=inverse.b*dx+inverse.d*dy;
+        if(shape.cycles===o.shape.cycles&&shape.bend===o.shape.bend){this.applyStrokeDrag();return;}
+      }
       if(this.mode==='axisX'||this.mode==='axisY'||this.mode==='axisNegX'||this.mode==='axisNegY'){
         // Сохраняем точку захвата, меняем только одну длину вдоль собственной оси.
         const before=matApply(inverse,a.x-o.ox,a.y-o.oy);
@@ -716,7 +721,16 @@ export class SelectTool implements Tool {
   }
   width(factor:number):void {
     this.replace(this.objects.map(o=>{
-      if(o.kind!=='stroke')return o;const pts=o.pts.slice();for(let i=2;i<pts.length;i+=3)pts[i]=Math.max(.3,Math.min(240,pts[i]*factor));
+      if(o.kind!=='stroke')return o;
+      const min=o.shape||o.marker?WIDTH_MIN:PEN_MIN,pts=o.pts.slice();
+      let changed=false;
+      for(let i=2;i<pts.length;i+=3){
+        // Тонкие связки пера и масштабированные штрихи могут уже выходить за пределы шкалы.
+        const w=pts[i];
+        pts[i]=factor<1?Math.min(w,Math.max(min,w*factor)):Math.max(w,Math.min(240,w*factor));
+        if(pts[i]!==w)changed=true;
+      }
+      if(!changed)return o;
       const n={...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color),...(o.dash?{dash:{...o.dash,length:o.dash.length*factor,gap:o.dash.gap*factor}}:{})};return o.shape?rebuildShape(n):withShapeBounds(n);
     }));
   }

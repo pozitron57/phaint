@@ -22,6 +22,10 @@ export class ImageText {
 
   constructor(app:App){this.app=app;}
   get busy():boolean{return this.processing!==null;}
+  get selectedImage():ImageObj|undefined {
+    const objects=this.app.selection?.objects,image=objects?.[0];
+    return objects?.length===1 && image?.kind==='image' && !isPdfPage(image)?image:undefined;
+  }
 
   cancel():boolean{return this.processing?.cancel()??false;}
   documentChanged():void {
@@ -33,8 +37,8 @@ export class ImageText {
     if(this.busy || app.input.blocked || app.files.busy || app.clipboard.busy ||
       document.activeElement?.closest('input,textarea,select,[contenteditable],dialog'))return;
     app.input.finishCurrent();
-    const objects=app.selection?.objects,image=objects?.[0];
-    if(objects?.length!==1 || image?.kind!=='image' || isPdfPage(image)){
+    const image=this.selectedImage;
+    if(!image){
       app.hud.toast(t('file.selectImageForOcr'));return;
     }
     const processing=this.processing=new FileProcessing(t('file.recognizingText'),t('file.textRecognition'));

@@ -249,7 +249,7 @@ export function chooseExport(data:DocumentData,selected:number,settings:ExportCh
       const originalPages=f==='pdf'&&pdfPages>0&&draft.pdf.layout==='pages',gridIncluded=exportHasGrid(draft,data.grid.enabled,pdfPages);
       ({width,height}=gridIncluded?withGrid:withoutGrid);
       includeGrid.disabled=!data.grid.enabled||originalPages;includeGrid.checked=gridIncluded;gridLabel.style.opacity=includeGrid.disabled?'.5':'';
-      includeGrid.title=originalPages?t('export.gridUnavailableForPages'):!data.grid.enabled?t('export.theGridIsHiddenPressGOnThe'):'';
+      gridLabel.title=originalPages?t('export.gridUnavailableForPages'):!data.grid.enabled?t('export.showGridFirst'):'';
       widthSlider.max=widthNumber.max=String(rasterWidthLimit(width,height));
       svgRow.hidden=f!=='svg';versionRow.hidden=svgOnly||f!=='svg';pdfLayout.label.hidden=f!=='pdf'||!pdfPages;
       backgroundLabel.hidden=f!=='svg';

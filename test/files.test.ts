@@ -11,6 +11,18 @@ import { strokeLoops } from '../src/core/shapes.ts';
 import { Doc } from '../src/core/doc.ts';
 import { History } from '../src/core/history.ts';
 import { atomicWrite, WriteQueue } from '../electron/storage.ts';
+import { base64, fromBase64 } from '../src/files/binary.ts';
+
+test('Base64: смещение, все значения байта, неполные тройки и неверный ввод',()=>{
+  const raw=Uint8Array.from({length:8200},(_,i)=>i);
+  for(const n of [0,1,2,256,8193,8194,8195]){
+    const bytes=raw.subarray(3,n+3),encoded=Buffer.from(bytes).toString('base64');
+    assert.equal(base64(bytes),encoded);
+    assert.deepEqual(fromBase64(encoded),bytes);
+  }
+  assert.throws(()=>fromBase64('A'));
+  assert.throws(()=>fromBase64('AA!A'));
+});
 
 const fixture = (): DocumentData => ({
   objects: [makeStroke(3, 5, -132.25, 1e6, Float32Array.of(0, 0, 0.33, 12.1, -9.3, 2.27, 40, 0, 5), '#3f6fb5')],
@@ -74,6 +86,13 @@ test('SVG: внешние правки имеют приоритет перед 
   assert.equal(await nativeSvgData(svg.replace('fill="#3f6fb5"', 'fill="#ff0000"')), null);
   assert.equal(await nativeSvgData(svg.replace(/<metadata[\s\S]*?<\/metadata>\n/, '')), null);
   assert.equal(await nativeSvgData('<svg xmlns="http://www.w3.org/2000/svg"/>'), null);
+});
+
+test('SVG: вложения восстанавливаются по id независимо от порядка слоёв',async()=>{
+  const objects=Array.from({length:400},(_,i)=>makeSvg(i+1,400-i,i,10,50,40,
+    `<svg xmlns="http://www.w3.org/2000/svg"><!--подпись--><text>Текст ${i}</text></svg>`));
+  const data={...fixture(),objects};
+  assert.deepEqual(await nativeSvgData(await encodeSvg(data)),data);
 });
 
 test('SVG: пустой рисунок и встроенный сторонний вектор остаются читаемыми', async () => {
