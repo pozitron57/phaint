@@ -8,7 +8,7 @@ import { prepareExportImages } from './export-images.ts';
 import { utf8Size } from './file-stats.ts';
 import { encodeSvgz,decodeSvgz } from './svgz.ts';
 import { encodePhaint,decodePhaint } from './phaint.ts';
-import { phaintPng } from './phaint-png.ts';
+import { cachedPhaintPng, phaintPng, type PhaintPngCache } from './phaint-png.ts';
 import { setImageCodec } from './image-zlib.ts';
 import { inkSamplePaths } from './ink-sample.ts';
 import { ExportEstimator } from './vector-estimate.ts';
@@ -59,10 +59,11 @@ async function run(id: number, kind: string, data: unknown, stream = false): Pro
       self.postMessage({id,result});return;
     }
     if(kind==='phaint'||kind==='svgz'){
-      const doc=data as DocumentData;
+      const {pngCache,...doc}=data as DocumentData & {pngCache?:PhaintPngCache};
       const svg=kind==='svgz'?await serializeSvg(doc,true):undefined;
-      const bytes=svg?await encodeSvgz(svg.text):await encodePhaint(doc,phaintPng);
-      self.postMessage({id,result:{bytes,processing:svg?.processing}},{transfer:[bytes.buffer]});return;
+      const png=pngCache?cachedPhaintPng(pngCache):undefined;
+      const bytes=svg?await encodeSvgz(svg.text):await encodePhaint(doc,png??phaintPng);
+      self.postMessage({id,result:{bytes,processing:svg?.processing,pngCache:png?.cache}},{transfer:[bytes.buffer]});return;
     }
     if(kind==='pdf-pages'){
       const {readPdfArtwork}=await import('./pdf-svg.ts');

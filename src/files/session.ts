@@ -5,6 +5,7 @@ import { t } from '../core/language.ts';
 import type { App } from '../app.ts';
 import type { ExportFormats, FileRef, OpenFile, RecoveryFile } from './api.ts';
 import type { DocumentData } from './codec.ts';
+import type { PhaintPngCache } from './phaint-png.ts';
 import { DocumentWorker } from './worker-client.ts';
 import { FileProcessing } from './processing.ts';
 import { abortable, checkCancelled, isCancelled } from '../core/cancel.ts';
@@ -29,6 +30,7 @@ export class DocumentSession {
   readonly worker = new DocumentWorker();
   file: FileRef | null = null;
   private savedBytes?:number;
+  private pngCache:PhaintPngCache=new Map();
   private whiteBackground = false;
   private exportFormats: ExportFormats = {};
   private exportTargets: Partial<Record<keyof ExportFormats, FileRef>> = {};
@@ -324,8 +326,11 @@ export class DocumentSession {
     const api = this.app.platform.files;
     const format=workingFormat(file.name);
     if(format==='phaint'||format==='svgz'){
-      const {bytes,processing}=await op.worker.run<{bytes:Uint8Array;processing?:FileWriteStats['processing']}>(format,data,op.signal);
+      const request=format==='phaint'?{...data,pngCache:this.pngCache}:data;
+      const {bytes,processing,pngCache}=await op.worker.run<{bytes:Uint8Array;processing?:FileWriteStats['processing'];pngCache?:PhaintPngCache}>(format,request,op.signal);
       op.seal();await api.writeBinary(file,bytes);
+      // До успешной записи прежний кэш остаётся пригодным даже при отмене Worker.
+      if(pngCache)this.pngCache=pngCache;
       return {bytes:bytes.byteLength,processing};
     }
     if (api.beginWrite) {
@@ -523,6 +528,7 @@ export class DocumentSession {
       this.app.view.restore(data.view);
       this.file = file;
       this.savedBytes=undefined;
+      this.pngCache=new Map();
       this.savedState = recovered ? -1 : this.app.history.state;
       this.savedGrid = this.gridKey();
       this.app.doc.replace(data.objects);

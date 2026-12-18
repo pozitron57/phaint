@@ -3,10 +3,11 @@
 // После чтения остальное приложение по-прежнему получает обычный PNG.
 import { zlibSync } from 'fflate';
 import { t } from '../core/language.ts';
+import { base64 } from './binary.ts';
 import { crc32,pngRows,readPng } from './png-compression.ts';
 import type { PhaintPngCodec } from './phaint.ts';
 
-const LIMIT=8*1024*1024;
+const LIMIT=8*1024*1024,MIN_PNG=8192;
 function invalid():never {throw new Error(t('error.pngDamaged'));}
 function dimensions(bytes:Uint8Array) {
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
@@ -44,7 +45,7 @@ async function decode(webp:Uint8Array,w:number,h:number,channels:number):Promise
 
 export const phaintPng:PhaintPngCodec={
   async pack(png){
-    if(png.length<8192||typeof OffscreenCanvas==='undefined')return;
+    if(png.length<MIN_PNG||typeof OffscreenCanvas==='undefined')return;
     const {w,h,channels}=dimensions(png);
     if(png.length>w*h)return;
     const {raw,replace,compressed}=await pngRows(png,true);
@@ -79,3 +80,35 @@ export const phaintPng:PhaintPngCodec={
     return png;
   },
 };
+
+// Снимок для следующей записи в том же окне. Blob неизменяем и пересылается
+// между разными Worker без передачи владения. Не держим объекты холста и строки PNG.
+export type PhaintPngCache=ReadonlyMap<string,Blob>;
+const CACHE_BYTES=16*1024*1024,CACHE_ENTRIES=256;
+
+export function cachedPhaintPng(previous:PhaintPngCache,codec:PhaintPngCodec=phaintPng) {
+  const cache=new Map<string,Blob>();
+  let remaining=CACHE_BYTES;
+  // encodePhaint проверяет бюджет файла до pack и передаёт каждый источник один раз.
+  // В новый снимок попадут только блоки текущего документа, прошедшие проверку пикселей.
+  const pack:PhaintPngCodec['pack']=async png=>{
+    if(png.length<MIN_PNG||png.length>LIMIT)return;
+    const input=png.buffer instanceof ArrayBuffer
+      ?new Uint8Array(png.buffer,png.byteOffset,png.byteLength):new Uint8Array(png);
+    // В ключ входят и вспомогательные блоки (профиль цвета, DPI и т. п.).
+    const key=base64(new Uint8Array(await crypto.subtle.digest('SHA-256',input)));
+    let blob=previous.get(key),packed:Uint8Array|undefined;
+    if(blob){
+      try{packed=new Uint8Array(await blob.arrayBuffer());}
+      catch{blob=undefined;} // Недоступный Blob можно получить заново из PNG.
+    }
+    packed??=await codec.pack(png);
+    if(!packed?.length||packed.length>=png.length)return;
+    if(cache.size<CACHE_ENTRIES&&packed.length<=remaining){
+      cache.set(key,blob??new Blob([packed.slice()]));
+      remaining-=packed.length;
+    }
+    return packed;
+  };
+  return {cache,pack,unpack:codec.unpack};
+}

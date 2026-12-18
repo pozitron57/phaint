@@ -23,7 +23,32 @@ const packed=await bytes(name);
 assert(app.files.lastWrite.bytes===packed.length&&new TextDecoder().decode(packed.slice(0,6))==='PHAINT','размер и сигнатура');
 assert(new DataView(packed.buffer,packed.byteOffset).getUint16(6,true)===2,'новый документ имеет версию 2');
 assert(new TextDecoder('latin1').decode(packed).includes('WEBPVP8L'),'использован WebP Lossless');
+// Новый Worker на каждое сохранение, кэш принадлежит окну. При отмене не теряем
+// ни последний записанный файл, ни проверенный wp1 для очередной попытки.
+const cache=app.files.pngCache;
+assert(cache.size===1,'после успешной записи сохранён один проверенный wp1');
+await draw(410);
+const post=Worker.prototype.postMessage;
+let shared=false;
+Worker.prototype.postMessage=function(message,...rest){
+  const result=post.call(this,message,...rest);
+  if(message.kind==='phaint'){
+    shared=message.data.pngCache===cache;
+    queueMicrotask(()=>test.key('Escape'));
+  }
+  return result;
+};
+try{assert(!await app.files.save()&&shared&&app.files.dirty,'прервана повторная запись с кэшем');}
+finally{Worker.prototype.postMessage=post;}
+assert(app.files.pngCache===cache&&app.files.lastWrite.bytes===packed.length,'отмена сохранила кэш');
+const unchanged=await bytes(name);
+assert(unchanged.length===packed.length&&unchanged.every((v,i)=>v===packed[i]),'файл сохранился после отмены');
+app.undo();
+assert(await app.files.save(),'повторная запись после отмены');
+const repeated=await bytes(name);
+assert(repeated.length===packed.length&&repeated.every((v,i)=>v===packed[i]),'повторная запись с кэшем совпадает побайтно');
 await open(name);
+assert(!app.files.pngCache.size,'при смене документа прежний кэш удалён');
 const ink=()=>app.doc.get(stroke.id).pts;
 assert(ink().length===stroke.pts.length&&ink().every((n,i)=>Object.is(n,stroke.pts[i])),'точное восстановление пера');
 const image=new Image();image.src=[...app.doc.values()].find(o=>o.kind==='image').source;await image.decode();
