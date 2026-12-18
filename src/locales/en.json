@@ -460,6 +460,7 @@
     "hud.toolInk": "{tool}. Color {color}. {pattern}",
     "keyboard.current": "Current shortcuts",
     "keyboard.draft": "Draft",
+    "keyboard.nudge": "Nudge selection {direction}",
     "keyboard.modifiers": "Modifiers",
     "keyboard.plain": "No modifiers",
     "keyboard.gestures": "Gestures",

@@ -460,6 +460,7 @@
     "hud.toolInk": "{tool}. Цвет {color}. {pattern}",
     "keyboard.current": "Текущие клавиши",
     "keyboard.draft": "Черновик",
+    "keyboard.nudge": "Сдвинуть выделение {direction}",
     "keyboard.modifiers": "Модификаторы",
     "keyboard.plain": "Без модификаторов",
     "keyboard.gestures": "Жесты",

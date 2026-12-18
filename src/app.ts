@@ -599,13 +599,9 @@ export class App {
       if (!control && !special) return;
       if (control && !e.metaKey && !e.ctrlKey && /^(Arrow|Home|End|Page|Space|Enter)/.test(e.code)) return;
     }
-    const direction=(id:string)=>/^view\.(left|right|up|down)$/.test(id);
-    const exact=this.actions.match(e),selectedDirection=this.selection?.objects.length&&this.actions.match(e,direction,true);
-    // С выделением Cmd+стрелки ускоряют перенос. Без него прежний поворот вида
-    // сохраняется. Явно переназначенное пользователем сочетание всегда приоритетно.
-    const defaultRotation=exact?.startsWith('view.rotate')&&!Object.hasOwn(this.settings.keys,exact);
-    let handled=selectedDirection&&(!exact||direction(exact)||defaultRotation)
-      ?this.actions.handle(e,direction,true):this.actions.handle(e,id=>!this.input.drawing||!id.startsWith('arrowHead.'));
+    const direction=this.selection?.objects.length&&this.actions.selectionDirection(e);
+    let handled=direction?this.actions.run(direction,e)
+      :this.actions.handle(e,id=>!this.input.drawing||!id.startsWith('arrowHead.'));
     // Настраиваемые клавиши цвета/толщины работают и с удерживаемыми модификаторами
     // геометрии. Более точное сочетание (например, вся палитра) имеет приоритет.
     if(!handled&&(this.input.drawing||this.tool.id==='select'||this.tool.pending)){

@@ -24,7 +24,9 @@ Choose your language, press **D** and draw your first line with a pen or mouse. 
 | **⌘S** | Save the drawing. New drawings default to **.phaint**. If anything is selected, only the selection is saved in a separate SVG or SVGZ. Press **Esc** first to save the whole drawing. |
 | **⌘E** | Export the selection or the whole drawing as SVG, SVGZ, PDF, PNG or JPG. |
 
-In **⌘, → Keyboard map**, choose modifiers to see their shortcuts. The map includes unsaved changes. Click **Gestures** for the current tool or pick another tool from the list. Click a gesture to see how it works.
+In **⌘, → Keyboard map**, choose modifiers to see their shortcuts. The map reflects your selection and unsaved key assignments. For example, by default **⌘→** moves a selection two grid cells to the right. With nothing selected, it rotates the view.
+
+Click **Gestures** for the current tool or pick another tool from the list. Click a gesture to see how it works.
 
 ## Tools
 

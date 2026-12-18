@@ -50,4 +50,25 @@ await test.frames();await test.shot('gestures');
 q('.keyboard-gestures').click();assert(!map.hidden&&q('.keyboard-layer').value==='Shift+Cmd','возврат к выбранной комбинации');
 q('.shortcut-close').click();
 assert(app.actions.hint('tool.line')==='L'&&app.tool.id==='line','предпросмотр не изменил назначения и инструмент');
+// В обоих режимах X стандартные ⌘← и ⌘→ двигают выделение. Без него поворачивают вид.
+await test.pen([[240,270,.5],[380,340,.5]],2);
+app.selectTool('select','box');app.selection.selectAll();
+const commandLayer=async()=>{
+  app.shortcuts.show();q('[data-section="keyboard"]').click();
+  change(q('.keyboard-layer'),'Cmd');await q('.keyboard-zoom img').decode();
+};
+await commandLayer();
+assert(q('.keyboard-tool').value==='tool.selectBox','Учитывается режим рамки');
+assert(q('.keyboard-combos [data-binding="view.right"]')?.textContent==='⌘→Сдвинуть выделение вправо'&&!q('.keyboard-combos [data-binding="view.rotateCw"]'),'С выделением на ⌘→ виден сдвиг');
+q('.keyboard-combos [data-binding="view.right"]').scrollIntoView({block:'center'});
+await test.frames();await test.shot('map-selection');
+change(q('.settings-language select'),'en');
+assert(q('.keyboard-combos [data-binding="view.right"]')?.textContent==='⌘→Nudge selection right','Предпросмотр перевода учитывает выделение');
+q('.shortcut-close').click();
+const first=app.selection.selected,angle=app.view.angle;
+test.key('ArrowRight',{metaKey:true});app.selection.finishNudge();
+assert(app.selection.selected.ox>first.ox&&app.view.angle===angle,'Фактическое действие ⌘→ соответствует подсказке');
+app.selection.show(null);await commandLayer();
+assert(q('.keyboard-combos [data-binding="view.rotateCw"] strong')?.textContent==='⌘→','В том же режиме без выделения на ⌘→ виден поворот');
+q('.shortcut-close').click();
 return {ok:true,width:innerWidth,height:innerHeight};

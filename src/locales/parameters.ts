@@ -1,6 +1,7 @@
 // Имена данных, которые приложение передаёт в сообщения. Порядок слов задаёт переводчик.
 export const parameters={
   'action.moveSelection':['direction'],
+  'keyboard.nudge':['direction'],
   'action.rotateClockwise':['degrees'],
   'action.rotateCounterclockwise':['degrees'],
   'clipboard.copied':['count'],

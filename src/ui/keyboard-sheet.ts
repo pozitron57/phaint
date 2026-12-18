@@ -2,7 +2,7 @@
 // жесты выбираются по контекстам из того же реестра, что и при проверке конфликтов.
 import type { App } from '../app.ts';
 import { registerActions } from '../actions-list.ts';
-import { Actions, comboLabel, MODIFIERS, normalizeCombo, type ActionDef } from '../core/actions.ts';
+import { Actions, comboLabel, MODIFIERS, normalizeCombo, viewDirection, type ActionDef } from '../core/actions.ts';
 import { translator, type Language } from '../core/language.ts';
 import { h } from './dom.ts';
 import { groups, keycaps } from './keyboard-layout.ts';
@@ -23,16 +23,28 @@ export function toolGestures(id:string,actions:ActionDef[]):ActionDef[] {
 
 /** В одной строке раскладки для каждой комбинации есть только одна команда.
  * Удерживаемые модификаторы зависят от инструмента и показываются в списке жестов. */
-export function keyboardLayers(defs:ActionDef[],draft:Bindings):Map<string,Map<string,string>> {
+export function keyboardLayers(actions:Actions,hasSelection=false):Map<string,Map<string,string>> {
   const layers=new Map<string,Map<string,string>>([['',new Map()]]);
+  const defs=actions.list();
+  const steps=hasSelection?defs.filter(d=>d.contexts?.includes('selection.keys')).flatMap(d=>actions.keysOf(d.id)):[];
+  const set=(mods:string,code:string,id:string)=>{
+    if(!layers.has(mods))layers.set(mods,new Map());
+    layers.get(mods)!.set(code,id);
+  };
+  const nudge=(code:string,mods:string[])=>{
+    const id=actions.selectionDirection({code,ctrlKey:mods.includes('Ctrl'),altKey:mods.includes('Alt'),
+      shiftKey:mods.includes('Shift'),metaKey:mods.includes('Cmd')});
+    if(id)set(MODIFIERS.filter(m=>mods.includes(m)).join('+'),code,id);
+  };
   for(const def of defs){
     if(def.kind==='modifier')continue;
-    for(const key of draft[def.id]??def.keys){
+    for(const key of actions.keysOf(def.id)){
       const parts=normalizeCombo(key).split('+'),code=parts.pop()!;
       if(MODIFIERS.includes(code))continue;
-      const mods=parts.join('+');
-      if(!layers.has(mods))layers.set(mods,new Map());
-      layers.get(mods)!.set(code,def.id);
+      set(parts.join('+'),code,def.id);
+      if(hasSelection&&def.id.startsWith('view.rotate'))nudge(code,parts);
+      // Направление само может быть сочетанием, например Ctrl+U.
+      if(viewDirection(def.id))for(const step of steps)nudge(code,parts.concat(step.split('+')));
     }
   }
   return layers;
@@ -61,7 +73,11 @@ export function keyboardSheet(app:App) {
     registerActions(app,actions,t);
     actions.setOverrides(draft);
     const defs=actions.list(),titles=new Map(defs.map(d=>[d.id,d.title]));
-    const layers=keyboardLayers(defs,draft);
+    const hasSelection=!!app.selection?.objects.length;
+    const layers=keyboardLayers(actions,hasSelection);
+    if(hasSelection)for(const dir of ['left','right','up','down'] as const){
+      titles.set('view.'+dir,t('keyboard.nudge',{direction:t(`action.${dir}`)}));
+    }
     const label=(key:string)=>comboLabel(key,t);
     const join=(keys:string[])=>keys.length?keys.map(label).join(' / '):t('settings.unassigned');
     const keys=(id:string)=>join(actions.keysOf(id));

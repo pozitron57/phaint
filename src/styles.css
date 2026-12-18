@@ -549,7 +549,8 @@ input[type='range'] {
 .keyboard-zoom[aria-pressed=false] img { height:100%; object-fit:contain; }
 .keyboard-zoom[aria-pressed=true] { width:max-content; min-width:100%; cursor:zoom-out; }
 .keyboard-zoom[aria-pressed=true] img { width:auto; min-width:100%; }
-.keyboard-legend { overflow-wrap:anywhere; padding:0 6px; font-size:12px; }
+/* Оставляем место справа под всплывающую полосу прокрутки macOS. */
+.keyboard-legend { overflow-wrap:anywhere; padding:0 14px 0 6px; font-size:12px; }
 .keyboard-legend h3 { margin:10px 0 4px; font-size:13px; font-weight:650; }
 .keyboard-columns,.keyboard-combos { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 18px; }
 .keyboard-combos { padding:4px 0; }

@@ -11,8 +11,14 @@ import {keyboardLayers, toolGestures} from '../src/ui/keyboard-sheet.ts';
 const actions=new Actions();
 registerActions({actions} as App);
 const defs=actions.list();
+function layersFor(draft:Record<string,string[]>,selected=false){
+  const preview=new Actions();
+  for(const d of defs)preview.register(d);
+  preview.setOverrides(draft);
+  return keyboardLayers(preview,selected);
+}
 test('схема клавиатуры не подставляет стандартную клавишу поверх черновика',()=>{
-  const layers=keyboardLayers(defs,{
+  const layers=layersFor({
     'tool.ellipse':['Shift+Cmd+KeyU','Ctrl+NumpadAdd'], 'tool.pen':[], 'tool.eraser':['KeyD'],
     'gesture.pan':['Ctrl+Alt'],'view.zoomIn':['Equal'],
   });
@@ -25,6 +31,26 @@ test('схема клавиатуры не подставляет стандар
   assert(!layers.get('Shift+Cmd')?.has('KeyE'));
   assert(![...layers.values()].some(layer=>[...layer.values()].includes('tool.pen')));
   assert.deepEqual(actions.keysOf('tool.ellipse'),['KeyO']);
+});
+test('с выделением стандартный поворот уступает сдвигу, а явные назначения сохраняют приоритет',()=>{
+  assert.equal(layersFor({}).get('Cmd')?.get('ArrowLeft'),'view.rotateCcw');
+  const selected=layersFor({},true);
+  for(const mods of ['Cmd','Shift','Alt','Ctrl'])assert.equal(selected.get(mods)?.get('ArrowLeft'),'view.left');
+  const custom=layersFor({
+    'view.rotateCcw':['Cmd+ArrowLeft'],'view.right':['KeyU'],'gesture.nudgeFast':['Shift+Ctrl'],
+    'tool.ellipse':['Shift+Ctrl+KeyU'],
+  },true);
+  assert.equal(custom.get('Cmd')?.get('ArrowLeft'),'view.rotateCcw');
+  assert.equal(custom.get('Cmd')?.get('ArrowRight'),'view.rotateCw');
+  assert.equal(custom.get('Ctrl')?.get('KeyU'),'view.right');
+  assert.equal(custom.get('Ctrl+Shift')?.get('KeyU'),'tool.ellipse');
+  assert.equal(custom.get('Ctrl+Shift')?.get('ArrowUp'),'view.up');
+  assert.equal(custom.get('Shift')?.has('ArrowUp'),false);
+  const chord=layersFor({'view.left':['Ctrl+KeyU'],'view.right':['Alt+KeyU']},true);
+  assert.equal(chord.get('Ctrl+Shift')?.get('KeyU'),'view.left');
+  assert.equal(chord.get('Alt+Cmd')?.get('KeyU'),'view.right');
+  assert.equal(chord.get('Cmd')?.get('ArrowLeft'),'view.rotateCcw');
+  assert.equal(chord.get('Shift')?.has('KeyU'),false);
 });
 test('у каждого жеста есть контекст, одинаковые модификаторы в разных инструментах не смешиваются',()=>{
   const gestures=(id:string)=>toolGestures('tool.'+id,defs).map(d=>d.id);

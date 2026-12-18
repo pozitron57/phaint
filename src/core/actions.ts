@@ -18,6 +18,8 @@ export interface ActionDef {
   run: (key?:KeyLike) => void;
 }
 
+export const viewDirection=(id:string)=>/^view\.(left|right|up|down)$/.test(id);
+
 export interface KeyLike {
   code: string;
   ctrlKey: boolean;
@@ -179,20 +181,28 @@ export class Actions {
     }return best;
   }
 
+  /** С выделением стандартный поворот по Cmd+стрелке уступает сдвигу.
+   * Явные назначения сохраняют приоритет и на холсте, и в схеме клавиатуры. */
+  selectionDirection(e:KeyLike):string|undefined {
+    const exact=this.match(e);
+    if(exact&&viewDirection(exact))return exact;
+    if(exact&&(!exact.startsWith('view.rotate')||Object.hasOwn(this.overrides,exact)))return;
+    return this.match(e,viewDirection,true);
+  }
+
   /** Подпись первого хоткея действия или пустая строка. */
   hint(id: string): string {
     const keys = this.keysOf(id);
     return keys.length ? comboLabel(keys[0]) : '';
   }
 
-  run(id: string): boolean {
+  run(id: string, key?:KeyLike): boolean {
     const def = this.defs.get(id);
     if (!def || (def.kind&&def.kind!=='action')) return false;
-    def.run();
+    if(!key?.repeat||def.repeat)def.run(key);
     return true;
   }
 
-  /** Обработать нажатие. true — сочетание занято действием (событие нужно погасить). */
   private index():void {
     if (!this.byCombo) {
       this.byCombo = new Map();
@@ -202,11 +212,9 @@ export class Actions {
       }
     }
   }
+  /** Обработать нажатие. true — сочетание занято действием (событие нужно погасить). */
   handle(e: KeyLike,allowed?:(id:string)=>boolean,ignoreExtraModifiers=false): boolean {
     const id = this.match(e,allowed,ignoreExtraModifiers);
-    if (!id) return false;
-    const def = this.defs.get(id);
-    if (def && (!e.repeat || def.repeat)) def.run(e);
-    return true;
+    return !!id&&this.run(id,e);
   }
 }
