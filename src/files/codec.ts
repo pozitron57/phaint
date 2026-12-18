@@ -81,9 +81,9 @@ function storedObjects(objects:Obj[]):Obj[] {
 }
 
 /** Первый экземпляр задаёт id общих пикселей. Размер, матрица и маска принадлежат каждой копии. */
-function sharedImages(objects:Obj[]):Map<string,ImageObj> {
+function sharedImages(objects:Obj[],omitPdf=false):Map<string,ImageObj> {
   const first=new Map<string,ImageObj>(),shared=new Map<string,ImageObj>();
-  for(const o of objects)if(o.kind==='image'){
+  for(const o of objects)if(o.kind==='image'&&!(omitPdf&&o.pdfPage)){
     const owner=first.get(o.source);
     if(owner)shared.set(o.source,owner);
     else first.set(o.source,o);
@@ -130,7 +130,7 @@ function packedAxes(objects:Obj[]):Map<number,string> {
 /** В .phaint все оси, включая маркеры и фигуры, пишутся в общий двоичный блок.
  * В описании остаётся число троек. Никаких промежуточных строк base64 для них. */
 export function phaintManifest(data:DocumentData) {
-  return documentFields(data,false,'phaint-','binary');
+  return documentFields(data,false,'phaint-','binary',sharedImages(data.objects,true));
 }
 
 function metadataJson(...args:Parameters<typeof documentFields>):string {
@@ -167,6 +167,7 @@ function documentFields(data:DocumentData,references:boolean,vectorPrefix:string
       }
       return {...fields,...path};
     }
+    if(axes==='binary'&&o.kind==='image'&&o.pdfPage)return {...fields,source:undefined};
     const owner=o.kind==='image'?images.get(o.source):undefined;
     if(!references&&owner&&owner.id!==o.id){
       version=Math.max(version,17);
@@ -198,7 +199,7 @@ export function decodeData(text: string): DocumentData {
 }
 
 /** Единая проверка восстановленных полей SVG, резервной копии и .phaint. */
-export function readDocument(raw:Record<string,unknown>):DocumentData {
+export function readDocument(raw:Record<string,unknown>,pdfReferences=false):DocumentData {
   const version = raw.version;
   if (typeof version!=='number'||!Number.isInteger(version)||version<1||version>20) throw new Error(t('error.documentVersion'));
   if (!Array.isArray(raw.objects) || raw.objects.length > 500000) throw new Error(t('error.objectList'));
@@ -302,7 +303,9 @@ export function readDocument(raw:Record<string,unknown>):DocumentData {
         ...(o.erasures===undefined?{}:{erasures:marks(o.erasures)})};
       return clipped({...vector,bbox:matBBox(objectMatrix(vector),bounds)});
     }
-    const source=o.kind==='image'&&version>=17&&o.imageRef!==undefined?images.get(finite(o.imageRef,1,Number.MAX_SAFE_INTEGER-1)):o.source;
+    // У ссылки .phaint v3 миниатюру подготовит PDF.js до показа документа.
+    const fromPdf=pdfReferences&&o.kind==='image'&&o.pdfPage!==undefined&&o.source===undefined&&o.imageRef===undefined;
+    const source=fromPdf?'':o.kind==='image'&&version>=17&&o.imageRef!==undefined?images.get(finite(o.imageRef,1,Number.MAX_SAFE_INTEGER-1)):o.source;
     if ((o.kind === 'svg' || o.kind === 'image') && typeof source === 'string' && source.length <= MAX_FILE_BYTES) {
       const width=finite(o.width,0.001,1e9), height=finite(o.height,0.001,1e9);
       const pageRef=<T extends SvgObj|ImageObj>(value:T):T=>{
@@ -313,7 +316,7 @@ export function readDocument(raw:Record<string,unknown>):DocumentData {
       };
       let media:SvgObj|ImageObj;
       if(o.kind==='image') {
-        if(!validatedImages.has(source)){
+        if(!fromPdf&&!validatedImages.has(source)){
           if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(source))throw new Error(t('error.image'));
           validatedImages.add(source);
         }

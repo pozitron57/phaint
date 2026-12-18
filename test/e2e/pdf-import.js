@@ -52,6 +52,22 @@ app.selectTool('eraser',false);app.settings.eraser.width=24;app.settings.eraser.
 await draw(130*k,110*k,130*k,110*k);assert(pages.every(p=>app.doc.get(p.id)===p),'выключенный режим защищает страницы');assert(!app.doc.get(notes[0].id),'ластик стирает пометки');app.undo();
 app.settings.eraser.original=true;await draw(130*k,110*k,130*k,110*k);assert(app.doc.get(pages[0].id).erasures?.length===1,'одно касание оставило одну маску на странице');app.undo();
 app.selectTool('select',false);app.selection.selectAll();assert(app.selection.objects.length===7,'Cmd+A выбирает страницы и пометки');app.selection.show(null);
+// В .phaint v3 миниатюры не записываются. Проверяем оригинал, пометки и вывод до и после.
+const visibleBefore=await app.files.worker.run('svg', {...app.files.snapshot(),exportOptions:{editable:false}});
+const beforeSource=pages[0].source;
+await choices({saves:['подложки.phaint']});assert(await app.files.save(true),'сохранение подложек в .phaint');
+assert(pages[0].source===beforeSource,'запись не меняет живую подложку');
+await choices({opens:['подложки.phaint']});assert(await app.files.open(),'повторное открытие .phaint с PDF');
+const reloaded=app.files.snapshot(),restoredPage=reloaded.objects.find(o=>o.pdfPage?.index===0);
+assert(reloaded.pdf.data===sourceBase64&&restoredPage.source===beforeSource,'исходный PDF и миниатюра побайтно совпадают');
+assert(JSON.stringify(restoredPage.pdfPage)===JSON.stringify(pages[0].pdfPage)&&restoredPage.width===pages[0].width&&restoredPage.height===pages[0].height,'сохранены размеры и матрица');
+assert(reloaded.objects.filter(o=>o.kind==='stroke').length===notes.length,'пометки остались отдельными штрихами');
+assert(visibleBefore===await app.files.worker.run('svg',{...reloaded,exportOptions:{editable:false}}),'точное совпадение векторного экспорта');
+assert(await app.files.save(),'повторная запись');
+const packed=await readBytes('подложки.phaint'),header=new DataView(packed.buffer,packed.byteOffset);
+assert(header.getUint16(6,true)===3&&packed.length===24+header.getUint32(16,true)+sourceBytes.length+32,'единственное вложение v3 — исходный PDF');
+const second=await app.files.worker.run('open-phaint',packed);
+assert(second.objects.filter(o=>o.pdfPage&&o.source==='').length===3,'все три страницы восстановятся из PDF');
 await choices({saves:['1889p.svg']});assert(await app.files.save(true),'рабочий SVG с PDF');
 let svg=await read('1889p.svg'),data=await app.files.worker.run('native',svg);
 assert(data.pdf.data===sourceBase64&&data.objects.filter(o=>o.pdfPage).length===3&&data.objects.filter(o=>o.kind==='stroke').length===4,'SVG хранит оригинал и все пометки');
@@ -209,4 +225,11 @@ const sampleColor=editedPage.getContext('2d').getImageData(380,140,1,1).data;
 assert(sampleColor[0]>245&&sampleColor[1]>245&&sampleColor[2]>245,'удалённые пиксели не вернулись при экспорте PDF');
 await editedPdf.loadingTask.destroy();outputs.objects=edited;
 assert(!(await native.testFiles('errors')).length,'нет ошибок');
+// Контрольная сумма верна, но номер страницы отсутствует в самом PDF.
+const invalid={...second,objects:second.objects.map(o=>o.pdfPage?{...o,pdfPage:{...o.pdfPage,index:999}}:o)};
+const invalidFile=await app.files.worker.run('phaint',invalid),generation=app.files.generation;
+await native.testFiles('prepareBytes',{name:'неверная-страница.phaint',bytes:invalidFile.bytes});
+await choices({opens:['неверная-страница.phaint']});
+assert(!await app.files.open()&&app.files.generation===generation,'ошибка ссылки не заменила открытый документ');
+assert((await native.testFiles('errors')).some(s=>s.includes('Не найдена исходная страница PDF')),'сообщение о неверной странице');
 return {ok:true,outputs,png:[png.naturalWidth,png.naturalHeight],svgBytes,svgErrors};

@@ -79,7 +79,7 @@ export class ExportEstimator {
     const images=new Set<string>();
     for(const o of data.objects){
       if(o.kind==='stroke')points+=o.pts.length/3;
-      else if(o.kind==='image'&&!images.has(o.source)){images.add(o.source);size+=o.source.length;}
+      else if(o.kind==='image'&&!o.pdfPage&&!images.has(o.source)){images.add(o.source);size+=o.source.length;}
       else if(o.kind==='svg')size+=o.source.length*.4;
       else if(o.kind==='vector')size+=o.d.length*.45;
     }

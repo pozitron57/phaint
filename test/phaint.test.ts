@@ -78,6 +78,20 @@ test('.phaint: картинка хранится один раз, PDF, SVG, ве
   assert.deepEqual(await decodePhaint(await encodePhaint(paper)),paper);
 });
 
+test('.phaint v3: у подложек общая ссылка на PDF, обычная картинка с теми же пикселями независима',async()=>{
+  const pdf={name:'задачи.pdf',data:btoa('%PDF-1.6\n%\x80\xff')};
+  const background={...image,id:3,z:3,pdfPage:{index:2,transform:identity()},erasures:[[0,2,12,5,4]],
+    clip:[{x:0,y:0},{x:20,y:0},{x:20,y:60},{x:0,y:60}]};
+  const data=decodeData(encodeData({...page,pdf,objects:[background,image,{...background,id:4,z:4},{...image,id:5,z:5},stroke]}));
+  const file=Buffer.from(await encodePhaint(data));
+  assert.equal(file.readUInt16LE(6),3);
+  assert.deepEqual(file.subarray(HEADER+file.readUInt32LE(16),-32),Buffer.concat([Buffer.from(png,'base64'),Buffer.from(pdf.data,'base64')]));
+  const copy=await decodePhaint(file);
+  assert.deepEqual(copy,{...data,objects:data.objects.map(o=>o.kind==='image'&&o.pdfPage?{...o,source:''}:o)});
+  assert.deepEqual(Buffer.from(await encodePhaint(copy)),file);
+  await assert.rejects(encodePhaint({...data,pdf:undefined}));
+});
+
 test('.phaint: упаковка только для PNG и только при выигрыше, ошибки не меняют оригинал',async()=>{
   const data={...page,objects:[image,{...image,id:3,z:3},{...image,id:4,z:4,source:'data:image/jpeg;base64,AP/a'},
     {...image,id:5,z:5,source:'data:image/webp;base64,UkYB'}]};

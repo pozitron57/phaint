@@ -390,6 +390,10 @@ export class DocumentSession {
         }else if(file.type==='image')data=await openImage(file.bytes,file.mime,settings.grid,w,h,op.signal);
         else if(file.type==='phaint'){
           data=await op.worker.run<DocumentData>('open-phaint',file.bytes,op.signal);
+          if(data.pdf&&data.objects.some(o=>o.kind==='image'&&o.pdfPage&&!o.source)){
+            const {restorePdfThumbnails}=await import('./pdf-render.ts');
+            await restorePdfThumbnails(data,text=>op.update(text),op.signal);
+          }
           await sanitizeSvgObjects(data.objects,op.signal);
         }else{
           const text=file.type==='svgz'?await op.worker.run<string>('open-svgz',file.bytes,op.signal):file.text;

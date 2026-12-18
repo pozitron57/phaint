@@ -34,31 +34,60 @@ export async function renderPage(pdf:PDFDocumentProxy,index:number,density:numbe
   task.onContinue=(continueRender:()=>void)=>{const resume=()=>{if(signal?.aborted)return;if(pause())setTimeout(resume,100);else continueRender();};resume();};
   try{await abortable(task.promise,signal);return canvas;}catch(error){canvas.width=canvas.height=1;throw error;}finally{signal?.removeEventListener('abort',abort);page.cleanup();}
 }
+/** До показа документа проверяем ссылки по исходному PDF. Миниатюры первого
+ * кадра занимают до 16 Мп вместе и до 1 Мп на страницу. При копировании страницы
+ * рендерим её один раз. Для видимых страниц PdfView отдельно уточнит чёткость. */
+async function previews(pdf:PDFDocumentProxy,progress:(text:string)=>void,signal?:AbortSignal,indices?:Set<number>) {
+  if(pdf.numPages>500)throw new Error(t('error.pdfPageLimit'));
+  const pages=[];
+  for(const index of indices??Array.from({length:pdf.numPages},(_,i)=>i)){
+    if(index>=pdf.numPages)throw new Error(t('error.pdfMissingPage'));
+    await cancellationPoint(signal);
+    const page=await abortable(pdf.getPage(index+1),signal),v=page.getViewport({scale:4/3});
+    if(![v.width,v.height].every(n=>Number.isFinite(n)&&n>0&&n<1e7))throw new Error(t('error.pdfPageSize'));
+    pages.push({index,v,source:''});
+  }
+  if(!pages.length)throw new Error(t('error.pdfEmpty'));
+  const density=Math.min(1,Math.sqrt(16000000/pages.reduce((sum,{v})=>sum+v.width*v.height,0)));
+  for(const [i,page] of pages.entries()){
+    await cancellationPoint(signal);
+    progress(t('pdf.openProgress',{page:i+1,total:pages.length}));
+    const {index,v}=page;
+    const canvas=await renderPage(pdf,index,Math.min(density,Math.sqrt(1000000/(v.width*v.height))),undefined,signal);
+    try{page.source=canvas.toDataURL('image/png');}
+    finally{canvas.width=canvas.height=1;}
+  }
+  return pages;
+}
+
+export async function restorePdfThumbnails(data:DocumentData,progress:(text:string)=>void,signal?:AbortSignal):Promise<void> {
+  const indices=new Set<number>();
+  for(const o of data.objects)if(o.kind==='image'&&o.pdfPage&&!o.source)indices.add(o.pdfPage.index);
+  if(!data.pdf||!indices.size)return;
+  const pdf=await loadPdf(data.pdf,signal);
+  try{
+    const pages=await previews(pdf,progress,signal,indices);
+    const sources=new Map(pages.map(page=>[page.index,page]));
+    data.objects=data.objects.map(o=>{
+      if(o.kind!=='image'||!o.pdfPage||o.source)return o;
+      const {v,source}=sources.get(o.pdfPage.index)!;
+      if(Math.abs(o.width-v.width)>.001||Math.abs(o.height-v.height)>.001)throw new Error(t('error.pdfPageSize'));
+      return {...o,source};
+    });
+  }finally{await pdf.loadingTask.destroy();}
+}
+
 export async function openPdf(bytes:Uint8Array,name:string,grid:GridSettings,screenWidth:number,screenHeight:number,progress:(text:string)=>void,signal?:AbortSignal):Promise<DocumentData> {
   const source={data:base64(bytes),name},pdf=await loadPdf(source,signal);
   try{
-    if(pdf.numPages>500)throw new Error(t('error.pdfPageLimit'));
-    const geometry=[];
-    for(let i=0;i<pdf.numPages;i++){
-      await cancellationPoint(signal);
-      const page=await abortable(pdf.getPage(i+1),signal),v=page.getViewport({scale:4/3});
-      if(![v.width,v.height].every(n=>Number.isFinite(n)&&n>0&&n<1e7))throw new Error(t('error.pdfPageSize'));
-      geometry.push(v);
-    }
-    // Все миниатюры вместе занимают до 16 Мп; высокая чёткость подгружается только
-    // для видимых страниц, без сотен больших декодированных изображений в памяти.
-    const density=Math.min(1,Math.sqrt(16000000/geometry.reduce((sum,v)=>sum+v.width*v.height,0)));
-    if(!geometry.length)throw new Error(t('error.pdfEmpty'));
-    const {scale,view}=importFit(Math.max(...geometry.map(v=>v.width)),screenWidth,screenHeight);
+    const pages=await previews(pdf,progress,signal);
+    const {scale,view}=importFit(Math.max(...pages.map(({v})=>v.width)),screenWidth,screenHeight);
     const objects=[];let y=0;
-    for(let i=0;i<geometry.length;i++){
-      await cancellationPoint(signal);
-      progress(t('pdf.openProgress', {page:i+1, total:geometry.length}));
-      const v=geometry[i],canvas=await renderPage(pdf,i,Math.min(density,Math.sqrt(1000000/(v.width*v.height))),undefined,signal);
+    for(const {index:i,v,source:preview} of pages){
       const [a,b,c,d,e,f]=v.transform;
-      const image={...makeImage(i+1,i+1,0,0,v.width,v.height,canvas.toDataURL('image/png')),pdfPage:{index:i,transform:{a,b,c,d,e,f}}};
+      const image={...makeImage(i+1,i+1,0,0,v.width,v.height,preview),pdfPage:{index:i,transform:{a,b,c,d,e,f}}};
       objects.push(transformObject(image,{a:scale,b:0,c:0,d:scale,e:0,f:y},false));
-      canvas.width=canvas.height=1;y+=v.height*scale+48;
+      y+=v.height*scale+48;
     }
     return {objects,pdf:source,grid:{...grid},baseScale:1,view};
   }finally{await pdf.loadingTask.destroy();}
