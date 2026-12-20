@@ -76,7 +76,7 @@ Drag over the part of a line you want to erase. **Z** restores everything erased
 
 Drag from one endpoint to the other. Hold **Shift** to constrain the angle to 15° increments. To move one end later, select the line with **X** and drag the orange square at that end.
 
-To connect two rectangles drawn with **R**, hover over the midpoint of one side and drag to the midpoint of a side on the other rectangle. A yellow dot marks the snap point. You can also snap to the top, bottom, left or right edge of a circle or ellipse drawn with **O**. This works for lines and arrows, including when you drag an endpoint with **X**. By default, holding **Option** turns snapping off.
+To connect two rectangles drawn with **R**, drag from the midpoint of one side to the midpoint of a side on the other rectangle. In **L** and **A**, the yellow dot stays hidden while you hover. Pause for 0.2 seconds while drawing to see where the endpoint snaps. You can also snap to the top, bottom, left or right edge of a circle or ellipse drawn with **O**. Snapping also works when you drag an endpoint with **X**. By default, holding **Option** turns snapping off.
 
 ### Arrow — A
 

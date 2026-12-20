@@ -44,6 +44,7 @@ test.key('KeyO');await drag(481,282,538,279);
 check(last(),480,280,60,60,'радиус блока полторы клетки');
 await box(520,400,40,80);await line(540,280,540,400);
 await line(640,320,720,320);
+assert(!await hover(722,296,720,300),'L не подсвечивает середину стороны клетки при наведении');
 test.key('KeyR');
 assert(await hover(722,296,720,300),'жёлтая точка первого угла до касания');
 assert(!await hover(722,290,720,300),'за пределами пятой части клетки остаётся узел');
@@ -81,6 +82,7 @@ test.key('KeyO');await drag(482,560,537,562);check(last(),480,560,40,40,'пре�
 test.key('KeyA');await drag(477,217,541,283);
 check(last(),480,220,60,60,'края блока доступны и при выключенных серединах клеток');
 app.settings.snapToCellCenters=true;
+assert(!await hover(582,583,580,580),'A не подсвечивает центр клетки при наведении');
 test.key('KeyO');assert(await hover(582,583,580,580),'подсказка центра клетки для окружности');
 await drag(582,583,601,581);check(last(),580,580,20,20,'окружность в одну клетку');
 app.settings.snapToCellMidpoints=true;

@@ -53,13 +53,13 @@ export class ShapeTool implements Tool {
     return this.isLine?lineTarget(doc,p,settings,view.scale):cellTarget(p,settings);
   }
   private refreshGuide(sample?:PenSample):void {
-    if(!usesCellTargets(this.id)||this.start||this.showControls)return;
+    // До касания подсвечиваем только первый угол R и центр O. В L/A ищем привязку при рисовании.
+    if(this.start||(this.id!=='rectangle'&&this.id!=='ellipse'))return;
     const {input,settings,view}=this.app,hover=input.hoverPoint;
     // После отпускания клавиши в последнем отсчёте пера ещё может оставаться старый модификатор.
     const snap=hover&&gridSnap(settings.snapToGrid,input.held('gesture.grid',sample))&&
-      !input.held('gesture.select',sample)&&!input.held('gesture.selectionBox',sample)&&
-      !(this.isLine&&input.held('gesture.bezier',sample));
-    const point=snap?this.target(view.toWorld(hover.x,hover.y)):undefined;
+      !input.held('gesture.select',sample)&&!input.held('gesture.selectionBox',sample);
+    const point=snap?cellTarget(view.toWorld(hover.x,hover.y),settings):undefined;
     if(point?.x===this.snapGuide?.x&&point?.y===this.snapGuide?.y)return;
     this.snapGuide=point;
     this.app.renderer.setLive(point?this.draw:null);
