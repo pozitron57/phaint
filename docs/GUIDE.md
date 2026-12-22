@@ -36,7 +36,9 @@ With snapping enabled, the first point snaps immediately. In **L, A, O, R, C**, 
 
 Press **X** and drag an object to move it, or drag from an empty spot to select several objects. To start a box on an object or handle, press **Option+X**, release the keys and drag. The box selects everything fully inside it. Press **X** to move the selection.
 
-In any drawing tool, hold **⌘** before touching an object to switch to **X** and move it immediately. In **X**, **⌘-click** adds or removes one object. **⌘+Option-drag** starts a box anywhere. If the box fully encloses any selected objects, it removes them from the selection. Otherwise it adds the enclosed objects. **⌘A** selects everything, **Esc** clears the selection.
+In any drawing tool, hold **⌘** before touching an object to switch to **X** and move it immediately. If you move a single object while using the pen **D**, you can resume writing as soon as you lift the pen. Clicking without moving, dragging a group or drawing a selection box keeps **X** active.
+
+In **X**, **⌘-click** adds or removes one object. **⌘+Option-drag** starts a box anywhere. If the box fully encloses any selected objects, it removes them from the selection. Otherwise it adds the enclosed objects. **⌘A** selects everything, **Esc** clears the selection.
 
 Drag inside the box to move the selection. **Option** releases shapes and images from snapping and enables grid snapping for imported SVG objects. To see the colored handles on a shape, select it on its own.
 

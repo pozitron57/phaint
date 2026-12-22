@@ -59,12 +59,17 @@ for(const id of ['pen','select']){
   pointer('pointerdown',250,220,{metaKey:true});
   pointer('pointermove',251,220,{metaKey:true});
   assert(app.doc.get(firstLine.id).ox===firstLine.ox+1&&app.doc.get(firstLine.id).pts===firstLine.pts,'Cmd переносит с конца линии при первом движении из '+id);
-  pointer('pointerup',251,220);app.undo();
-  app.selection.show(firstLine);
+  pointer('pointerup',251,220);
+  assert(app.tool.id===id,'после переноса одного объекта снова активен '+id);
+  app.undo();tool('select');app.selection.show(firstLine);
   const corner=app.selection.handles().find(h=>h.corner===0).point;
   pointer('pointerdown',corner.x,corner.y,boxKeys);pointer('pointermove',501,390);pointer('pointerup',501,390);
   assert(!app.selection.objects.length&&app.doc.get(firstLine.id)===firstLine,'рамка с ручки снимает выделение и сохраняет геометрию');
 }
+tool('pen');await drag([200,180],[500,280],{metaKey:true});
+assert(app.selection?.selected===firstLine&&app.selection.objects.length===1,'Cmd-рамка из ручки оставляет X даже с одним объектом');
+tool('pen');pointer('pointerdown',250,220,{metaKey:true});pointer('pointermove',300,270);pointer('pointerup',250,220);
+assert(app.selection?.selected===firstLine&&app.history.state===selectionState,'возврат на место сохраняет выделение без переноса');
 tool('pen');await drag([805,503],[200,180],boxKeys);
 assert(app.tool.id==='select'&&app.selection.objects.length===2&&app.selection.objects.includes(secondLine)&&app.history.state===selectionState,'Cmd+Alt из ручки сразу строит рамку с объекта');
 tool('pen');test.key('AltLeft');test.key('KeyX',{altKey:true});upKey('KeyX');upKey('AltLeft');

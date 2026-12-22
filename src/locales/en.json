@@ -406,7 +406,7 @@
     "help.gesture.pivotFree": "Disable pivot snapping to the selection box.",
     "help.gesture.resizeCenter": "Hold while dragging a corner handle.",
     "help.gesture.rotate": "Hold while dragging the rotation handle.",
-    "help.gesture.select": "Touch an object with a drawing tool to select it. Move the pointer to drag it in the same gesture.",
+    "help.gesture.select": "Tap an object to select it or drag it to move it. If you move a single object while using the pen, the pen becomes active again when you lift it. A box selection stays active.",
     "help.gesture.selectionBox": "Drag from an object, handle or empty space. The box removes any selected objects fully inside it. If all enclosed objects are unselected, it adds them.",
     "help.gesture.zoom": "Hold the modifier and scroll. Trackpad pinch also works.",
     "help.gestureModifiers": "Gesture modifiers",

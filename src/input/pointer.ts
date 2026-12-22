@@ -2,6 +2,7 @@
 //   pointer events → активный инструмент (со всеми промежуточными отсчётами между кадрами);
 //   wheel → прокрутка холста, с Ctrl или щипком — масштаб.
 import type { App } from '../app.ts';
+import type { Obj } from '../core/types.ts';
 import type { PenSample } from '../tools/tool.ts';
 import { heldCombo, modifierName } from '../core/actions.ts';
 
@@ -29,6 +30,8 @@ export class PointerInput {
   private el: HTMLElement;
   private active = -1;
   private contactMask=1;
+  /** Объект, взятый из ручки D при касании. У рамки выбор появится только при отрыве. */
+  private penDrag?:Obj;
   /** Ctrl зажат физически. Щипок на трекпаде приходит как wheel с ctrlKey, но без клавиши. */
   private ctrlDown = false;
   private pressed=new Set<string>();
@@ -115,12 +118,13 @@ export class PointerInput {
     if (this.active !== -1) {
       if (e.pointerId !== this.active) return;
       // Новый контакт того же пера: предыдущий отрыв мог не дойти от драйвера.
-      this.finish(true);
+      this.endContact();
     }
     e.preventDefault();
     this.clearHover();
     // Отпускание модификатора не меняет инструмент и не прерывает перетаскивание.
-    const startingSelection=!this.panReady&&this.app.tool.id!=='select'&&(box||(select&&this.app.tool.id!=='space'));
+    const tool=this.app.tool.id;
+    const startingSelection=!this.panReady&&tool!=='select'&&(box||(select&&tool!=='space'));
     if(startingSelection)this.app.selectTool('select');
     this.contactMask=e.button===2?2:1;
     this.position={x:e.clientX,y:e.clientY};
@@ -144,7 +148,11 @@ export class PointerInput {
     this.rateStart = e.timeStamp;
     const r = this.el.getBoundingClientRect();
     const sample=this.sample(e,r.left,r.top);
-    if(startingSelection)this.app.selection!.begin(sample,true);else this.app.tool.begin(sample);
+    if(startingSelection){
+      const selection=this.app.selection!;
+      selection.begin(sample,true);
+      if(tool==='pen'&&selection.objects.length===1)this.penDrag=selection.objects[0];
+    }else this.app.tool.begin(sample);
     this.app.onDrawing(true);
   };
 
@@ -177,7 +185,7 @@ export class PointerInput {
     }
     if (!(e.buttons & this.contactMask)) {
       // Перо уже над планшетом: завершаем по последней контактной точке, без линии к курсору.
-      this.finish(true);
+      this.endContact();
       return;
     }
     if (this.panning) {
@@ -224,8 +232,17 @@ export class PointerInput {
     }
     // Потеря захвата/контакта — завершение, а не команда удалить уже написанное.
     // Координаты служебных событий (часто 0,0) выше намеренно не принимаются.
-    this.finish(true);
+    this.endContact();
   };
+
+  private endContact():void {
+    const original=this.penDrag;
+    this.finish(true);
+    if(!original)return;
+    // При клике или возврате в тот же узел сетки сохраняем X и выделение.
+    const current=this.app.selection?.selected;
+    if(current?.id===original.id&&(current.ox!==original.ox||current.oy!==original.oy))this.app.selectTool('pen');
+  }
 
   private pan(e: PointerEvent): void {
     this.app.view.panBy(e.clientX - this.panX, e.clientY - this.panY);
@@ -243,6 +260,7 @@ export class PointerInput {
     if (this.active === -1) return;
     const id = this.active;
     this.active = -1;
+    this.penDrag=undefined;
     this.drawing = false;
     if (!this.panning) {
       if (commit) this.app.tool.end();

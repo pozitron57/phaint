@@ -114,7 +114,21 @@ await drag([350,400],[450,400]);assert(byId(marker.id),'пустота внут�
 await drag([300,100],[300,300]);assert(app.doc.size===0,'быстрый проход удаляет весь штрих маркера');
 test.key('KeyZ');assert(app.doc.size===1&&byId(marker.id)===marker,'Undo возвращает исходный маркер целиком');
 
-// Cmd+касание переводит ручку/ластик в обычный X. Отпускание Cmd не сбрасывает выбор.
+// После прямого переноса из D следующее касание снова пишет.
+await reset();tool('pen');await test.pen([[220,220,.4],[340,220,.7],[460,220,.5]]);
+const ink=last();
+test.key('MetaLeft');pointer('pointerdown',340,220);pointer('pointermove',360,260);keyup('MetaLeft');
+assert(app.tool.id==='select'&&app.input.drawing,'отпускание Cmd не прерывает перенос из ручки');
+pointer('pointerup',400,300);
+assert(app.tool.id==='pen'&&app.doc.size===1&&close(byId(ink.id).oy,ink.oy+80),'отрыв возвращает ручку и учитывает последнюю точку');
+await test.pen([[560,300,.4],[610,340,.7],[680,250,.5]]);
+assert(app.doc.size===2&&last().brush==='round'&&last().color===ink.color,'следующий штрих пишется той же ручкой');
+await test.idle();await test.shot('pen-after-move');
+app.selectAll();app.selection.groupSelection();tool('pen');
+await drag([400,300],[440,320],{metaKey:true});
+assert(app.selection?.objects.length===2&&close(byId(ink.id).oy,ink.oy+100),'перенос постоянной группы оставляет X');
+
+// Cmd+тап переводит ручку/ластик в обычный X. Отпускание Cmd не сбрасывает выбор.
 await reset();tool('line');await drag([220,220],[560,220]);const line=last();tool('pen');
 test.key('MetaLeft');assert(live.style.cursor==='pointer','Cmd показывает курсор pointer');
 await drag([350,220],[350,220]);assert(app.tool.id==='select'&&app.selection.selected.id===line.id&&app.doc.size===1,'Cmd+тап выбирает без штриха ручки');
