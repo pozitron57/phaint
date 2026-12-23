@@ -1,7 +1,7 @@
 // Выдвижные панели настроек рядом с панелью инструментов: «Кисть» и «Фон и сетка».
 // Панель не закрывается при рисовании: можно крутить ползунок и сразу пробовать штрих.
 import { t, type LabelKey } from '../core/language.ts';
-import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_CALLIGRAPHY, DEFAULT_PREDICTION, NIB_MIN_RATIO, thinRatio, setThinRatio } from '../core/brush.ts';
+import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_CALLIGRAPHY, DEFAULT_PREDICTION, PEN_CURVE_LIMIT, NIB_MIN_RATIO, thinRatio, setThinRatio } from '../core/brush.ts';
 import type { App } from '../app.ts';
 import { isMarker } from '../core/types.ts';
 import { rebuildShape, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
@@ -215,7 +215,7 @@ export function brushPanel(app:App):Panel {
   p.section('action.tool.pen',()=>app.tool.id==='pen',()=>{
     const pen=app.settings.pen, fixed=()=>pen.pressure===0;
     p.control(penRangeControl(()=>pen,()=>app.ink.color,changed),()=>app.tool.id==='pen');
-    p.slider('panel.penHardness',-1,1,.02,()=>pen.curve,v=>{pen.curve=v;changed();},()=>'',fixed,['panel.soft','panel.hard']);
+    p.slider('panel.penHardness',-PEN_CURVE_LIMIT,PEN_CURVE_LIMIT,.02,()=>pen.curve,v=>{pen.curve=v;changed();},()=>'',fixed,['panel.soft','panel.hard']);
     p.slider('panel.smoothing',0,1,.01,()=>pen.smoothing,v=>{pen.smoothing=v;changed();},percent);
     p.slider('panel.endTaper',0,1,.01,()=>pen.taper,v=>{pen.taper=v;changed();},percent,fixed);
     p.slider('panel.thinFastStrokes',0,1,.01,()=>pen.speed,v=>{pen.speed=v;changed();},percent,fixed);

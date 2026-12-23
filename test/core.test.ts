@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Actions, comboLabel, comboOf, normalizeCombo } from '../src/core/actions.ts';
-import { type PenSettings, PEN_MIN, PEN_MAX, penRange, setPenRange, penWidth, stepPenRange, stepWidth } from '../src/core/brush.ts';
+import { type PenSettings, PEN_MIN, PEN_MAX, PEN_CURVE_LIMIT, penRange, setPenRange, penWidth, stepPenRange, stepWidth } from '../src/core/brush.ts';
 import { Doc } from '../src/core/doc.ts';
 import { PointFilter } from '../src/core/filter.ts';
 import { History } from '../src/core/history.ts';
@@ -79,14 +79,15 @@ test('контур: острый угол рвёт ленту, совпадаю�
 
 test('толщина: нажатие и скорость', () => {
   const range = {min: 2, max: 10};
-  for (const curve of [-1, -.7, 0, .7, 1]) {
+  for (const curve of [-PEN_CURVE_LIMIT, -1, -.7, 0, .7, 1, PEN_CURVE_LIMIT]) {
     assert.equal(penWidth(range, curve, 0), range.min);
     assert.equal(penWidth(range, curve, 1), range.max);
     let previous = 0;
     for (let i = 0; i <= 100; i++) {
       const width = penWidth(range, curve, i/100);
       const fast = penWidth(range, curve, i/100, 1, 3000);
-      assert.ok(width > previous && fast >= range.min && fast <= width);
+      assert.ok(width >= previous && fast >= range.min && fast <= width);
+      if (i > 10 && i <= 90) assert.ok(width > previous);
       previous = width;
     }
   }
@@ -94,6 +95,28 @@ test('толщина: нажатие и скорость', () => {
   assert.ok(penWidth(range, -.7, .5) > 6 && penWidth(range, .7, .5) < 6);
   assert.equal(penWidth(range, 0, .5, 1, 3000), 3.6);
   assert.equal(penWidth({min: 4, max: 4}, 1, .9, 1, 3000), 4);
+});
+
+test('жёсткость D: при любом положении доступны обе толщины, в середине отклик линейный', () => {
+  const range = {min: 1.54, max: 6.6};
+  const steps = PEN_CURVE_LIMIT * 50;
+  for (let i = -steps; i <= steps; i++) {
+    const curve = i / 50;
+    assert.equal(penWidth(range, curve, Math.fround(.1)), range.min);
+    assert.equal(penWidth(range, curve, Math.fround(.9)), range.max);
+    if (i > -steps) assert.ok(penWidth(range, curve, .5) < penWidth(range, (i-1)/50, .5));
+  }
+  assert.ok(Math.abs(penWidth(range, 0, .3) - 2.805) < 1e-9);
+  assert.ok(Math.abs(penWidth(range, 0, .7) - 5.335) < 1e-9);
+  assert.ok(penWidth(range, -PEN_CURVE_LIMIT, .2) > 4.5);
+  assert.ok(penWidth(range, PEN_CURVE_LIMIT, .8) < 3.6);
+  for (const dir of [-1, 1]) {
+    const s = mergeSettings({version:17,pen:{curve:3*dir},fountain:{curve:3*dir},calligraphy:{curve:3*dir}});
+    assert.equal(s.pen.curve, PEN_CURVE_LIMIT*dir);
+    assert.equal(s.fountain.curve, dir);
+    assert.equal(s.calligraphy.curve, dir);
+    assert.deepEqual(mergeSettings(s), s);
+  }
 });
 
 test('границы толщины ручки: старые настройки, независимость, одинаковые значения и крайние размеры', () => {

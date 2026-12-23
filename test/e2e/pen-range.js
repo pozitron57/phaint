@@ -29,11 +29,11 @@ const shot = async name => {
   await test.shot(name, {x:Math.floor(x)-6,y:Math.floor(y)-6,width:Math.ceil(width)+12,height:Math.ceil(height)+8});
 };
 const center = el => {const r = el.getBoundingClientRect();return r.left+r.width/2;};
-const drag = (from, to, end='pointerup') => {
+const drag = (from, to, end='pointerup', target=track) => {
   for (const [type,x] of [['pointerdown',from],['pointermove',to],[end,to]]) {
-    (type === 'pointerdown'?track:window).dispatchEvent(new PointerEvent(type,{
+    (type === 'pointerdown'?target:window).dispatchEvent(new PointerEvent(type,{
       pointerId:71,pointerType:'pen',button:0,buttons:type===end?0:1,clientX:x,
-      clientY:track.getBoundingClientRect().top+(type==='pointerdown'?10:200),bubbles:true,cancelable:true
+      clientY:target.getBoundingClientRect().top+(type==='pointerdown'?10:200),bubbles:true,cancelable:true
     }));
   }
 };
@@ -119,4 +119,23 @@ await app.flushSettings();
 const reset = await app.platform.loadSettings();
 assert(reset.pen.width===3.7 && reset.pen.curve===.82 && !reset.input.predict,'Сброс ручки сохранён в профиле');
 await shot('defaults');
-return {ok:true,samples};
+
+// Один и тот же ход Wacom во всех трёх положениях. На краях нажима — по одному отсчёту.
+edit(low,'1,54'); edit(high,'6,6');
+const slider = curve.getBoundingClientRect(), response = [];
+for (const [i,x] of [slider.left,center(curve),slider.right].entries()) {
+  drag(center(curve), x, 'pointerup', curve);
+  const y = 260 + i*52;
+  await test.pen([[430,y,.5],[530,y,.5]],1);
+  const mid = widths()[0];
+  await test.pen(Array.from({length:81},(_,j)=>[560+j*5,y,.1+j/100]),1);
+  const w = widths();
+  assert(close(w[0],1.54) && close(w.at(-1),6.6), 'Ручка не достигла обеих границ при жёсткости '+curve.value);
+  response.push([+curve.value,mid]);
+}
+assert(response[0][1]>6.5 && close(response[1][1],4.07) && response[2][1]<1.64, 'Разница отклика при половине нажима');
+await app.flushSettings();
+assert((await app.platform.loadSettings()).pen.curve===1.8, 'Сохранение максимальной жёсткости ручки');
+await test.idle();
+await test.shot('response',{x:410,y:238,width:570,height:148});
+return {ok:true,samples,response};

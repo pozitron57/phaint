@@ -96,12 +96,12 @@ setWidth(3.75);
 assert(currentWidth(line)===3.75&&currentWidth(axes)===Math.fround(3.75*ratio),'Абсолютный ползунок сохраняет отношение толщин');
 app.undo();
 app.closePanels();
-// У ручки нажим меняет ширину от 0,05 до 0,15, у пера связка тоньше 0,05.
+// У ручки нажим меняет ширину от 0,05 до 0,25, у пера связка тоньше 0,05.
 Object.assign(app.settings.pen,{width:.15,pressure:2/3,curve:0,smoothing:0,speed:0,taper:0});
 const thin = await draw('pen', [[450,560,0],[590,580,1]]);
 Object.assign(app.settings.fountain,{width:.08,pressure:0,contrast:1,slant:0,smoothing:0});
 const nib = await draw('fountain', [[650,560,.5],[650,600,.5]]);
-assert(thin.pts[2]===Math.fround(.05) && thin.pts.at(-1)===Math.fround(.15) && nib.pts[2]===Math.fround(.02), 'Тонкие штрихи D и F');
+assert(thin.pts[2]===Math.fround(.05) && thin.pts.at(-1)===Math.fround(.25) && nib.pts[2]===Math.fround(.02), 'Тонкие штрихи D и F');
 app.selectTool('select',false);
 app.selection.showObjects([thin,nib]);
 for (const key of ['F1','F2']) {

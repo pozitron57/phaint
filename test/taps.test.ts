@@ -1,7 +1,7 @@
 // Касание, короткие движения, огибающая круглой кисти и совпадение штриха до и после отрыва.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { penRange, penWidth, setPenRange, type PenSettings } from '../src/core/brush.ts';
+import { PEN_CURVE_LIMIT, penRange, penWidth, setPenRange, type PenSettings } from '../src/core/brush.ts';
 import { discLoop, penOutline } from '../src/core/outline.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 
@@ -16,6 +16,37 @@ test('лёгкое и сильное касания используют обы�
     assert.deepEqual(live, Float32Array.of(0, 0, penWidth(penRange({...pen, width}), pen.curve, p)));
     b.releaseAt(50, 25);
     assert.deepEqual(b.finish(), live);
+  }
+});
+
+test('один отсчёт сильного или слабого нажима достигает границы при любой жёсткости D', () => {
+  for (const curve of [-PEN_CURVE_LIMIT, -1, 0, .82, 1, PEN_CURVE_LIMIT]) {
+    const settings = {...pen, curve, speed: 0};
+    setPenRange(settings, 1.54, 6.6);
+    const b = new StrokeBuilder(settings, identity, 1, 0, 0);
+    b.add(0, 0, .5, 0);
+    b.add(20, 0, Math.fround(.9), 16);
+    assert.equal(b.tipWidth, 6.6);
+    b.add(40, 0, Math.fround(.1), 32);
+    assert.equal(b.tipWidth, 1.54);
+    const live = b.previewPoints();
+    assert.equal(live.at(-4), Math.fround(6.6));
+    assert.equal(live.at(-1), Math.fround(1.54));
+    b.releaseAt(40, 0);
+    assert.deepEqual(b.finish(), live);
+  }
+});
+
+test('сглаживание не создаёт скачка у границ нажима D', () => {
+  for (const curve of [-PEN_CURVE_LIMIT, PEN_CURVE_LIMIT]) {
+    const settings = {...pen, curve, speed: 0};
+    setPenRange(settings, 1.54, 6.6);
+    for (const [pressure, width] of [[.1001, 1.54], [.8999, 6.6]]) {
+      const b = new StrokeBuilder(settings, identity, 1, 0, 0);
+      b.add(0, 0, .5, 0);
+      b.add(20, 0, pressure, 16);
+      assert.ok(Math.abs(b.tipWidth - width) < .02);
+    }
   }
 });
 

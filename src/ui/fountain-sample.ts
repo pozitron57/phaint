@@ -1,7 +1,7 @@
 // Образец письма в панели пера проходит тот же путь от касаний до чернильного контура, что и холст.
 import { inkDash } from '../core/shapes.ts';
 import { bboxUnion } from '../core/geom.ts';
-import { penRange, penWidth, thinRatio, type FountainBrush } from '../core/brush.ts';
+import { fountainWidth, penRange, thinRatio, type FountainBrush } from '../core/brush.ts';
 import { t } from '../core/language.ts';
 import type { InkSettings } from '../core/settings.ts';
 import { StrokeBuilder } from '../core/stroke-builder.ts';
@@ -82,7 +82,7 @@ export function fountainSamples(currentNib: () => FountainBrush, currentInk: () 
       ctx.fillStyle = ink.color;
       // Волосные линии могут оказаться уже пикселя. Обводка только в образце
       // сохраняет связки видимыми даже при предельно большом размахе толщин.
-      const fine = penWidth(range, nib.curve, pressures[i]) * zoom * thinRatio(nib);
+      const fine = fountainWidth(range, nib.curve, pressures[i]) * zoom * thinRatio(nib);
       const extra = .35 / scale - fine;
       if (extra > 0) {
         ctx.strokeStyle = ink.color;

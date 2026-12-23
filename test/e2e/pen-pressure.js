@@ -3,7 +3,7 @@ const {app,test}=window.__phaint;
 const assert=(ok,message)=>{if(!ok)throw new Error(message);};
 const live=document.getElementById('live');
 app.selectTool('pen');
-Object.assign(app.settings.pen,{width:8,pressure:1,curve:0,smoothing:0,taper:0,speed:0});
+Object.assign(app.settings.pen,{width:8,pressure:.9,curve:0,smoothing:0,taper:0,speed:0});
 app.settings.grid.enabled=false;
 const pressure=[.1,.15,.3,.6,.9,.4,.15,.4,.8,.95];
 function event(type,kind,x,y,p,t){

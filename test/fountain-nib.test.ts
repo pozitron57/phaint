@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strokeIntersectsSweep } from '../src/core/hit.ts';
 import { makeStroke } from '../src/core/types.ts';
-import { penRange, penWidth, setPenRange, setThinRatio, thinRatio, stepPenRange } from '../src/core/brush.ts';
+import { penRange, setPenRange, setThinRatio, thinRatio, stepPenRange } from '../src/core/brush.ts';
 import { defaultSettings, mergeSettings } from '../src/core/settings.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 
@@ -148,7 +148,7 @@ test('поперёк движения толщина равна заданной
       for (const curve of [-1,0,1]) {
         nib.curve = curve;
         for (const p of [0,.5,1]) {
-          const wide = penWidth({min:2,max:10}, curve, p);
+          const wide = 2 + 8 * p ** (3 ** curve);
           assert.ok(Math.abs(measure(axis, p) - wide) < 1e-4);
           assert.ok(Math.abs(measure(axis - Math.PI/2, p) - wide*ratio) < 1e-4);
         }

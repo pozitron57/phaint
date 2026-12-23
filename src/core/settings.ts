@@ -1,6 +1,6 @@
 // Настройки инструментов и интерфейса. Старые файлы настроек дополняются новыми значениями.
 import { isLanguage, type Language } from './language.ts';
-import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_CALLIGRAPHY, DEFAULT_PREDICTION, PEN_MIN, broadFactor, penLimit, penRange, setPenRange, type FountainSettings, type PenSettings } from './brush.ts';
+import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_CALLIGRAPHY, DEFAULT_PREDICTION, PEN_MIN, PEN_CURVE_LIMIT, broadFactor, penLimit, penRange, setPenRange, type FountainSettings, type PenSettings } from './brush.ts';
 import { DEFAULT_ARROW_HEAD, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle, type ShapeKind } from './shapes.ts';
 import { validCombo, normalizeCombo } from './actions.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
@@ -102,7 +102,8 @@ export function mergeSettings(raw:unknown):Settings {
   for(const brush of [base.pen,base.fountain,base.calligraphy]){
     brush.smoothing=Math.max(0,Math.min(1,brush.smoothing));
     brush.pressure=Math.max(0,Math.min(1,brush.pressure));
-    brush.curve=Math.max(-1,Math.min(1,brush.curve));
+    const curveLimit=brush===base.pen?PEN_CURVE_LIMIT:1;
+    brush.curve=Math.max(-curveLimit,Math.min(curveLimit,brush.curve));
     // У старых профилей минимум был ограничен 12 % базовой толщины.
     if(brush!==base.calligraphy&&version<(brush===base.pen?16:17)){
       brush.width=Math.max(.3,Math.min(60,brush.width));

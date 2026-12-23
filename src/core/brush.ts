@@ -6,7 +6,7 @@ export interface PenSettings {
   color: string;
   /** Половина размаха в долях width. Вместе с width задаёт обе границы. */
   pressure: number;
-  /** -1..1 — жёсткость ручки. При нуле толщина линейно зависит от нажима. */
+  /** Жёсткость ручки. При нуле толщина линейно зависит от рабочего нажима. */
   curve: number;
   /** 0..1 — сглаживание траектории. */
   smoothing: number;
@@ -38,6 +38,8 @@ export const WIDTH_MAX = 60;
 // Прежняя ручка могла дать двойную толщину. Нижний предел совпадает с контуром пера.
 export const PEN_MIN = .05;
 export const PEN_MAX = 2 * WIDTH_MAX;
+// У D обе половины шкалы зеркальны. У обоих профилей F остаётся шкала −1…1.
+export const PEN_CURVE_LIMIT = 1.8;
 export interface PenRange { min: number; max: number }
 
 // Толщина прямого хода поперёк пера и вдоль направления раскрытия
@@ -106,9 +108,34 @@ export const DEFAULT_CALLIGRAPHY = {
   contrast: scriptContrast, curve: .16, slant: 20, smoothing: .51,
 };
 
-/** Скорость в экранных пикселях в секунду уменьшает только прибавку к минимуму. */
-export function penWidth(range: PenRange, curve: number, p: number, speedEffect = 0, speed = 0): number {
+/** У пера F и каллиграфии свой отклик на полном диапазоне нажима. */
+export function fountainWidth(range: PenRange, curve: number, p: number): number {
   const response = Math.min(1, Math.max(0, p)) ** (3 ** curve);
+  return range.min + (range.max - range.min) * response;
+}
+
+// У Wacom первое касание уже даёт около 9 %. PointerEvent хранит нажим как Float32.
+const LIGHT = .1, FIRM = .9;
+function contactPressure(p: number): number {
+  if (p <= Math.fround(LIGHT)) return LIGHT;
+  if (p >= Math.fround(FIRM)) return FIRM;
+  return p;
+}
+
+/** На последних 10 % с каждой стороны плавно убираем отставание от нажима.
+ * Даже одного отсчёта достаточно для минимальной или максимальной толщины. */
+export function smoothPenPressure(previous: number, pressure: number): number {
+  const p = contactPressure(pressure);
+  const edge = Math.min(p - LIGHT, FIRM - p);
+  return p + (previous - p) * .5 * Math.min(1, edge / .1);
+}
+
+/** Скорость в экранных пикселях в секунду уменьшает только прибавку к минимуму. */
+export function penWidth(range: PenRange, curve: number, pressure: number, speedEffect = 0, speed = 0): number {
+  const p = (contactPressure(pressure) - LIGHT) / (FIRM - LIGHT);
+  // Зеркальная кривая даёт плавный старт и у самой мягкой ручки.
+  const power = 3 ** Math.abs(curve);
+  const response = curve < 0 ? 1 - (1 - p) ** power : p ** power;
   const factor = 1 - .6 * speedEffect * Math.min(1, Math.max(0, speed / 1500));
   return range.min + (range.max - range.min) * response * factor;
 }

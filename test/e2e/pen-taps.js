@@ -9,7 +9,7 @@ app.view.reset();
 app.settings.grid.enabled = false;
 app.settings.input.predict = false;
 app.settings.sharedStyle.color = '#315ca8';
-Object.assign(app.settings.pen, {color: '#315ca8', pressure: 1, curve: 0, speed: 0, smoothing: .3, taper: 0});
+Object.assign(app.settings.pen, {color: '#315ca8', pressure: .85, curve: 0, speed: 0, smoothing: .3, taper: 0});
 app.settingsChanged();
 await test.idle();
 

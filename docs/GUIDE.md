@@ -58,7 +58,9 @@ Drag inside the box to move the selection. **Option** releases shapes and images
 
 ### Pen — D
 
-Write freehand. Press **B** and set the widths at light and firm pressure with the two slider handles or enter the values directly. Bring the handles together for a constant width. A soft pen thickens the stroke with light pressure. A firm pen takes more pressure.
+Write freehand. Press **B** and set the widths at light and firm pressure with the two slider handles or enter the values directly. Bring the handles together for a constant width.
+
+The pen reaches minimum width at 10% pressure or less and maximum width at 90% or more. **Pen firmness** controls how the stroke thickens in between. A soft pen thickens early, a firm pen thickens late, and the middle setting gives an even increase. To match the sample, set **End taper** and **Thin fast strokes** to 0%.
 
 ### Fountain pen — F
 
