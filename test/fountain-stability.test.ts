@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { PEN_CURVE_LIMIT } from '../src/core/brush.ts';
 import { strokeIntersectsSweep } from '../src/core/hit.ts';
 import { defaultSettings } from '../src/core/settings.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
@@ -89,11 +90,11 @@ test('все полученные отпечатки пера точно сох�
   assert.deepEqual(settled.slice(0, contact.length), contact);
 });
 
-test('перо и каллиграфия сокращают только промежуточные отпечатки одного события', () => {
+test('перо сокращает только промежуточные отпечатки одного события при любой жёсткости', () => {
   const settings = defaultSettings();
-  for (const profile of [settings.fountain, {...settings.calligraphy, pointed:true}]) {
+  for (const curve of [-PEN_CURVE_LIMIT, 0, PEN_CURVE_LIMIT]) {
     const draw = (scale: number) => {
-      const pen = {...profile, slant:0, smoothing:0};
+      const pen = {...settings.fountain, curve, slant:0, smoothing:0};
       const b = new StrokeBuilder(pen, (x, y) => ({x:x/scale, y:y/scale}), scale, 0, 0);
       b.add(0, 0, .4, 0);
       b.add(0, 100*scale, .9, 16);

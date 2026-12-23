@@ -1,4 +1,4 @@
-// Одна шкала, две границы и зависимость образца и настоящего штриха от жёсткости.
+// Две границы, три строки по рукописному SVG и отклик ручки на холсте.
 const {app, test} = window.__phaint;
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const close = (x,y) => Math.abs(x-y) < 1e-5;
@@ -13,7 +13,8 @@ const track = section.querySelector('.pen-range'), rail = track.querySelector('.
 const [min, max] = track.querySelectorAll('input[type=range]');
 const [low, high] = section.querySelectorAll('.range-values input');
 const curve = section.querySelector('[aria-label="Жёсткость ручки"]');
-const sample = section.querySelector('.pen-sample');
+const rows = [...section.querySelectorAll('.pen-sample')];
+const images = () => rows.map(c => c.toDataURL());
 const change = (el, v) => {
   el.value = String(v);
   el.dispatchEvent(new Event('input', {bubbles:true}));
@@ -37,36 +38,59 @@ const drag = (from, to, end='pointerup', target=track) => {
     }));
   }
 };
-const middle = () => {
-  const col = sample.getContext('2d').getImageData(sample.width/2,0,1,sample.height).data;
-  return col.filter((v,i)=>i%4===3 && v>127).length;
+// Измеряем площадь синих чернил без подложки и вспомогательной линии.
+const inkArea = canvas => {
+  const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+  let area = 0;
+  for (let i=0; i<pixels.length; i+=4) if (pixels[i]<130) area+=pixels[i+3]/255;
+  return area;
 };
 const widths = () => [...app.doc.values()].at(-1).pts.filter((_,i)=>i%3===2);
 const bounds = (a,b) => close(+min.value,a) && close(+max.value,b);
 assert(!section.hidden && bounds(1.4,6) && track.querySelectorAll('input').length===2, 'Один ползунок с границами исходного профиля');
+assert(rows.length===3 && rows.every((c,i)=>c.clientWidth && c.clientHeight &&
+  (!i || c.getBoundingClientRect().top >= rows[i-1].getBoundingClientRect().bottom)),
+  'Три видимых образца ручки друг под другом');
+assert(rows.map(c=>c.getAttribute('aria-label')).join('|')==='Слабый нажим|Средний нажим|Сильный нажим',
+  'Подписи трёх уровней нажима ручки');
+const areas = rows.map(inkArea);
+assert(areas[0]>0 && areas[0]<areas[1] && areas[1]<areas[2], 'На образцах ручки растёт толщина штрихов');
+// В приложенной формуле на 37 % ширины строки видны обе черты знака равенства.
+for (const canvas of rows) {
+  const column = canvas.getContext('2d').getImageData(Math.floor(canvas.width*.37),0,1,canvas.height).data;
+  let bands = 0, inside = false;
+  for (let i=0; i<column.length; i+=4) {
+    const ink = column[i]<130 && column[i+3]>64;
+    if (ink && !inside) bands++;
+    inside = ink;
+  }
+  assert(bands===2, 'В образце ручки должны различаться обе черты знака равенства');
+}
 assert(![...panel.querySelectorAll('fieldset:not([hidden]) legend')].some(l=>l.textContent==='Толщина'), 'Старая толщина скрыта');
 edit(low,'0,92'); edit(high,'8.28');
 assert(bounds(.92,8.28) && close(app.ink.width,4.6), 'Точная настройка обеих границ '+[low.value,high.value,min.value,max.value,app.ink.width]);
 low.focus(); low.value='2';
 low.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));
 assert(bounds(.92,8.28) && low.value==='0,92' && !panel.hidden, 'Esc в поле отменяет ввод и оставляет панель открытой');
-const samples = [];
+const samples = [], original = images();
 for (const [name, hardness] of [['soft',-.7],['linear',0],['hard',.7]]) {
   change(curve, hardness);
   assert(bounds(.92,8.28), 'Жёсткость сдвинула границы');
+  for (const i of [0,2]) assert(rows[i].toDataURL()===original[i], 'Жёсткость изменила крайние строки ручки');
   await test.pen([[430, 100, .5]], 1);
-  samples.push([middle(),widths()[0]]);
+  samples.push([inkArea(rows[1]),widths()[0]]);
   await shot(name);
 }
 for (const k of [0,1]) assert(samples[0][k]>samples[1][k] && samples[1][k]>samples[2][k], 'Слева мягче, справа жёстче');
 assert(close(samples[1][1],4.6), 'У линейной ручки на половине нажима середина диапазона');
-const initial = sample.toDataURL();
+const initial = images();
 test.key('KeyE');
-assert(initial!==sample.toDataURL(), 'Активный цвет должен сразу менять образец');
+assert(images().every((url,i)=>url!==initial[i]), 'Активный цвет должен сразу менять все три строки ручки');
 app.chooseColor('#ffffff');
-assert(sample.classList.contains('dark-paper'), 'Белый штрих должен быть видим');
+assert(rows.every(c=>c.classList.contains('dark-paper')), 'Белые штрихи должны быть видимы во всех строках');
 app.changeLanguage('en');
-assert(section.textContent.includes('Light pressure') && curve.getAttribute('aria-label')==='Pen firmness', 'Смена языка панели');
+assert(rows.map(c=>c.getAttribute('aria-label')).join('|')==='Light pressure|Medium pressure|Firm pressure' &&
+  curve.getAttribute('aria-label')==='Pen firmness', 'Смена языка панели и трёх образцов ручки');
 await shot('white');
 app.changeLanguage('ru');
 test.key('KeyQ');
@@ -84,7 +108,7 @@ assert(bounds(2.2,11) && document.querySelector('.toast').textContent.includes('
 test.key('F1');
 assert(bounds(2,10), 'F1 вернул обе границы');
 drag(center(a), r.right+20);
-assert(bounds(10,10) && curve.disabled, 'При встрече ручки не пересекаются');
+assert(bounds(10,10) && curve.disabled && new Set(images()).size===1, 'При совпадении границ все три строки одинаковы');
 await shot('constant');
 await test.pen([[460,140,.01],[630,140,1],[990,140,.1]],1);
 assert(widths().every(w=>w===10), 'При сведённых ручках толщина постоянна при движении');
@@ -100,7 +124,7 @@ app.settings.pen.taper = .75;
 await test.pen([[425,185,.01],[515,185,.01],[665,185,.02],[825,185,1],[995,185,1]],1);
 assert(widths().every(w=>w>=1.5 && w<=8) && widths().some(w=>w>1.5), 'Быстрый штрих и оба конца в пределах диапазона');
 app.selectTool('fountain',false);
-assert(section.hidden && !panel.querySelector('.nib-sample').closest('fieldset').hidden, 'Отдельное перо сохранило прежние настройки');
+assert(section.hidden && !panel.querySelector('.nib-sample').closest('fieldset').hidden, 'В F видны только образцы пера');
 app.selectTool('pen',false);
 assert(bounds(1.5,8), 'Возврат к ручке сохранил границы');
 await app.flushSettings();

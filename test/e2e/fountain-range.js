@@ -10,6 +10,9 @@ const samples = [...panel.querySelectorAll('.nib-sample')];
 const section = samples[0].closest('fieldset');
 const [low, high] = section.querySelectorAll('.range-values input');
 const [ratio, hardness, slant, smoothing] = section.querySelectorAll('label.row > input');
+const reset = section.querySelector('button');
+const defaults = () => low.value==='2,2' && high.value==='5,6' && +ratio.value===.2 &&
+  +hardness.value===.16 && +slant.value===-20 && +smoothing.value===.51;
 const change = (el, v) => {
   el.value = String(v);
   el.dispatchEvent(new Event('input', {bubbles:true}));
@@ -29,6 +32,11 @@ const shot = async name => {
 };
 assert(samples.length===3 && samples.every((c,i)=>!i || c.getBoundingClientRect().top>=samples[i-1].getBoundingClientRect().bottom),
   'Три надписи друг под другом');
+assert(!section.querySelector('input[type=checkbox]') && !section.textContent.includes('Каллиграфия') &&
+  reset.textContent==='Вернуть по умолчанию', 'У пера одна кнопка сброса, без переключателя режима');
+assert(defaults() && Math.abs(app.ink.width-3.9)<1e-8, 'Новый профиль использует настройки острого пера');
+assert(+hardness.min===-1.8 && +hardness.max===1.8, 'Перо получило полную шкалу жёсткости ручки');
+const initial = images();
 const penSmoothing = app.settings.pen.smoothing, initialSmoothing = app.settings.fountain.smoothing;
 change(smoothing, 0);
 const rawSamples = images();
@@ -41,10 +49,10 @@ change(ratio, .2);
 assert(Math.abs(app.ink.width-6)<1e-8, 'Курсор и шаг штрихов берут середину широкого диапазона');
 const original = images();
 assert(new Set(original).size===3 && section.textContent.includes('20 % от широкого'), 'Ожидались три разных толщины');
-change(hardness, -1);
+change(hardness, -1.8);
 const soft = images();
 await shot('soft');
-change(hardness, 1);
+change(hardness, 1.8);
 const hard = images();
 await shot('hard');
 for (const i of [0,2]) assert(original[i]===soft[i] && soft[i]===hard[i], 'Жёсткость сдвинула крайние образцы');
@@ -58,7 +66,7 @@ assert(app.settings.fountain.slant===-35 && section.textContent.includes('35° �
   images().every((url,i)=>url!==hard[i]), 'Направление широкого хода вправо');
 app.changeLanguage('en');
 app.chooseColor('#ffffff');
-assert(section.textContent.includes('Medium pressure') && section.textContent.includes('35° right') &&
+assert(section.textContent.includes('Medium pressure') && section.textContent.includes('35° right') && reset.textContent==='Restore defaults' &&
   samples.every(c=>c.classList.contains('dark-paper')), 'Перевод и видимость белых образцов');
 await shot('white');
 app.changeLanguage('ru');
@@ -84,17 +92,26 @@ const stroke = (p, vertical, sign=1) => {
   const angle = (vertical?Math.PI/2:0) - o.nibAngle;
   return o.pts.at(-1) * Math.hypot(Math.sin(angle), o.nibAspect*Math.cos(angle));
 };
-const widths = [0,.5,1].map(p=>[stroke(p,true),stroke(p,false)]);
+const widths = [.1,.5,.9].map(p=>[stroke(p,true),stroke(p,false)]);
 for (const [i,[wide,thin]] of widths.entries()) {
   assert(Math.abs(wide-(2+4*i)) < .001 && Math.abs(thin-wide*.2) < .001, 'Толщина на холсте '+[i,wide,thin]);
 }
-change(hardness, .64);
+const response = [];
+for (const curve of [-1.8,1.8]) {
+  change(hardness,curve);
+  const [light,mid,firm] = [.1,.5,.9].map(p=>stroke(p,true));
+  assert(Math.abs(light-2)<.001 && Math.abs(firm-10)<.001, 'Перо не достигло обеих границ при жёсткости '+curve);
+  assert(curve<0 ? mid>9.9 : mid<2.1, 'Жёсткость пера слабо влияет на широкий ход при среднем нажиме');
+  assert(Math.abs(stroke(.5,false)-mid*.2)<.001, 'Пропорция тонкого штриха изменилась при смене жёсткости');
+  response.push([curve,light,mid,firm]);
+}
 change(smoothing, .72);
 const nib = app.settings.fountain;
 await app.flushSettings();
 const saved = await app.platform.loadSettings();
-assert(saved.fountain.curve===.64 && saved.fountain.width===nib.width && saved.fountain.contrast===nib.contrast &&
-  saved.fountain.smoothing===.72 && saved.pen.smoothing===penSmoothing, 'Сохранение пресета пера');
+assert(saved.fountain.curve===1.8 && saved.fountain.width===nib.width && saved.fountain.contrast===nib.contrast &&
+  saved.fountain.smoothing===.72 && saved.pen.smoothing===penSmoothing && !('calligraphy' in saved),
+  'Профиль сохраняет единственное перо и расширенную жёсткость');
 edit(low, '0,05'); edit(high, 216); change(ratio, .06);
 const top = samples[0];
 const pixels = top.getContext('2d').getImageData(0,0,top.width,top.height).data;
@@ -104,41 +121,22 @@ assert(visible>100, 'На краю шкалы верхняя надпись до
 await shot('extreme');
 const pen = JSON.stringify(app.settings.pen);
 app.settings.input.predict=true;
-const calligraphy = section.querySelector('input[type=checkbox]');
-assert(!calligraphy.checked, 'При первом запуске доступно обычное перо');
-const previous = JSON.stringify(nib), ordinary = images(), ink = app.ink.color;
-calligraphy.click();
-assert(calligraphy.checked && low.value==='2,2' && high.value==='5,6' && +ratio.value===.2 &&
-  +hardness.value===.16 && +slant.value===-20 && +smoothing.value===.51 && section.textContent.includes('Каллиграфия'),
-  'Параметры каллиграфического пера');
-assert(images().every((url,i)=>url!==ordinary[i]) && Math.abs(app.ink.width-3.9)<1e-8 && app.ink.color===ink,
-  'Образцы и ширина курсора следуют за выбором пера, цвет остаётся прежним');
-await shot('calligraphy');
+reset.click();
+assert(defaults() && images().every((url,i)=>url===initial[i]) && Math.abs(app.ink.width-3.9)<1e-8,
+  'Сброс восстановил настройки, образцы и ширину курсора нового профиля');
 test.key('F2');
-assert(low.value==='2,42' && high.value==='6,16', 'F2 меняет обе границы каллиграфического пера');
+assert(low.value==='2,42' && high.value==='6,16', 'F2 меняет обе границы острого пера');
 test.key('F1');
 edit(low, 3); edit(high, 7); change(ratio,.16); change(slant,0); change(smoothing,.63);
 assert(Math.abs(stroke(1,true)-7)<.001 && Math.abs(stroke(1,false)-7*.16)<.001 && Math.abs(stroke(1,true,-1)-7*.16)<.001,
-  'Штрихи на холсте следуют за настройками каллиграфии');
-const custom = images();
-calligraphy.click();
-assert(JSON.stringify(nib)===previous && images().every((url,i)=>url===ordinary[i]),
-  'Отключение каллиграфии вернуло исходное перо со всеми настройками');
-calligraphy.click();
-assert(images().every((url,i)=>url===custom[i]), 'Настройки каллиграфии запомнились отдельно');
-await app.flushSettings();
-const script = (await app.platform.loadSettings()).calligraphy;
-assert(script.enabled && script.smoothing===.63 && script.slant===0, 'Каллиграфия сохранилась в профиле');
-section.querySelector('button').click();
-assert(calligraphy.checked && high.value==='5,6' && +slant.value===-20 && JSON.stringify(nib)===previous,
-  'Сброс изменил только активное перо');
-calligraphy.click();
-section.querySelector('button').click();
-assert(low.value==='2,2' && high.value==='9' && +ratio.value===.18 && +hardness.value===.16 &&
-  +slant.value===-15 && +smoothing.value===.41 && section.textContent.includes('15° влево'), 'Сброс всех параметров пера');
+  'На подъёме и поперёк движения острое перо даёт заданный тонкий штрих');
+app.chooseColor('#c9514e');
+reset.click();
+assert(defaults() && app.ink.color==='#c9514e' && section.textContent.includes('20° влево'), 'Сброс пера сохраняет цвет');
 assert(JSON.stringify(app.settings.pen)===pen && app.settings.input.predict && !section.querySelector('.nib-direction'),
   'Сброс пера сохранил настройки ручки, под ползунком остались только образцы письма');
 await app.flushSettings();
-assert((await app.platform.loadSettings()).fountain.slant===15, 'Сброс пера сохранён в профиле');
+const restored = (await app.platform.loadSettings()).fountain;
+assert(restored.slant===20 && restored.smoothing===.51 && restored.curve===.16, 'Сброс пера сохранён в профиле');
 await shot('defaults');
-return {ok:true, widths};
+return {ok:true, widths, response};

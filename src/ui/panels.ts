@@ -1,12 +1,12 @@
 // Выдвижные панели настроек рядом с панелью инструментов: «Кисть» и «Фон и сетка».
 // Панель не закрывается при рисовании: можно крутить ползунок и сразу пробовать штрих.
 import { t, type LabelKey } from '../core/language.ts';
-import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_CALLIGRAPHY, DEFAULT_PREDICTION, PEN_CURVE_LIMIT, NIB_MIN_RATIO, thinRatio, setThinRatio } from '../core/brush.ts';
+import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_PREDICTION, PEN_CURVE_LIMIT, NIB_MIN_RATIO, thinRatio, setThinRatio } from '../core/brush.ts';
 import type { App } from '../app.ts';
 import { isMarker } from '../core/types.ts';
 import { rebuildShape, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
 import { h, icon } from './dom.ts';
-import { fountainSamples } from './fountain-sample.ts';
+import { writingSamples } from './writing-sample.ts';
 import { penRangeControl } from './pen-range.ts';
 import { selectionWidth } from './selection-width.ts';
 
@@ -154,10 +154,6 @@ export class Panel {
       }
     });
   }
-  row(build:()=>void):void {
-    const parent=this.container,group=h('div',{class:'checks-row'});parent.append(group);this.container=group;
-    build();this.container=parent;
-  }
   choice(label:LabelKey,options:Record<string,LabelKey>,get:()=>string,set:(v:string)=>void):void {
     const group=h('div',{class:'choice-buttons',role:'group','data-choice':label});
     this.attribute(group,'aria-label',label);
@@ -212,10 +208,12 @@ export function brushPanel(app:App):Panel {
   p.section('panel.width',width.isRelative,()=>{
     p.slider('panel.originalWidthRatio',1,200,1,width.percent,v=>width.set(v,true),v=>`${v} %`);
   });
-  p.section('action.tool.pen',()=>app.tool.id==='pen',()=>{
+  const isPen=()=>app.tool.id==='pen';
+  p.section('action.tool.pen',isPen,()=>{
     const pen=app.settings.pen, fixed=()=>pen.pressure===0;
-    p.control(penRangeControl(()=>pen,()=>app.ink.color,changed),()=>app.tool.id==='pen');
+    p.control(penRangeControl(()=>pen,changed),isPen);
     p.slider('panel.penHardness',-PEN_CURVE_LIMIT,PEN_CURVE_LIMIT,.02,()=>pen.curve,v=>{pen.curve=v;changed();},()=>'',fixed,['panel.soft','panel.hard']);
+    p.control(writingSamples(()=>pen,()=>app.ink),isPen);
     p.slider('panel.smoothing',0,1,.01,()=>pen.smoothing,v=>{pen.smoothing=v;changed();},percent);
     p.slider('panel.endTaper',0,1,.01,()=>pen.taper,v=>{pen.taper=v;changed();},percent,fixed);
     p.slider('panel.thinFastStrokes',0,1,.01,()=>pen.speed,v=>{pen.speed=v;changed();},percent,fixed);
@@ -228,21 +226,18 @@ export function brushPanel(app:App):Panel {
   });
   const isFountain=()=>app.tool.id==='fountain';
   p.section('action.tool.fountain',isFountain,()=>{
-    const script=app.settings.calligraphy;
-    p.control(penRangeControl(()=>app.nibSettings,()=>app.ink.color,changed),isFountain);
-    p.slider('panel.thinStroke',Math.ceil(NIB_MIN_RATIO*100)/100,1,.01,()=>thinRatio(app.nibSettings),v=>{setThinRatio(app.nibSettings,v);changed();},
+    const nib=app.settings.fountain;
+    p.control(penRangeControl(()=>nib,changed),isFountain);
+    p.slider('panel.thinStroke',Math.ceil(NIB_MIN_RATIO*100)/100,1,.01,()=>thinRatio(nib),v=>{setThinRatio(nib,v);changed();},
       v=>t('panel.ofBroad',{percent:percent(v)}));
-    p.slider('panel.nibHardness',-1,1,.02,()=>app.nibSettings.curve,v=>{app.nibSettings.curve=v;changed();},()=>'',
-      ()=>app.nibSettings.pressure===0,['panel.softNib','panel.hardNib']);
+    p.slider('panel.nibHardness',-PEN_CURVE_LIMIT,PEN_CURVE_LIMIT,.02,()=>nib.curve,v=>{nib.curve=v;changed();},()=>'',
+      ()=>nib.pressure===0,['panel.softNib','panel.hardNib']);
     // Угол отсчитывается от вертикали вниз. На шкале положительное направление — вправо.
-    p.slider('panel.nibSlant',-45,45,1,()=>-app.nibSettings.slant,v=>{app.nibSettings.slant=-v;changed();},
-      v=>v===0?'0°':t(v<0?'panel.nibLeft':'panel.nibRight',{degrees:Math.abs(v)}),()=>app.nibSettings.contrast===0);
-    p.slider('panel.smoothing',0,1,.01,()=>app.nibSettings.smoothing,v=>{app.nibSettings.smoothing=v;changed();},percent);
-    p.control(fountainSamples(()=>app.fountainBrush,()=>app.ink),isFountain);
-    p.row(()=>{
-      p.checkbox('panel.calligraphy',()=>script.enabled,v=>{script.enabled=v;changed();});
-      p.button('panel.resetNib',()=>{Object.assign(app.nibSettings,script.enabled?DEFAULT_CALLIGRAPHY:DEFAULT_FOUNTAIN);changed();});
-    });
+    p.slider('panel.nibSlant',-45,45,1,()=>-nib.slant,v=>{nib.slant=-v;changed();},
+      v=>v===0?'0°':t(v<0?'panel.nibLeft':'panel.nibRight',{degrees:Math.abs(v)}),()=>nib.contrast===0);
+    p.slider('panel.smoothing',0,1,.01,()=>nib.smoothing,v=>{nib.smoothing=v;changed();},percent);
+    p.control(writingSamples(()=>nib,()=>app.ink),isFountain);
+    p.button('panel.restoreDefaults',()=>{Object.assign(nib,DEFAULT_FOUNTAIN);changed();});
   });
   p.section('panel.stroke',()=>app.tool.id!=='eraser'&&app.tool.id!=='space'&&!withoutStrokes(),()=>{
     p.checkbox('action.style.perTool',()=>app.settings.stylePerTool,v=>app.setStylePerTool(v));
@@ -259,7 +254,7 @@ export function brushPanel(app:App):Panel {
     p.slider('panel.dashLengthLineWidth',.5,20,.25,length,v=>update('dashLength',v),v=>v.toFixed(2),()=>app.linePattern!=='dash');
     p.slider('panel.gapLineWidth',.5,20,.25,gap,v=>update('dashGap',v),v=>v.toFixed(2),()=>app.linePattern!=='dash');
     p.slider('panel.dotSpacingLineWidth',1.25,20,.25,spacing,v=>update('dotSpacing',v),v=>v.toFixed(2),()=>app.linePattern!=='dots');
-  },()=>true,()=>app.tool.id==='fountain');
+  },()=>true,()=>isPen()||isFountain());
   p.section('panel.arrowhead',()=>active('arrow'),()=>{
     const both=()=>!coordinates()&&(selected('arrow')?.shape?.both??app.settings.arrow.both);
     const head=()=>selected('arrow')?.shape??app.arrowHeadSettings(app.tool.id==='coordinates'?'coordinates':'arrow');

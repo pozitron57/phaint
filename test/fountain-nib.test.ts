@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strokeIntersectsSweep } from '../src/core/hit.ts';
 import { makeStroke } from '../src/core/types.ts';
-import { penRange, setPenRange, setThinRatio, thinRatio, stepPenRange } from '../src/core/brush.ts';
+import { PEN_CURVE_LIMIT, penRange, penWidth, setPenRange, setThinRatio, thinRatio, stepPenRange } from '../src/core/brush.ts';
 import { defaultSettings, mergeSettings } from '../src/core/settings.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 
-const pen = {...defaultSettings().fountain, width: 4, pressure: 1};
+const pen = {...defaultSettings().fountain, width: 4, pressure: .9};
 const identity = (x: number, y: number) => ({x, y});
 
-test('каллиграфия сохраняет близкую ширину ножек и равномерные связки при сильном нажиме', () => {
-  const nib = {...defaultSettings().calligraphy, pointed:true};
+test('острое перо сохраняет близкую ширину ножек и равномерные связки при сильном нажиме', () => {
+  const nib = defaultSettings().fountain;
   const measure = (degrees:number, scale:number) => {
     const a = (90 + nib.slant + degrees)*Math.PI/180;
     const b = new StrokeBuilder(nib, (x,y)=>({x:y/scale,y:-x/scale}), scale, 0, 0);
@@ -30,8 +30,8 @@ test('каллиграфия сохраняет близкую ширину но
   for (const angle of [0,45,90,180]) assert.ok(Math.abs(measure(angle,1)-penRange(nib).max)<1e-5);
 });
 
-test('каллиграфия сужает след на выходе из ножки, не переписывая её при отрыве', () => {
-  const nib = {...defaultSettings().calligraphy, pointed:true, slant:0, smoothing:0};
+test('перо сужает след на выходе из ножки, не переписывая её при отрыве', () => {
+  const nib = {...defaultSettings().fountain, slant:0, smoothing:0};
   for (const step of [.25,6]) {
     const b = new StrokeBuilder(nib,identity,1,0,0);
     b.add(0,0,1,0);
@@ -49,20 +49,28 @@ test('каллиграфия сужает след на выходе из нож
   }
 });
 
-test('прежний профиль пера остаётся активным, настройки каллиграфии сохраняются отдельно', () => {
-  const old = {...defaultSettings().fountain, smoothing:.51, slant:-10};
-  const s = mergeSettings({version:17, fountain:old});
-  assert.deepEqual(s.fountain,old);
-  assert.equal(s.calligraphy.enabled,false);
-  s.calligraphy.enabled=true;
-  setPenRange(s.calligraphy,1,4);
-  assert.deepEqual(mergeSettings(s),s);
-  assert.deepEqual(s.fountain,old);
-  const invalid=mergeSettings({...s,calligraphy:{contrast:2,slant:-70,smoothing:3,pressure:1,width:800}});
-  assert.equal(invalid.calligraphy.slant,-45);
-  assert.equal(invalid.calligraphy.contrast,1);
-  assert.equal(invalid.calligraphy.smoothing,1);
-  assert.deepEqual(penRange(invalid.calligraphy),{min:.05,max:216});
+test('широкий ход F достигает обеих границ за один отсчёт при любой жёсткости', () => {
+  const nib = {...defaultSettings().fountain, slant:0};
+  setPenRange(nib, 1.54, 6.6);
+  const range = penRange(nib);
+  for (let i = -PEN_CURVE_LIMIT*50; i <= PEN_CURVE_LIMIT*50; i++) {
+    nib.curve = i/50;
+    const b = new StrokeBuilder(nib, identity, 1, 0, 0);
+    // На установившемся ходе вниз меряем толщину поперёк движения.
+    const a = b.brush.nibAngle!;
+    const projection = Math.hypot(Math.cos(a), b.brush.nibAspect!*Math.sin(a));
+    const width = () => b.previewPoints().at(-1)! * projection;
+    b.add(0, 0, .5, 0);
+    b.add(0, 100, .5, 16);
+    assert.ok(Math.abs(width() - penWidth(range, nib.curve, .5)) < 1e-5);
+    b.add(0, 120, Math.fround(.9), 32);
+    assert.ok(Math.abs(width() - range.max) < 1e-5);
+    b.add(0, 140, Math.fround(.1), 48);
+    assert.ok(Math.abs(width() - range.min) < 1e-5);
+    const live = b.previewPoints();
+    b.releaseAt(0, 140);
+    assert.deepEqual(b.finish(), live);
+  }
 });
 
 test('сглаживание пера ослабляет дрожь в экранных пикселях при разных масштабах', () => {
@@ -95,18 +103,19 @@ test('сглаживание пера ослабляет дрожь в экра�
   }
 });
 
-test('перенос профиля пера сохраняет раскрытие, пропорцию и прежнюю кривую нажима', () => {
+test('перенос профиля пера сохраняет раскрытие, пропорцию и жёсткость', () => {
   const old = {width: 3.8, pressure: .61, contrast: .79, slant: 15};
   const s = mergeSettings({version: 16, fountain: old});
   const nib = s.fountain;
-  assert.equal(s.version, 17);
+  assert.equal(s.version, 18);
   assert.deepEqual(penRange(nib), {min: 2.418624, max: 9.984576});
   assert.ok(Math.abs(thinRatio(nib) - .289/1.632) < 1e-9);
-  for (const p of [0, .1, .5, .82, 1]) {
-    const previous = old.width * (1 + old.pressure*(2*p**1.2 - 1));
+  assert.equal(nib.curve, Math.log(1.2)/Math.log(3));
+  for (const [p, response] of [[.1, 0], [.5, .5**1.2], [.9, 1]]) {
+    const expected = old.width * (1 + old.pressure*(2*response - 1));
     const b = new StrokeBuilder(nib, identity, 1, 0, 0);
     b.add(0, 0, p, 1);
-    assert.ok(Math.abs(b.tipWidth - previous) < 1e-8);
+    assert.ok(Math.abs(b.tipWidth - expected) < 1e-8);
   }
   assert.deepEqual(mergeSettings(s), s);
   const high = mergeSettings({version: 16, fountain:{width:60, pressure:1, contrast:1}});
@@ -145,10 +154,10 @@ test('поперёк движения толщина равна заданной
     const axis = slant*Math.PI/180 + Math.PI/2;
     for (const ratio of [.06, .25, 1]) {
       setThinRatio(nib, ratio);
-      for (const curve of [-1,0,1]) {
+      for (const curve of [-PEN_CURVE_LIMIT,0,PEN_CURVE_LIMIT]) {
         nib.curve = curve;
-        for (const p of [0,.5,1]) {
-          const wide = 2 + 8 * p ** (3 ** curve);
+        for (const p of [0,.1,.3,.5,.7,.9,1]) {
+          const wide = penWidth({min:2,max:10}, curve, p);
           assert.ok(Math.abs(measure(axis, p) - wide) < 1e-4);
           assert.ok(Math.abs(measure(axis - Math.PI/2, p) - wide*ratio) < 1e-4);
         }

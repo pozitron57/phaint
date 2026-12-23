@@ -60,13 +60,15 @@ Drag inside the box to move the selection. **Option** releases shapes and images
 
 Write freehand. Press **B** and set the widths at light and firm pressure with the two slider handles or enter the values directly. Bring the handles together for a constant width.
 
-The pen reaches minimum width at 10% pressure or less and maximum width at 90% or more. **Pen firmness** controls how the stroke thickens in between. A soft pen thickens early, a firm pen thickens late, and the middle setting gives an even increase. To match the sample, set **End taper** and **Thin fast strokes** to 0%.
+The pen reaches minimum width at 10% pressure or less and maximum width at 90% or more. A soft pen thickens early, a firm pen thickens late, and the middle setting gives an even increase.
+
+The three rows below **Pen firmness** show the same handwritten formula at light, medium and firm pressure. Move the slider and watch the middle row. The top and bottom rows show the width limits. To match the samples, set **End taper** and **Thin fast strokes** to 0%.
 
 ### Fountain pen — F
 
 Stroke width depends on both pressure and direction. Press **B** to adjust **Broad stroke**, **Thin stroke** and **Nib slant**. The three samples at the bottom show the result at light, medium and firm pressure.
 
-For cursive writing, turn on **Calligraphy** below the samples. The nib narrows sooner on turns, leaving more space inside small loops. Clear the checkbox to return to your usual pen. Each mode remembers its own settings. **Reset nib** affects only the current mode.
+**Nib firmness** controls the broad stroke in the same way as pen firmness in D. The nib narrows on turns, leaving space inside small loops. **Restore defaults** sets the broad stroke to 2.2–5.6, the thin stroke to 20%, firmness to 0.16, slant to 20° left and smoothing to 51%. It keeps your color and stroke pattern.
 
 ### Highlighter — 4
 

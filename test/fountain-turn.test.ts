@@ -1,6 +1,7 @@
 // Видимая нижняя кромка в месте выхода волосной линии из широкого штриха.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setThinRatio } from '../src/core/brush.ts';
 import { strokeIntersectsSweep } from '../src/core/hit.ts';
 import { defaultSettings } from '../src/core/settings.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
@@ -37,11 +38,12 @@ test('тонкая связка переходит в ножку одинако�
   }
 });
 
-test('перепады нажима сохраняют ось прямого хода, поправка разворота заканчивается возле буквы', () => {
+for (const ratio of [.18, .20]) test(`перепады нажима сохраняют ось прямого хода и связки при доле ${ratio * 100} %`, () => {
   // При повёрнутом на 90° виде экранный ход вниз идёт по мировой X, вправо — по −Y.
   const toWorld = (x: number, y: number) => ({x: y, y: -x});
   // При наклоне 12° площадка пера горизонтальна, поэтому центры лежат на оси хода.
   const pen = {...defaultSettings().fountain, width, pressure: 1, slant: 12};
+  setThinRatio(pen, ratio);
   const b = new StrokeBuilder(pen, toWorld, 1, 0, 0);
   const foot = 12 * width;
   for (let i = 0; i <= 12; i++) {
@@ -66,7 +68,11 @@ test('перепады нажима сохраняют ось прямого х�
     }
   }
   assert.ok(midY !== undefined && Math.abs(midY - foot) <= .1, 'Посредине длинного шага связка должна идти по оси руки');
-  assert.deepEqual(Array.from(pts.slice(-3, -1)), [foot, -60 * width]);
+  // При 18 % смещения плеча нет. При 20 % у раскрытого пера центр отпечатка
+  // на связке сдвинут к держателю меньше чем на сотую пикселя.
+  assert.equal(pts.at(-2), -60 * width);
+  const offset = foot - pts.at(-3)!;
+  assert.ok(offset >= 0 && offset <= (ratio === .18 ? 0 : .01));
 });
 
 for (const [label, angle, radius, downPressure, exitPressure] of [

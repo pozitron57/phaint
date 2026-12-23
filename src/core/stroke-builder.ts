@@ -1,6 +1,6 @@
 // Отсчёты пера → ось штриха. Касание, движение и обороты используют одну кисть.
 // Предпросмотр и готовый объект получают один профиль нажима и сужения.
-import { type WritingSettings, broadFactor, fountainWidth, penRange, penWidth, smoothPenPressure } from './brush.ts';
+import { type WritingSettings, broadFactor, penRange, penWidth, smoothPenPressure } from './brush.ts';
 import { PointFilter } from './filter.ts';
 import { FountainNib } from './fountain-nib.ts';
 import type { Pt } from './geom.ts';
@@ -59,7 +59,7 @@ export class StrokeBuilder {
     if ('contrast' in brush) {
       this.nib = new FountainNib(brush, toWorld, scale, sx, sy);
       const factor = broadFactor(brush);
-      this.widthAt = pressure => fountainWidth(range, brush.curve, pressure) / factor;
+      this.widthAt = pressure => penWidth(range, brush.curve, pressure) / factor;
       this.brush = {brush:'round', nibAngle:this.nib.angle, nibAspect:this.nib.aspect};
       this.taperLength = 0;
       this.minWidth = 0;
@@ -82,7 +82,7 @@ export class StrokeBuilder {
   add(sx: number, sy: number, pressure: number, t: number): void {
     this.setTip(sx, sy);
     const previous = this.points.length ? this.pressure : pressure;
-    this.pressure = this.nib ? (previous + pressure) / 2 : smoothPenPressure(previous, pressure);
+    this.pressure = smoothPenPressure(previous, pressure);
     if (this.nib) {
       const previousWidth = this.tipWidth;
       this.tipWidth = this.widthAt(this.pressure, 0);

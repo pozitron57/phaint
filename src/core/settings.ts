@@ -1,6 +1,6 @@
 // Настройки инструментов и интерфейса. Старые файлы настроек дополняются новыми значениями.
 import { isLanguage, type Language } from './language.ts';
-import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_CALLIGRAPHY, DEFAULT_PREDICTION, PEN_MIN, PEN_CURVE_LIMIT, broadFactor, penLimit, penRange, setPenRange, type FountainSettings, type PenSettings } from './brush.ts';
+import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_PREDICTION, PEN_MIN, PEN_CURVE_LIMIT, broadFactor, penLimit, penRange, setPenRange, thinRatio, type FountainSettings, type PenSettings } from './brush.ts';
 import { DEFAULT_ARROW_HEAD, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle, type ShapeKind } from './shapes.ts';
 import { validCombo, normalizeCombo } from './actions.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
@@ -30,8 +30,6 @@ export interface Settings {
   writingTool:'pen'|'fountain';
   pen:PenSettings & InkSettings;
   fountain:FountainSettings & InkSettings;
-  /** Второй профиль пера F. Цвет и рисунок линии общие с обычным пером. */
-  calligraphy:FountainSettings & {enabled:boolean};
   line:InkSettings;
   arrow:InkSettings & Required<ArrowHeadStyle> & {both:boolean; doubleHead:Required<ArrowHeadStyle>};
   coordinates:InkStyle & Required<ArrowHeadStyle>;
@@ -64,11 +62,10 @@ export const DEFAULT_COLOR_CYCLE=PALETTE.slice(0,3);
 const style=():InkStyle=>({color:PALETTE[0],dashed:false,dotted:false,dotSpacing:3,dashLength:4,dashGap:3,round:true});
 const ink=():InkSettings=>({width:2.6,...style()});
 export function defaultSettings():Settings {
-  return {version:17,writingTool:'pen',language:null,startFullscreen:false,
+  return {version:18,writingTool:'pen',language:null,startFullscreen:false,
     saveSvgVersion:DEFAULT_SVG_VERSION,svgVersion:DEFAULT_SVG_VERSION,
     stylePerTool:false,sharedStyle:style(),coordinates:{...style(),...DEFAULT_ARROW_HEAD},adiabat:style(),
     fountain:{...style(),...DEFAULT_FOUNTAIN},pen:{...style(),...DEFAULT_PEN},
-    calligraphy:{...DEFAULT_CALLIGRAPHY,enabled:false},
     line:ink(),arrow:{...ink(),...DEFAULT_ARROW_HEAD,both:false,doubleHead:{...DEFAULT_ARROW_HEAD}},ellipse:ink(),
     rectangle:{...ink(),cornerRound:0,filled:false},
     sine:{...ink(),amplitude:72,period:192},parabola:ink(),hyperbola:{...ink(),gamma:DEFAULT_GAMMA},marker:{...ink(),width:48,color:PALETTE[1],opacity:.5},
@@ -77,35 +74,49 @@ export function defaultSettings():Settings {
     snapToGrid:true,snapToCellMidpoints:true,snapToCellCenters:false,snapToImages:true,
     input:{predict:DEFAULT_PREDICTION},ui:{toolbar:true,debug:false},keys:{},export:defaultExportSettings()};
 }
+// В v17 у F были два набора параметров письма с общим цветом и рисунком линии.
+// Сохраняем активный набор. Нетронутое обычное перо получает новые начальные значения.
+function migrateNib(nib: FountainSettings, script?: {enabled?: boolean}): void {
+  if (script?.enabled === true) {
+    const active = {...DEFAULT_FOUNTAIN};
+    merge(active, script);
+    Object.assign(nib, active);
+    return;
+  }
+  const {min, max} = penRange(nib);
+  if (min === 2.2 && max === 9 && Math.abs(thinRatio(nib) - .18) < 1e-9 &&
+      nib.slant === 15 && nib.smoothing === .41 && nib.curve === .16) {
+    Object.assign(nib, DEFAULT_FOUNTAIN);
+  }
+}
+
 export function mergeSettings(raw:unknown):Settings {
-  const base=defaultSettings(),profile=raw as Partial<Settings>|null;
+  const base=defaultSettings(),profile=raw as (Partial<Settings> & {calligraphy?:{enabled?:boolean}})|null;
+  const version=profile?.version??0;
   // До версии 13 координаты брали головки у одиночной стрелки. Свои сохранённые поля имеют приоритет.
   merge(base.sharedStyle,profile?.pen);merge(base.coordinates,profile?.arrow);merge(base.adiabat,profile?.hyperbola);
   // До версии 12 у стрелок был один набор головок. Обе копии начинают с прежних значений.
   merge(base.arrow.doubleHead,profile?.arrow);
   // У прежнего флажка был один пресет на два инструмента. Его общие поля
   // становятся начальными значениями пера; дальше оба пресета сохраняются отдельно.
-  if((profile?.version??0)<15){
+  if(version<15){
     merge(base.fountain,{...profile?.pen,smoothing:base.fountain.smoothing});
     if((profile?.pen as {fountain?:boolean}|undefined)?.fountain===true)base.writingTool='fountain';
   }
-  merge(base,raw);base.version=17;
+  merge(base,raw);base.version=18;
+  if(version===17)migrateNib(base.fountain,profile?.calligraphy);
   if(base.writingTool!=='fountain')base.writingTool='pen';
   base.pen.speed=Math.max(0,Math.min(1,base.pen.speed));
-  for(const nib of [base.fountain,base.calligraphy]){
-    nib.contrast=Math.max(0,Math.min(1,nib.contrast));
-    nib.slant=Math.max(-45,Math.min(45,nib.slant));
-  }
-  const version=profile?.version??0;
+  base.fountain.contrast=Math.max(0,Math.min(1,base.fountain.contrast));
+  base.fountain.slant=Math.max(-45,Math.min(45,base.fountain.slant));
   // Раньше у пера был постоянный показатель 1,2 независимо от жёсткости ручки.
   if(version<17 && (profile?.fountain || version<15 && profile?.pen))base.fountain.curve=Math.log(1.2)/Math.log(3);
-  for(const brush of [base.pen,base.fountain,base.calligraphy]){
+  for(const brush of [base.pen,base.fountain]){
     brush.smoothing=Math.max(0,Math.min(1,brush.smoothing));
     brush.pressure=Math.max(0,Math.min(1,brush.pressure));
-    const curveLimit=brush===base.pen?PEN_CURVE_LIMIT:1;
-    brush.curve=Math.max(-curveLimit,Math.min(curveLimit,brush.curve));
+    brush.curve=Math.max(-PEN_CURVE_LIMIT,Math.min(PEN_CURVE_LIMIT,brush.curve));
     // У старых профилей минимум был ограничен 12 % базовой толщины.
-    if(brush!==base.calligraphy&&version<(brush===base.pen?16:17)){
+    if(version<(brush===base.pen?16:17)){
       brush.width=Math.max(.3,Math.min(60,brush.width));
       const width=brush.width*broadFactor(brush);
       if(brush.pressure>.88)setPenRange(brush,.12*width,width*(1+brush.pressure));

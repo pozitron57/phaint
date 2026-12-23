@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Actions, comboLabel, comboOf, normalizeCombo } from '../src/core/actions.ts';
-import { type PenSettings, PEN_MIN, PEN_MAX, PEN_CURVE_LIMIT, penRange, setPenRange, penWidth, stepPenRange, stepWidth } from '../src/core/brush.ts';
+import { type PenSettings, PEN_MIN, PEN_MAX, PEN_CURVE_LIMIT, penRange, setPenRange, setThinRatio, thinRatio, penWidth, stepPenRange, stepWidth } from '../src/core/brush.ts';
 import { Doc } from '../src/core/doc.ts';
 import { PointFilter } from '../src/core/filter.ts';
 import { History } from '../src/core/history.ts';
@@ -111,10 +111,9 @@ test('жёсткость D: при любом положении доступн�
   assert.ok(penWidth(range, -PEN_CURVE_LIMIT, .2) > 4.5);
   assert.ok(penWidth(range, PEN_CURVE_LIMIT, .8) < 3.6);
   for (const dir of [-1, 1]) {
-    const s = mergeSettings({version:17,pen:{curve:3*dir},fountain:{curve:3*dir},calligraphy:{curve:3*dir}});
+    const s = mergeSettings({version:18,pen:{curve:3*dir},fountain:{curve:3*dir}});
     assert.equal(s.pen.curve, PEN_CURVE_LIMIT*dir);
-    assert.equal(s.fountain.curve, dir);
-    assert.equal(s.calligraphy.curve, dir);
+    assert.equal(s.fountain.curve, PEN_CURVE_LIMIT*dir);
     assert.deepEqual(mergeSettings(s), s);
   }
 });
@@ -159,7 +158,7 @@ test('шаг клавиш толщины у инструментов с одно
 
 test('толщина: прежние диапазоны, дробные и целые настройки профиля', () => {
   assert.deepEqual(penRange(defaultSettings().pen), {min: 1.4, max: 6});
-  assert.deepEqual(penRange(defaultSettings().fountain), {min: 2.2, max: 9});
+  assert.deepEqual(penRange(defaultSettings().fountain), {min: 2.2, max: 5.6});
   const settings = mergeSettings({line: {width: 2.8}, arrow: {width: 2.85}, pen: {width: .3},
     eraser: {width: 119.5}, marker: {width: 240}, ellipse: {width: 75.5}, sine: {width: 3}});
   assert.deepEqual([settings.line, settings.arrow, settings.pen, settings.eraser, settings.marker, settings.ellipse, settings.sine]
@@ -319,6 +318,34 @@ test('прежний флажок и назначение I переходят �
   assert.deepEqual(explicit.keys, {'tool.fountain': []});
   const bounded = mergeSettings({fountain: {width: .01, contrast: 4, slant: -90, pressure: -1}});
   assert.deepEqual(bounded.fountain, {...defaultSettings().fountain, width: .3, contrast: 1, slant: -45, pressure: 0, curve});
+});
+
+test('единое перо F наследует настройки активного пера v17, цвет и рисунок линии', () => {
+  const {fountain} = defaultSettings();
+  assert.ok(Math.abs(thinRatio(fountain) - .2) < 1e-9);
+  assert.deepEqual([fountain.curve, fountain.slant, fountain.smoothing], [.16, 20, .51]);
+  const style = {color:'#ba4523', dashed:true, dashGap:5};
+  const old = {...fountain, ...style, slant:15, smoothing:.41};
+  setPenRange(old, 2.2, 9);
+  setThinRatio(old, .18);
+  const custom = {...old, slant:-10, curve:-.34};
+  const script = {enabled:false, slant:21, curve:.86, smoothing:.63, width:2, pressure:.4, contrast:.6};
+  const migrate = (nib:typeof old, enabled:boolean) => mergeSettings({
+    version:17, writingTool:'fountain', fountain:nib, calligraphy:{...script, enabled},
+  });
+  const updated = migrate(old, false);
+  assert.deepEqual(updated.fountain, {...fountain, ...style});
+  assert.deepEqual(migrate(custom, false).fountain, custom);
+  const active = migrate(custom, true);
+  assert.deepEqual(active.fountain, {...fountain, ...style, slant:21, curve:.86, smoothing:.63, width:2, pressure:.4, contrast:.6});
+  assert.equal(active.writingTool, 'fountain');
+  assert.equal(active.version, 18);
+  assert.ok(!('calligraphy' in active));
+  assert.deepEqual(mergeSettings({...active, calligraphy:{enabled:true, curve:-1}}), active);
+  assert.deepEqual(mergeSettings({...updated, fountain:old}).fountain, old);
+  const invalid = mergeSettings({version:17, calligraphy:{enabled:true,contrast:2,slant:-70,smoothing:3,pressure:1,width:800}});
+  assert.deepEqual([invalid.fountain.slant,invalid.fountain.contrast,invalid.fountain.smoothing],[-45,1,1]);
+  assert.deepEqual(penRange(invalid.fountain),{min:.05,max:216});
 });
 
 test('цвет и штрих: перенос старых пресетов и независимое сохранение обоих режимов', () => {

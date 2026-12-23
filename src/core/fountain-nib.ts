@@ -1,12 +1,11 @@
 // Упругое перо. Ход вниз раскрывает перо, обратный ход оставляет тонкую линию.
 // В документ попадают обычные тройки x, y, w с уже рассчитанной толщиной.
-import { NIB_ACROSS, NIB_DOWN, type FountainBrush } from './brush.ts';
+import { NIB_ACROSS, NIB_DOWN, type FountainSettings } from './brush.ts';
 import type { Pt } from './geom.ts';
 import { simplifyTail } from './simplify.ts';
 
 /** Отпечаток из SVG версии 12, в которой сохранялся только угол площадки. */
 export const LEGACY_NIB_ASPECT = .22;
-const NIB_UP = .2;
 const MAX_SMOOTHING_PX = 8;
 const BLADE_OFFSET = 12 * Math.PI / 180;
 const IMPRINT_TOL = .04;
@@ -35,7 +34,6 @@ export class FountainNib {
   private readonly blade: Pt;
   private readonly scale: number;
   private readonly contrast: number;
-  private readonly pointed: boolean;
   private readonly fineOpening: number;
   private readonly smoothingLength: number;
   private contactX = 0;
@@ -47,7 +45,7 @@ export class FountainNib {
   private y = 0;
   private motion?: NibMotion;
 
-  constructor(settings: FountainBrush, toWorld: (x: number, y: number) => Pt, scale: number, sx: number, sy: number) {
+  constructor(settings: FountainSettings, toWorld: (x: number, y: number) => Pt, scale: number, sx: number, sy: number) {
     const start = toWorld(sx, sy);
     const direction = (angle: number): Pt => {
       const p = toWorld(sx + Math.cos(angle), sy + Math.sin(angle));
@@ -59,7 +57,6 @@ export class FountainNib {
     this.blade = direction(slant - BLADE_OFFSET);
     this.angle = Math.atan2(this.blade.y, this.blade.x);
     this.contrast = settings.contrast;
-    this.pointed = !!settings.pointed;
     this.aspect = 1 - .35 * this.contrast;
     this.fineOpening = 1 - .75*this.contrast;
     this.smoothingLength = MAX_SMOOTHING_PX * settings.smoothing ** 2 / scale;
@@ -140,15 +137,12 @@ export class FountainNib {
     const footprint = Math.sqrt(this.aspect ** 2 + (1 - this.aspect ** 2) * acrossBlade ** 2);
     // Величины задают видимую толщину поперёк движения. Деление на проекцию
     // площадки сохраняет тонкий росчерк и на горизонтали, и на подъёме.
-    const directionalWidth = this.pointed ? pointedWidth(pull)
-      : NIB_ACROSS + ((pull > 0 ? NIB_DOWN : NIB_UP) - NIB_ACROSS)*pull*pull;
-    const target = (1 + this.contrast*(directionalWidth - 1)) / footprint;
+    const target = (1 + this.contrast*(pointedWidth(pull) - 1)) / footprint;
     // Упругий отклик второго порядка по длине пути. При развороте сначала
     // меняется изгиб пера, затем ширина отпечатка. Точное решение на отрезке
     // даёт одинаковое раскрытие при одном длинном или нескольких коротких шагах.
     // У острого пера створки сходятся раньше, пока рука ещё огибает низ петли.
-    const release = this.pointed ? .45 : .6;
-    const response = Math.max(.65 / this.scale, .65 * (width + previousWidth) / 2) * (target < this.flex ? release : 1);
+    const response = Math.max(.65 / this.scale, .65 * (width + previousWidth) / 2) * (target < this.flex ? .45 : 1);
     const flexDelta = this.flex - target;
     const openingAt = (u: number) => target + (opening - target + flexDelta*u)*Math.exp(-u);
     const u = distance/response;

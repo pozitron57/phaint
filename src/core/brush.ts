@@ -28,9 +28,7 @@ export interface FountainSettings {
   smoothing: number;
 }
 
-/** Снимок для штриха и образца. У острого пера своя зависимость раскрытия от направления. */
-export type FountainBrush = FountainSettings & {pointed?: boolean};
-export type WritingSettings = PenSettings | FountainBrush;
+export type WritingSettings = PenSettings | FountainSettings;
 
 export const WIDTH_MIN = 0.3;
 export const WIDTH_MAX = 60;
@@ -38,7 +36,7 @@ export const WIDTH_MAX = 60;
 // Прежняя ручка могла дать двойную толщину. Нижний предел совпадает с контуром пера.
 export const PEN_MIN = .05;
 export const PEN_MAX = 2 * WIDTH_MAX;
-// У D обе половины шкалы зеркальны. У обоих профилей F остаётся шкала −1…1.
+// У ручки D и пера F одинаковые пределы жёсткости и зеркальные половины шкалы.
 export const PEN_CURVE_LIMIT = 1.8;
 export interface PenRange { min: number; max: number }
 
@@ -96,23 +94,12 @@ export function setPenRange(s: WritingSettings, min: number, max: number): void 
 // Одни и те же параметры для нового профиля и сброса отдельного инструмента в B.
 export const DEFAULT_PEN = {...rangeFields(1.4, 6, 1), curve: .82, smoothing: .39, taper: 0, speed: 0};
 export const DEFAULT_PREDICTION = false;
-const defaultContrast = contrastForRatio(.18);
-export const DEFAULT_FOUNTAIN = {
-  ...rangeFields(2.2, 9, nibBroadFactor(defaultContrast)),
-  contrast: defaultContrast, curve: .16, slant: 15, smoothing: .41,
-};
 // В мелком связном письме даже при сильном нажиме должен оставаться просвет в петлях.
-const scriptContrast = contrastForRatio(.20);
-export const DEFAULT_CALLIGRAPHY = {
-  ...rangeFields(2.2, 5.6, nibBroadFactor(scriptContrast)),
-  contrast: scriptContrast, curve: .16, slant: 20, smoothing: .51,
+const defaultContrast = contrastForRatio(.20);
+export const DEFAULT_FOUNTAIN = {
+  ...rangeFields(2.2, 5.6, nibBroadFactor(defaultContrast)),
+  contrast: defaultContrast, curve: .16, slant: 20, smoothing: .51,
 };
-
-/** У пера F и каллиграфии свой отклик на полном диапазоне нажима. */
-export function fountainWidth(range: PenRange, curve: number, p: number): number {
-  const response = Math.min(1, Math.max(0, p)) ** (3 ** curve);
-  return range.min + (range.max - range.min) * response;
-}
 
 // У Wacom первое касание уже даёт около 9 %. PointerEvent хранит нажим как Float32.
 const LIGHT = .1, FIRM = .9;
