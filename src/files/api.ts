@@ -11,6 +11,10 @@ export interface FileApi {
   initialFile?():Promise<FileRef|null>;
   /** Последний рабочий файл. Путь хранится в оболочке, рендерер видит только ссылку. */
   recent?():Promise<FileRef|null>;
+  /** Занять последний файл до запроса о сохранении и отпустить все временные пути после операции. */
+  reserve?(file:FileRef):Promise<boolean>;
+  finished?(current:FileRef|null):void;
+  onWarning?(cb:(message:string)=>void):void;
   read?(file:FileRef):Promise<OpenFile>;
   changedOnDisk?(file:FileRef):Promise<boolean>;
   remember?(file:FileRef, action:'open'|'save'):Promise<void>;

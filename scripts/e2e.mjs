@@ -1,7 +1,7 @@
 // Последовательная проверка Electron. Каждый обычный сценарий использует отдельные временные данные.
 // Три последних запуска проверяют восстановление после сбоя и штатное закрытие настоящего процесса.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import electron from 'electron';
@@ -36,7 +36,7 @@ try {
   run('width'); run('pen-range');
   run('fountain-pen'); run('fountain-range',['--size=520x650']); run('fountain-digits');
   run('pen'); run('pen-taps'); run('pen-pressure'); run('files'); run('file-cancel'); run('input'); run('stroke-lifecycle'); run('tools'); run('line'); run('ink-styles'); run('media'); run('features'); run('sine'); run('editing'); run('refinements'); run('polish'); run('geometry-tools'); run('bezier'); run('coordinates'); run('adiabat'); run('grid-crop');
-  run('clipboard-export'); run('image-snap'); run('image-text'); run('windows'); run('windows-files'); run('export-quality'); run('shortcuts'); run('shortcut-gestures'); run('shortcut-layout',['--size=520x650']);
+  run('clipboard-export'); run('image-snap'); run('image-text'); run('windows'); run('windows-files'); run('windows-external'); run('export-quality'); run('shortcuts'); run('shortcut-gestures'); run('shortcut-layout',['--size=520x650']);
   run('modifier-scheme');for(const path of run('pdf-grid').paths)await verifyVectorPdf(path);await verifyVectorPdf(run('pdf-eraser').path);await verifyVectorPdf(run('contour-curves',['--size=520x650']).path);run('raster-options');run('svg-minify');
   run('ui-files');run('tool-hints-grid');run('selection-keys');run('selection-hit');run('selection-nearest');run('selection-resize');run('selection-snap');run('selection-order');run('space');run('svg-parts');run('svg-opening');run('pdf-import');run('arrow-modes');run('line-arrows');run('endpoint-snap');run('bezier-redraw');run('bezier-selection');run('bezier-remove');run('shape-redraw');
   run('svg-grid');run('svg-background');run('svg-presentation');run('svg-edit');run('transform-preview');run('bulk-transform');
@@ -47,6 +47,10 @@ try {
   if (existsSync(join(data,'recovery.json'))) throw new Error('Резервная копия не удалена после закрытия');
   if (!readFileSync(join(data,'files','при-закрытии.svg'),'utf8').includes('<path ')) throw new Error('Закрытие не сохранило SVG');
   run('fresh', [`--test-data=${data}`, '--recover']);
+  const batch=['one.svg','two.svg','three.svg'].map(name=>join(windowsData,'files',name));
+  mkdirSync(join(windowsData,'files'));
+  for(const path of batch)writeFileSync(path,'<svg xmlns="http://www.w3.org/2000/svg" width="420" height="200"><path d="M20 10H80V40H20Z"/></svg>');
+  run('windows-startup',[`--test-data=${windowsData}`,'--test-lock',batch[0],...batch]);
   run('windows-recovery-write',[`--test-data=${windowsData}`]);
   run('windows-recovery-read',[`--test-data=${windowsData}`,'--recover'],true);
   if(readdirSync(windowsData).some(name=>/^recovery.*\.json$/.test(name)))throw new Error('Остались резервные копии закрытых окон');

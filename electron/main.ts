@@ -1,5 +1,5 @@
 // Главный процесс Electron: независимые окна, меню активного окна, общий профиль и нативный модуль.
-// Dock всегда возвращает рисунок, Cmd+T создаёт окно со сдвигом; Cmd+Q закрывает документы по очереди.
+// Dock возвращает рисунок. Cmd+T создаёт окно со сдвигом, Cmd+` переключает, Cmd+Q закрывает по очереди.
 //
 // Режим проверки (для разработки, окно на экране не появляется):
 //   electron . --smoke-test            встроенная самопроверка window.__phaint.selfTest()
@@ -14,7 +14,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { installFiles, type SvgSaveNative } from './files.ts';
-import { workingFormat } from '../src/files/names.ts';
+import { canOpen, launchPaths } from './document-paths.ts';
+import { WriteQueue } from './storage.ts';
 import { installClipboard, type TextRecognitionNative } from './clipboard.ts';
 import { languages, multilingual, preferredLanguage, isLanguage, currentLanguage, setLanguage, t } from '../src/core/language.ts';
 import { WindowSettings } from './settings.ts';
@@ -25,9 +26,11 @@ import { menuAccelerator, validCombo } from '../src/core/actions.ts';
 
 /** native/phaint_native.m */
 interface Native extends TextRecognitionNative, SvgSaveNative {
+  prepareDocumentWindow(handle:Buffer,shortcut:(reverse:boolean)=>void):boolean;
+  testWindowShortcut(handle:Buffer,reverse:boolean):boolean;
   canRefreshCursor(handle:Buffer):boolean;
   hideFullscreenTitlebar(handle:Buffer):boolean;
-  windowInfo(handle:Buffer):{styleMask:number;titlebarHidden:boolean};
+  windowInfo(handle:Buffer):{styleMask:number;titlebarHidden:boolean;activeSpace:boolean;tabbed:boolean};
   prepareFileDialogs():number;
   clipboardImage(): {dataURL:string;width:number;height:number} | null;
   setPresentation(hide: boolean): boolean;
@@ -65,12 +68,12 @@ const [winW, winH] = (arg('size') || '1280x820').split('x').map(Number);
 
 // Проверка не должна трогать настоящие настройки.
 if (testing) app.setPath('userData', resolve(arg('test-data') || join(tmpdir(), `phaint-test-${process.pid}`)));
-const singleInstance = testing || app.requestSingleInstanceLock();
-if (!singleInstance) app.quit();
-app.on('second-instance', () => reopenWindow());
+let singleInstance=false;
 app.on('activate', () => reopenWindow());
 let files: ReturnType<typeof installFiles>;
 const documentWindows = new Set<BrowserWindow>();
+const waitingToShow = new Set<BrowserWindow>();
+let requestedWindow:BrowserWindow|null=null;
 const windowShortcuts = new WeakMap<BrowserWindow, Record<string, string[]>>();
 let menuWindow: BrowserWindow | null = null;
 let openingEnabled = false;
@@ -78,13 +81,29 @@ let quitting: Promise<void> | null = null;
 let quitAllowed = false;
 // Finder может прислать open-file ещё до ready. У каждого такого документа своё
 // окно: ни несохранённый рисунок, ни отложенное восстановление не заменяются.
-const openingPaths:string[]=[];
+const allowedFile=(path:string)=>canOpen(path)&&(!testing||resolve(path).startsWith(join(app.getPath('userData'),'files')+'/'));
+const openingPaths=launchPaths(process.argv.slice(process.defaultApp?2:1),process.cwd()).filter(allowedFile);
+const externalFiles=new WriteQueue();
 let acceptFiles=false;
-app.on('open-file',(event,path)=>{
-  if(testing||!workingFormat(path)||quitting||quitAllowed)return;
-  event.preventDefault();
-  if(acceptFiles)createWindow(undefined,false,path);
+function openExternal(path:string,startFullscreen=false) {
+  return externalFiles.run(()=>files.openExternal(path,()=>quitting||quitAllowed?undefined:createWindow(undefined,startFullscreen,path)));
+}
+function receiveFile(path:string):void {
+  if(quitting||quitAllowed)return;
+  if(acceptFiles)void openExternal(path).catch(error=>console.error(error));
   else openingPaths.push(path);
+}
+app.on('open-file',(event,path)=>{
+  if(!allowedFile(path))return;
+  event.preventDefault();
+  receiveFile(path);
+});
+app.on('second-instance',(_event,argv=[],cwd=process.cwd(),data)=>{
+  const paths=data&&typeof data==='object'&&'paths' in data&&Array.isArray(data.paths)
+    ?data.paths.filter((path):path is string=>typeof path==='string'&&allowedFile(path))
+    :launchPaths(argv.slice(1),cwd).filter(allowedFile);
+  if(!paths.length)reopenWindow();
+  else for(const path of paths)receiveFile(path);
 });
 
 const settingsFile = (): string => join(app.getPath('userData'), 'settings.json');
@@ -100,16 +119,28 @@ function reopenWindow(): BrowserWindow | undefined {
   if (!openingEnabled || quitting || quitAllowed) return;
   const focused = BrowserWindow.getFocusedWindow();
   const focusedDocument = focused && documentWindows.has(focused) ? focused : null;
-  const win = focusedDocument ?? menuWindow ?? [...documentWindows].at(-1);
-  if (!win) return;
+  const win = requestedWindow ?? focusedDocument ?? menuWindow ?? [...documentWindows].at(-1);
+  if (win) showDocument(win);
+  return win;
+}
+
+function showDocument(win: BrowserWindow): void {
+  if (win.isDestroyed()) return;
+  requestedWindow=waitingToShow.has(win)?win:null;
+  if(requestedWindow)return;
   if (!testing || visible) {
     if (app.isHidden()) app.show();
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
   }
-  updateMenu(win);
-  return win;
+  if (menuWindow!==win) updateMenu(win);
+}
+
+function cycleWindow(from:BrowserWindow, step:number):void {
+  const windows=[...documentWindows].filter(win=>!waitingToShow.has(win)&&!files.isClosing(win));
+  const index=windows.indexOf(from);
+  if(index>=0&&windows.length>1)showDocument(windows[(index+step+windows.length)%windows.length]);
 }
 
 function updateMenu(win: BrowserWindow): void {
@@ -191,6 +222,9 @@ function buildMenu(shortcuts:Record<string,string[]>={}): void {
     {
       label: t('menu.window'), role: 'windowMenu',
       submenu: [
+        { id:'app.nextWindow',label:t('menu.nextWindow'),accelerator:'Cmd+`',click:()=>appAction('nextWindow') },
+        { id:'app.previousWindow',label:t('menu.previousWindow'),accelerator:'Shift+Cmd+`',click:()=>appAction('previousWindow') },
+        { type:'separator' },
         { id:'app.minimize',label:t('menu.minimize'),accelerator:'Cmd+M',click:()=>BrowserWindow.getFocusedWindow()?.minimize() },
         { id:'app.zoom',label:t('menu.zoom'),click:()=>appAction('zoom') },
         { id:'view.fullscreen',label:t('action.view.fullscreen'),click:()=>action('view.fullscreen') },
@@ -227,6 +261,8 @@ function appAction(command:string, win=BrowserWindow.getFocusedWindow()):void {
   else if(command==='zoom'&&win){if(win.isMaximized())win.unmaximize();else win.maximize();}
   else if(command==='about')app.showAboutPanel();
   else if(command==='newWindow')openWindow();
+  else if(command==='nextWindow'&&win)cycleWindow(win,1);
+  else if(command==='previousWindow'&&win)cycleWindow(win,-1);
 }
 ipcMain.on('app:action',(event,command:unknown)=>{if(typeof command==='string')appAction(command,BrowserWindow.fromWebContents(event.sender));});
 ipcMain.on('shortcuts:update',(event,keys:Record<string,unknown>)=>{
@@ -259,7 +295,7 @@ function syncFullscreen(win: BrowserWindow): void {
 
 function createWindow(recoverySlot?: string, startFullscreen = false,initialPath?:string): BrowserWindow {
   const offscreen = testing && !visible;
-  const previous=menuWindow??[...documentWindows].at(-1);
+  const previous=[...waitingToShow].at(-1)??menuWindow??[...documentWindows].at(-1);
   const bounds=previous?.getNormalBounds();
   const position=bounds?cascadeBounds(bounds,screen.getDisplayMatching(bounds).workArea,winW||1280,winH||820):{};
   const win = new BrowserWindow({
@@ -285,11 +321,20 @@ function createWindow(recoverySlot?: string, startFullscreen = false,initialPath
       offscreen: offscreen ? { deviceScaleFactor: 2 } : false,
     },
   });
+  native?.prepareDocumentWindow(win.getNativeWindowHandle(), reverse=>{
+    if(win.isDestroyed()||!win.isFocused())return;
+    for(const type of ['keyDown','keyUp'] as const)
+      win.webContents.sendInputEvent({type,keyCode:'`',modifiers:reverse?['meta','shift']:['meta']});
+  });
   documentWindows.add(win);
+  waitingToShow.add(win);
+  requestedWindow=win;
   const owner = win.webContents.id;
   if (!menuWindow) updateMenu(win);
   win.on('focus', () => updateMenu(win));
   win.on('closed', () => {
+    waitingToShow.delete(win);
+    if(requestedWindow===win)requestedWindow=null;
     documentWindows.delete(win);
     settings.forget(owner);
     if (menuWindow===win) {
@@ -304,10 +349,17 @@ function createWindow(recoverySlot?: string, startFullscreen = false,initialPath
   win.webContents.setIgnoreMenuShortcuts(true);
   files.attach(win, recoverySlot,initialPath);
   win.once('ready-to-show', () => {
+    waitingToShow.delete(win);
     openingEnabled = true;
-    if (!testing) win.show();
-    else if (visible) win.showInactive();
-    if (startFullscreen && !offscreen) win.setFullScreen(true);
+    // При старте в полный экран клавиши должны попасть на видимый Space.
+    // Иначе AppKit может оставить фокус у другого окна на рабочем столе.
+    if(startFullscreen&&!offscreen){
+      showDocument(win);
+      win.setFullScreen(true);
+    }else if(requestedWindow===win){
+      if(testing&&visible&&!previous&&!initialPath){requestedWindow=null;win.showInactive();}
+      else showDocument(win);
+    }else if(!offscreen)win.showInactive();
   });
   win.on('enter-full-screen', () => syncFullscreen(win));
   win.on('leave-full-screen', () => syncFullscreen(win));
@@ -323,6 +375,7 @@ ipcMain.handle('test:keys',(event,action:string,data:{id?:string;input?:unknown}
     const menu=Menu.getApplicationMenu();return menu?labels(menu):[];
   }
   if(action==='menu')return Menu.getApplicationMenu()?.getMenuItemById(data.id??'')?.accelerator??null;
+  if(action==='cycle')return native?.testWindowShortcut(windowOf(event)!.getNativeWindowHandle(),data.input===true);
   if(action==='input'){event.sender.sendInputEvent(data.input as Parameters<typeof event.sender.sendInputEvent>[0]);return true;}
   return null;
 });
@@ -358,9 +411,14 @@ async function windowReady(win: BrowserWindow): Promise<void> {
 }
 
 // Только тестовый режим: сценарий одного окна может проверить настоящий второй рендерер.
-ipcMain.handle('test:windows', async (event, action: string, data: { id?: number; code?: string } = {}) => {
+ipcMain.handle('test:windows', async (event, action: string, data: { id?: number; code?: string; path?: string } = {}) => {
   if (!testing) return null;
   if (action==='list') return [...documentWindows].map(win=>({id:win.id,title:win.getTitle(),focused:win.isFocused(),minimized:win.isMinimized(),visible:win.isVisible(),bounds:win.getBounds()}));
+  if(action==='external'&&data.path&&allowedFile(resolve(data.path))){
+    const win=await openExternal(resolve(data.path));
+    if(win)await windowReady(win);
+    return win?.id;
+  }
   if (action==='new' || action==='activate' || action==='second-instance') {
     const before=new Set(documentWindows);
     if(action==='new')openWindow();else app.emit(action);
@@ -374,7 +432,8 @@ ipcMain.handle('test:windows', async (event, action: string, data: { id?: number
     // Настоящий Launch Services, как при запуске через Dock/Spotlight; только для проверки.
     const {execFile}=await import('node:child_process');
     const target=action==='background'?'Finder':dirname(dirname(dirname(process.execPath)));
-    await new Promise<void>((resolve,reject)=>execFile('/usr/bin/open',['-a',target],error=>error?reject(error):resolve()));
+    const paths=action==='reopen-native'&&data.path&&allowedFile(resolve(data.path))?[resolve(data.path)]:[];
+    await new Promise<void>((resolve,reject)=>execFile('/usr/bin/open',['-a',target,...paths],error=>error?reject(error):resolve()));
     return true;
   }
   if (action==='quit') { app.quit(); return true; }
@@ -461,7 +520,10 @@ app.on('before-quit', event => {
 app.on('window-all-closed', () => { if (!quitting) app.quit(); });
 
 void app.whenReady().then(async () => {
-  if (!singleInstance) return;
+  // Если Launch Services выбрал другую сборку, передаём первому процессу
+  // и пути из командной строки, и уже полученные Apple Events.
+  singleInstance=(testing&&arg('test-lock')===undefined)||app.requestSingleInstanceLock({paths:openingPaths});
+  if (!singleInstance) { app.quit(); return; }
   const profile = await settings.load(0);
   if (profile.language) setLanguage(profile.language);
   else {
@@ -479,7 +541,7 @@ void app.whenReady().then(async () => {
     setLanguage(selected);
   }
   settings.forget(0);
-  files = installFiles(testing, arg('recover') !== undefined, native);
+  files = installFiles(showDocument,testing, arg('recover') !== undefined, native);
   installClipboard(testing,native);
   buildMenu();
   if (native) {
@@ -489,15 +551,19 @@ void app.whenReady().then(async () => {
   }
   if (testing && !visible) app.dock?.hide();
   const slots=await recoverySlots(app.getPath('userData'));
-  const [first, ...others] = startupWindows(slots, openingPaths.splice(0));
+  const startup = startupWindows(slots, openingPaths.splice(0));
   acceptFiles = true;
-  const win = createWindow(first.recoverySlot, profile.startFullscreen, first.initialPath);
-  for (const {recoverySlot, initialPath} of others) createWindow(recoverySlot, false, initialPath);
+  const [win]=await Promise.all(startup.map(({recoverySlot,initialPath},index)=>{
+    const fullscreen=!index&&profile.startFullscreen;
+    return initialPath?openExternal(initialPath,fullscreen):createWindow(recoverySlot,fullscreen);
+  }));
+  if(!win)return;
   // loadFile уже запущен: пока рендерер загружает интерфейс, AppKit готовит файловую панель.
   // В автоматических сценариях диалоги подменены, поэтому лишняя инициализация не нужна.
   if(!testing&&native)try{native.prepareFileDialogs();}catch(error){console.warn(t('debug.filePanel',{error:String(error)}));}
   if (testing) {
-    win.webContents.once('did-finish-load', () => void runTest(win));
+    if(win.webContents.isLoadingMainFrame())win.webContents.once('did-finish-load', () => void runTest(win));
+    else void runTest(win);
     // Страховка: если страница не ответила, не висеть вечно.
     setTimeout(() => {
       console.log('RESULT ' + JSON.stringify({ ok: false, error: 'timeout' }));

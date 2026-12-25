@@ -119,6 +119,8 @@ export function registerActions(app: App, actions=app.actions, t=translate): voi
   });
   for(const [id,title,keys] of [
     ['newWindow','menu.newWindow',['Cmd+KeyT']],
+    ['nextWindow','menu.nextWindow',['Cmd+Backquote']],
+    ['previousWindow','menu.previousWindow',['Cmd+Shift+Backquote']],
     ['quit','menu.quitPhaint',['Cmd+KeyQ']],['close','menu.closeWindow',['Cmd+KeyW']],
     ['hide','menu.hidePhaint',['Cmd+KeyH']],['hideOthers','action.hideOtherApplications',['Alt+Cmd+KeyH']],
     ['minimize','action.minimizeWindow',['Cmd+KeyM']],['zoom','action.zoomWindow',[]],

@@ -11,12 +11,13 @@ import type { ExportFormat, FileRef, OpenFile, RecoveryFile, UnsavedChoice } fro
 import { MAX_FILE_BYTES } from '../src/files/codec.ts';
 import { AtomicWriter, atomicWrite, readLimited, readOptional, WriteQueue } from './storage.ts';
 import { beginRecoveryWrite } from './recovery.ts';
+import { DocumentPaths, documentPath } from './document-paths.ts';
 import { renderPdf, renderAnnotatedPdf } from './pdf.ts';
 import { imageTypes } from '../src/files/binary.ts';
 import { cancelled } from '../src/core/cancel.ts';
 
 interface Entry { path: string; stamp: string | null }
-interface TestChoices { opens?: Array<string | null>; saves?: Array<string | null>; whiteBackground?:boolean; unsaved?: UnsavedChoice[]; recovery?: boolean }
+interface TestChoices { opens?: Array<string | null>; saves?: Array<string | null>; whiteBackground?:boolean; unsaved?: UnsavedChoice[]; recovery?: boolean; reload?: boolean }
 export interface SvgSaveNative {
   showSvgSavePanel(handle:Buffer,path:string,title:string,prompt:string,label:string,checked:boolean,
     done:(path:string|null,checked:boolean)=>void):void;
@@ -26,8 +27,9 @@ const stamp = async (path: string): Promise<string | null> => {
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
 };
 
-export function installFiles(testing: boolean, recoverForTest = false, native?:SvgSaveNative|null) {
+export function installFiles(showDocument:(win:BrowserWindow)=>void, testing: boolean, recoverForTest = false, native?:SvgSaveNative|null) {
   const entries = new Map<string, Entry>();
+  const documents = new DocumentPaths<BrowserWindow>();
   const queue = new WriteQueue();
   const recoveryPaths = new WeakMap<Electron.WebContents, string>();
   const initialPaths = new WeakMap<Electron.WebContents, string>();
@@ -41,6 +43,8 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
   const testRoot = join(app.getPath('userData'), 'files');
   let choices: TestChoices = { recovery: recoverForTest };
   const errors: string[] = [];
+  const warnings: string[] = [];
+  const initialWarnings=new WeakMap<BrowserWindow,string>();
   let lastDialog:{defaultPath:string;format:string}|null=null;
   const writers = new Map<string, { writer: AtomicWriter; entry: Entry; initialStamp: string | null; owner: Electron.WebContents; recovery?: boolean }>();
   const allowedClose = new WeakSet<BrowserWindow>();
@@ -59,9 +63,44 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     entries.set(handle, { path, stamp: await stamp(path) });
     return { handle, name: basename(path) };
   };
+  const alreadyOpen=(win:BrowserWindow,path:string):void=>{
+    showDocument(win);
+    const message=t('file.alreadyOpen',{name:basename(path)});
+    if(testing)warnings.push(message);
+    // Второй запрос из Finder может опередить даже загрузку страницы первого окна.
+    if(initialPaths.has(win.webContents))initialWarnings.set(win,message);
+    else win.webContents.send('files:warning',message);
+  };
+  const reserve=async(win:BrowserWindow,path:string,writing=false):Promise<boolean>=>{
+    const file=await documentPath(path);
+    if(win.isDestroyed())return false;
+    const owner=documents.owner(file);
+    if(!owner||owner===win){
+      // При несохранённых правках уже будет запрос canLeave. Даже у чистого
+      // рисунка повторное чтение сбрасывает историю отмены и текущий вид.
+      if(owner===win&&!writing&&file.id&&!win.isDocumentEdited()){
+        const message=t('file.confirmReload',{name:basename(path)});
+        if(testing)warnings.push(message);
+        const reload=testing?(choices.reload??true):(await dialog.showMessageBox(win,{
+          type:'question',message,detail:t('file.reloadHistory'),buttons:[t('settings.cancel'),t('file.reload')],
+          defaultId:0,cancelId:0,
+        })).response===1;
+        if(!reload||win.isDestroyed())return false;
+      }
+      documents.reserve(win,file);
+      return true;
+    }
+    if(writing){
+      const message=t('file.busyDestination',{name:basename(path)});
+      if(testing)warnings.push(message);
+      else await dialog.showMessageBox(win,{type:'warning',message,buttons:[t('file.ok')]});
+    }else alreadyOpen(owner,path);
+    return false;
+  };
   // Если к выбранному имени пришлось дописать расширение, панель ещё не
   // подтверждала замену файла по итоговому пути.
   const destination=async(win:BrowserWindow,path:string,chosen:string):Promise<FileRef|null>=>{
+    if(!await reserve(win,path,true))return null;
     const ref=await register(path);
     if(path!==chosen&&entries.get(ref.handle)!.stamp!==null){
       const replace=!testing&&(await dialog.showMessageBox(win,{type:'warning',
@@ -98,8 +137,22 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     return {path:value.path,openDirectory:absolutePath(openDirectory)?openDirectory:undefined};
   };
   ipcMain.handle('files:initial',e=>{
-    const path=initialPaths.get(e.sender);initialPaths.delete(e.sender);
+    const path=initialPaths.get(e.sender);
     return path?register(path):null;
+  });
+  ipcMain.handle('files:reserve',(e,ref:FileRef)=>{
+    const entry=entries.get(ref?.handle);if(!entry)throw new Error(t('file.missingSelection'));
+    return reserve(windowOf(e),entry.path);
+  });
+  ipcMain.on('files:finished',(e,current:FileRef|null)=>{
+    const win=BrowserWindow.fromWebContents(e.sender);
+    if(!win)return;
+    const path=current?entries.get(current.handle)?.path:undefined;
+    documents.finish(win,path);
+    const message=initialWarnings.get(win);
+    if(message&&path)win.webContents.send('files:warning',message);
+    initialWarnings.delete(win);
+    initialPaths.delete(e.sender);
   });
   ipcMain.handle('files:recent',async()=>queue.run(async()=>{
     const recent=await readRecent();
@@ -117,8 +170,13 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
       throw error;
     }
   });
-  ipcMain.handle('files:remember',async(_e,ref:FileRef,action:'open'|'save')=>queue.run(async()=>{
+  ipcMain.handle('files:remember',async(e,ref:FileRef,action:'open'|'save')=>queue.run(async()=>{
     const entry=entries.get(ref?.handle);if(!entry||entry.stamp===null)throw new Error(t('error.rememberUnopened'));
+    // После rename у файла новый inode. Освобождаем прежние жёсткие ссылки.
+    if(action==='save'){
+      const file=await documentPath(entry.path);
+      documents.reserve(windowOf(e),file);
+    }
     const openDirectory=action==='open'?dirname(entry.path):(await readRecent().catch(()=>null))?.openDirectory;
     await atomicWrite(recentPath,JSON.stringify({version:2,path:entry.path,openDirectory}));
   }));
@@ -133,7 +191,7 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
       const result = await dialog.showOpenDialog(win, { title: t('file.openDrawingOrPdf'), buttonLabel: t('file.open'), defaultPath, filters: [{ name: t('file.drawingsAndPdfs'), extensions: ['phaint','svg','svgz','pdf',...Object.keys(imageTypes)] },{name:'Phaint',extensions:['phaint']},{name:'SVG / SVGZ',extensions:['svg','svgz']},{name:t('file.images'),extensions:Object.keys(imageTypes)},{name:'PDF',extensions:['pdf']}], properties: ['openFile'] });
       if (!result.canceled) path = result.filePaths[0];
     }
-    if (!path) return null;
+    if (!path || !await reserve(win,path)) return null;
     return openPath(path);
   });
   ipcMain.handle('files:choose-save', async (e, current: FileRef | null, saveAs: boolean, selection=false, whiteBackground=false, gzip=false) => {
@@ -335,6 +393,7 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     if (!testing) return null;
     if (action === 'choices') { choices = data.choices ?? {}; return true; }
     if (action === 'errors') return [...errors];
+    if (action === 'warnings') return [...warnings];
     if (action === 'recoveryFiles') return (await readdir(app.getPath('userData'))).filter(name=>/^recovery.*\.json$/.test(name));
     if (action === 'jobs') return {writers:[...writers.values()].filter(j=>j.owner===e.sender).length,pdf:[...pdfJobs.values()].filter(j=>j.owner===e.sender).length};
     if (action === 'lastDialog') return lastDialog;
@@ -351,11 +410,20 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     return null;
   });
   return {
+    async openExternal(path:string,create:()=>BrowserWindow|undefined) {
+      const file=await documentPath(path);
+      const owner=documents.owner(file);
+      if(owner){alreadyOpen(owner,path);return owner;}
+      const win=create();
+      if(win)documents.reserve(win,file);
+      return win;
+    },
     attach(win: BrowserWindow, slot = `recovery-${randomUUID()}.json`,initialPath?:string) {
       const contents = win.webContents;
       if(initialPath)initialPaths.set(contents,initialPath);
       recoveryPaths.set(contents, join(app.getPath('userData'), slot));
       win.on('closed', () => {
+        documents.finish(win);
         settleClose(win, true);
         void queue.run(async () => {
           for (const [ticket, task] of writers) if (task.owner === contents) { await task.writer.abort(); writers.delete(ticket); }

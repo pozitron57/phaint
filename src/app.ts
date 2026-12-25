@@ -37,6 +37,7 @@ import { ImageText } from './files/image-text.ts';
 const SAVE_DELAY = 400;
 /** Шаг прокрутки стрелками, экранные px. */
 const SCROLL_STEP = 80;
+const windowSwitch = (id:string) => id==='app.nextWindow'||id==='app.previousWindow';
 type LinePattern = 'solid'|'dash'|'dots';
 const strokePattern = (o:StrokeObj):LinePattern => o.dash ? (o.dash.dots ? 'dots' : 'dash') : 'solid';
 
@@ -137,7 +138,7 @@ export class App {
     platform.onAction(id=>{
       const text=document.activeElement?.closest('input,textarea,[contenteditable]');
       if(text&&(id==='edit.undo'||id==='edit.redo')){document.execCommand(id==='edit.undo'?'undo':'redo');return;}
-      if(this.shortcuts.open){if(id==='ui.shortcuts')this.shortcuts.show();return;}
+      if(this.shortcuts.open&&(!windowSwitch(id)||this.shortcuts.isRecording)){if(id==='ui.shortcuts')this.shortcuts.show();return;}
       this.actions.run(id);
     });
     this.syncShortcuts();
@@ -573,16 +574,21 @@ export class App {
     if(this.files?.processingFile && this.actions.handle(e,id=>id==='ui.escape')){
       e.preventDefault();e.stopImmediatePropagation();return;
     }
-    if (this.input.blocked||this.shortcuts?.open) return;
     const t = e.target;
-    if (t instanceof Element && t.closest('dialog')) return;
     const field=t instanceof Element?t.closest('input,textarea,select,[contenteditable="true"]'):null;
+    const textCommand=field&&e.metaKey&&!e.ctrlKey&&!e.altKey&&/^Key[ACVXZ]$/.test(e.code);
+    if(this.input.blocked||this.shortcuts.open||(t instanceof Element&&t.closest('dialog'))){
+      // Диалог относится к одному холсту. При записи сочетание целиком принадлежит редактору.
+      if(!this.shortcuts.isRecording&&!textCommand&&(e.metaKey||e.ctrlKey)&&this.actions.handle(e,windowSwitch)){
+        e.preventDefault();e.stopImmediatePropagation();
+      }
+      return;
+    }
     if (field) {
       // Tab переходит между полями и ручками шкалы. Esc в поле отменяет ввод числа.
       if(field.closest('.pen-width') && (e.code==='Tab'||(e.code==='Escape'&&field.matches('input[type=text]'))))return;
       // Команды окна и файлов доступны из полей настроек; стандартное редактирование
       // текста сохраняется даже при переназначении команд холста на те же клавиши.
-      const textCommand=e.metaKey&&!e.ctrlKey&&!e.altKey&&/^Key[ACVXZ]$/.test(e.code);
       if(!textCommand&&(e.metaKey||e.ctrlKey)&&this.actions.handle(e,id=>id.startsWith('app.')||id.startsWith('file.')||id==='ui.shortcuts'||id==='view.fullscreen')){
         e.preventDefault();e.stopPropagation();return;
       }

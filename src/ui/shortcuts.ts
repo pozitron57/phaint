@@ -36,6 +36,7 @@ export class ShortcutSettings {
   private recording:{def:ActionDef;index:number;combo:string}|null=null;
   constructor(app:App){this.app=app;}
   get open():boolean {return !!this.dialog?.open;}
+  get isRecording():boolean {return !!this.recording;}
   show():void {
     if(this.open){if(this.section==='keys')this.search.focus();return;}
     this.app.input.finishCurrent();this.app.closePanels();this.app.input.clearModifiers();

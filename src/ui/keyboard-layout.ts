@@ -48,6 +48,8 @@ const captions:Record<string,[LabelKey,string?]> = {
   'file.recent': ['keyboard.file.recent'],
   'file.saveAs': ['keyboard.file.saveAs'],
   'app.close': ['keyboard.app.close'],
+  'app.nextWindow': ['keyboard.app.nextWindow'],
+  'app.previousWindow': ['keyboard.app.previousWindow'],
   'app.quit': ['keyboard.app.quit'],
   'app.hide': ['keyboard.app.hide'],
   'app.hideOthers': ['keyboard.app.hideOthers'],

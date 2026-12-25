@@ -80,12 +80,8 @@ export class DocumentSession {
       else if (command === 'export') void this.export();
       else void this.save(command === 'saveAs');
     });
-    this.ready = this.initialize().then(async()=>{
-      try{
-        const initial=await app.platform.files.initialFile?.();
-        if(initial)await this.open(false,initial);
-      }catch(error){await app.platform.files.error(error instanceof Error?error.message:String(error));}
-    });
+    app.platform.files.onWarning?.(message=>app.hud.toast(message,4000));
+    this.ready = this.initialize();
   }
 
   get name(): string { return this.file?.name ?? t('file.untitled'); }
@@ -382,6 +378,7 @@ export class DocumentSession {
         if(!api.recent||!api.read){this.app.hud.toast(t('file.useCmdOToChooseAFileIn'));return false;}
         const ref=await api.recent();
         if(!ref){this.app.hud.toast(t('file.noRecentFileYetOpenOrSaveA'));return false;}
+        if(api.reserve&&!await api.reserve(ref))return false;
         // Выбор файла фиксируем до сохранения текущего, содержимое читаем после:
         // Cmd+R того же документа не должен вернуть старую версию сразу после Cmd+S.
         if(!await this.canLeave())return false;
@@ -514,6 +511,7 @@ export class DocumentSession {
         return false;
       }
       finally {
+        this.app.platform.files.finished?.(this.file);
         this.busy = false; this.app.input.blocked = false; this.active = null;
         document.getElementById('ui')!.inert = false;
         this.refreshTitle();
@@ -552,6 +550,7 @@ export class DocumentSession {
 
   private async initialize(): Promise<void> {
     this.app.input.blocked = true;
+    let initial: FileRef|null|undefined;
     try {
       const recovery: RecoveryFile | null = await this.app.platform.files.recoveryRead();
       if (recovery) {
@@ -572,10 +571,16 @@ export class DocumentSession {
       if(isCancelled(error))this.app.hud.toast(t('file.recoveryDeferred'));
       else await this.app.platform.files.error(t('file.readBackup', {error:String(error)}));
     }
-    finally {
+    try {
+      initial=await this.app.platform.files.initialFile?.();
+    } catch(error) {
+      this.app.platform.files.finished?.(this.file);
+      await this.app.platform.files.error(error instanceof Error?error.message:String(error));
+    } finally {
       this.initializing = false;
       this.app.input.blocked = false;
       this.refreshTitle();
     }
+    if(initial)await this.open(false,initial);
   }
 }

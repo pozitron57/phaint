@@ -11,6 +11,7 @@
 //   clipboardImage()        PNG из буфера и логический размер NSImage с учётом Retina
 //   prepareFileDialogs()    заранее создать системную файловую панель, без показа окна
 //   canRefreshCursor(handle) курсор над этим окном и все кнопки отпущены
+//   prepareDocumentWindow(handle) отдельное окно даже из полноэкранного Space
 //   hideFullscreenTitlebar(handle) скрыть отделившуюся панель заголовка в полном экране
 //   windowInfo(handle)      состояние окна и панели заголовка для проверки полного экрана
 #import <AppKit/AppKit.h>
@@ -77,6 +78,66 @@ static NSWindow *WindowArgument(napi_env env, napi_callback_info info) {
   if(napi_get_buffer_info(env,argv[0],&bytes,&size)!=napi_ok || size!=sizeof(pointer)) return nil;
   memcpy(&pointer,bytes,sizeof(pointer));
   return pointer ? [(__bridge NSView *)pointer window] : nil;
+}
+
+// AppKit может обработать Cmd+` до WebContents. Оба направления возвращаем
+// обычному обработчику клавиш окна, включая запись и переназначение в Cmd+,.
+static void WindowShortcut(napi_env env,napi_value callback,void *context,void *data) {
+  if(!env)return;
+  napi_value receiver,reverse=Bool(env,data!=NULL);
+  napi_get_undefined(env,&receiver);
+  napi_call_function(env,receiver,callback,1,&reverse,NULL);
+}
+
+static napi_value PrepareDocumentWindow(napi_env env, napi_callback_info info) {
+  NSWindow *window=WindowArgument(env,info);
+  if (!window) return Bool(env,false);
+  window.tabbingMode=NSWindowTabbingModeDisallowed;
+  window.collectionBehavior|=NSWindowCollectionBehaviorPrimary;
+  size_t argc=2; napi_value argv[2],name;
+  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
+  napi_threadsafe_function callback;
+  napi_create_string_utf8(env,"Phaint window shortcut",NAPI_AUTO_LENGTH,&name);
+  if(argc!=2||napi_create_threadsafe_function(env,argv[1],NULL,name,0,1,NULL,NULL,NULL,WindowShortcut,&callback)!=napi_ok)
+    return Bool(env,false);
+  napi_unref_threadsafe_function(env,callback);
+  __weak NSWindow *target=window;
+  id monitor=[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event){
+    NSEventModifierFlags flags=event.modifierFlags;
+    if(event.keyCode!=50 || !(flags&NSEventModifierFlagCommand) ||
+       (flags&(NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagFunction)) ||
+       event.window!=target || !target.isKeyWindow || target.attachedSheet) return event;
+    if(event.isARepeat)return nil;
+    void *reverse=(flags&NSEventModifierFlagShift)?(void *)1:NULL;
+    return napi_call_threadsafe_function(callback,reverse,napi_tsfn_nonblocking)==napi_ok?nil:event;
+  }];
+  __block id observer=[NSNotificationCenter.defaultCenter addObserverForName:NSWindowWillCloseNotification
+      object:window queue:nil usingBlock:^(NSNotification *note){
+    [NSEvent removeMonitor:monitor];
+    [NSNotificationCenter.defaultCenter removeObserver:observer];
+    observer=nil;
+    napi_release_threadsafe_function(callback,napi_tsfn_release);
+  }];
+  return Bool(env,true);
+}
+
+// Только для --run. Событие проходит через AppKit и меню, как нажатие на клавиатуре.
+static napi_value TestWindowShortcut(napi_env env, napi_callback_info info) {
+  NSWindow *window=WindowArgument(env,info);
+  if (!window.isKeyWindow) return Bool(env,false);
+  size_t argc=2; napi_value argv[2]; bool reverse=false;
+  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
+  if (argc==2) napi_get_value_bool(env,argv[1],&reverse);
+  NSEventModifierFlags flags=NSEventModifierFlagCommand|(reverse?NSEventModifierFlagShift:0);
+  NSString *key=reverse?@"~":@"`";
+  for (int i=0;i<2;i++) {
+    NSEvent *event=[NSEvent keyEventWithType:(i?NSEventTypeKeyUp:NSEventTypeKeyDown)
+        location:NSZeroPoint modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:window.windowNumber context:nil characters:key charactersIgnoringModifiers:key
+        isARepeat:NO keyCode:50];
+    [NSApp sendEvent:event];
+  }
+  return Bool(env,true);
 }
 
 static NSString *StringArgument(napi_env env, napi_value value) {
@@ -199,6 +260,8 @@ static napi_value WindowInfo(napi_env env, napi_callback_info info) {
   napi_create_object(env,&result);
   napi_create_double(env,(double)window.styleMask,&mask);
   napi_set_named_property(env,result,"styleMask",mask);
+  napi_set_named_property(env,result,"activeSpace",Bool(env,window.isOnActiveSpace));
+  napi_set_named_property(env,result,"tabbed",Bool(env,window.tabbedWindows.count>1));
   napi_set_named_property(env,result,"titlebarHidden",Bool(env,panel.contentView.hidden && !panel.opaque && panel.backgroundColor.alphaComponent==0 && !panel.hasShadow && panel.ignoresMouseEvents));
   return result;
 }
@@ -316,6 +379,8 @@ static void Export(napi_env env, napi_value exports, const char *name, napi_call
 
 NAPI_MODULE_INIT() {
   InstallTextRecognition(env,exports);
+  Export(env, exports, "prepareDocumentWindow", PrepareDocumentWindow);
+  Export(env, exports, "testWindowShortcut", TestWindowShortcut);
   Export(env, exports, "hideFullscreenTitlebar", HideFullscreenTitlebar);
   Export(env, exports, "canRefreshCursor", CanRefreshCursor);
   Export(env, exports, "windowInfo", WindowInfo);

@@ -58,6 +58,8 @@ export function shortcutInfo(id:string):{group:string;description?:LabelKey} {
     'ui.escape':'help.ui.escape',
     'ui.shortcuts':'help.ui.shortcuts',
     'app.newWindow':'help.app.newWindow',
+    'app.nextWindow':'help.app.nextWindow',
+    'app.previousWindow':'help.app.previousWindow',
     'app.quit':'help.app.quit',
     'app.close':'help.app.close',
   };

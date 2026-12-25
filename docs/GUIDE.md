@@ -144,6 +144,8 @@ Touch the canvas where you want a gap and drag down. Everything entirely below t
 - **⌘O** opens a Phaint file, SVG, SVGZ, image or PDF. **⌘R** opens your last working file, even after restarting Phaint.
 - When opening a PDF, choose **As screenshots** to write on whole pages or **As originals** to edit individual lines, labels and images where possible.
 - **⌘T** creates a canvas in a new window, **⌘N** in the current window. **⌘W** closes the window, **⌘Q** quits Phaint.
+- **⌘+\`** switches to the next Phaint window and **⌘+Shift+\`** to the previous one, including in full screen.
+- Opening a file from Finder or another Phaint window brings its existing window to the front. To reload it from disk, use **⌘O** in its own window. Reloading clears the undo history.
 
 **To keep editing later**, clear the selection and press **⌘S**. Phaint saves the entire drawing, including pressure data and shape settings. Existing working files keep their format. New drawings, imported images and PDFs default to **.phaint**. Use **⌘+Shift+S** to choose **.phaint**, **SVG** or **SVGZ**. SVG and SVGZ backgrounds are transparent by default. For white, check **Save white background**.
 
