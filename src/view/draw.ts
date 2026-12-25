@@ -12,7 +12,13 @@ import { isPdfPage, usesMultiply, type ImageObj, type Obj, type StrokeObj, type 
 
 type Context2D=CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D;
 let scratch: HTMLCanvasElement|OffscreenCanvas|null = null;
+// Для сплошной ручки D контур полностью задаётся неизменяемой осью с ширинами.
+// При переносе большой группы нет нужды переписывать кэш каждого штриха.
+function roundInk(o:StrokeObj): boolean {
+  return o.brush==='round' && !o.shape && !o.dash && o.nibAngle===undefined;
+}
 export function inheritImage(from: Obj, to: Obj): void {
+  if(to.kind==='stroke'&&roundInk(to))return;
   const image=images.get(from);
   if(image&&'source' in from&&'source' in to&&from.source===to.source)images.set(to,image);
   // Маска и перенос не меняют сам путь. Не разбираем заново длинный d при каждом отсчёте ластика.
@@ -21,7 +27,7 @@ export function inheritImage(from: Obj, to: Obj): void {
       &&from.brush===to.brush&&from.nibAngle===to.nibAngle&&from.nibAspect===to.nibAspect;
   const path=paths.get(from);if(samePath&&path)paths.set(to,path);
 }
-const paths = new WeakMap<Obj, Path2D>();
+const paths = new WeakMap<Obj | Float32Array, Path2D>();
 // До окончания decode перенос и Undo/Redo разделяют тот же ресурс со всеми версиями объекта.
 type ImageResource={image?:HTMLImageElement|ImageBitmap};
 const images = new WeakMap<Obj, ImageResource>();
@@ -130,10 +136,11 @@ export function loopsToPath(loops: Loops): Path2D {
 }
 
 export function objPath(o: StrokeObj): Path2D {
-  let path = paths.get(o);
+  const key=roundInk(o)?o.pts:o;
+  let path = paths.get(key);
   if (!path) {
     path = loopsToPath(strokeLoops(o));
-    paths.set(o, path);
+    paths.set(key, path);
   }
   return path;
 }

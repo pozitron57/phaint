@@ -78,7 +78,8 @@ app.selection.showObjects([...app.doc.values()].filter(o=>o.id!==untouched.id));
 const handle=()=>app.selection.handles().find(h=>h.name==='pivot').point;
 const p0=handle();
 pointer('pointerdown',p0.x,p0.y,{altKey:true});pointer('pointermove',p0.x+25,p0.y-10,{altKey:true});pointer('pointerup',p0.x+25,p0.y-10,{altKey:true});
-before=snapshot();version=app.view.version;
+// Выделение и история могут разделять список. Сдвиг и отмена не должны менять его на месте.
+before=Object.freeze(app.selection.objects);version=app.view.version;
 const box=app.selection.screenBox(),pc=handle(),start=app.history.state,unit=app.settings.grid.step*app.view.scale/5,dx=unit*11+1;
 const checkBox=()=>{
   const b=app.selection.screenBox(),h=handle();
@@ -89,9 +90,13 @@ test.key('ArrowRight');test.key('ArrowRight',{repeat:true,shiftKey:true});up('Sh
 await test.frames(3);checkBox();await test.shot('held');
 assert(app.history.state===start&&before.every(o=>app.doc.get(o.id)===o),'повторы не перестраивают документ');
 up('ArrowRight');checkBox();moved(before,dx,0);
+const shifted=Object.freeze(app.selection.objects);
+const sameSelection=objects=>app.selection.objects.length===objects.length&&objects.every((o,i)=>app.selection.objects[i]===o);
 assert(app.view.version===version&&app.doc.get(untouched.id)===untouched,'невыбранный объект и вид не сдвинулись');
 tap('KeyZ',{metaKey:true});assert(app.history.state===start&&before.every(o=>app.doc.get(o.id)===o),'отмена всей серии');
+assert(sameSelection(before),'после Undo выделены прежние объекты в прежнем порядке');
 tap('KeyZ',{metaKey:true,shiftKey:true});moved(before,dx,0);
+assert(sameSelection(shifted),'после Redo выделены смещённые объекты в прежнем порядке');
 before=snapshot();test.key('ArrowUp');test.key('ArrowLeft');moved(before,0,-unit);
 up('ArrowUp');moved(before,0,-unit);window.dispatchEvent(new Event('blur'));moved(before,-unit,-unit);
 tap('KeyZ',{metaKey:true});moved(before,0,-unit);

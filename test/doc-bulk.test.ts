@@ -1,6 +1,7 @@
 // При переносе R-дерево должно возвращать ровно те же объекты, что полный перебор.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import RBush from 'rbush';
 import { Doc } from '../src/core/doc.ts';
 import { bboxIntersects, bboxUnion, type BBox } from '../src/core/geom.ts';
 import { History } from '../src/core/history.ts';
@@ -76,4 +77,29 @@ test('после общего переноса доступны смена оф�
   const before = [...doc.values()], changed = before.map((o,i)=>move(o,-i,i));
   doc.apply(changed,before);
   check(doc,changed);
+});
+
+test('перенос части документа сохраняет порядок и не перестраивает дерево при коротких сдвигах', ctx => {
+  const doc = new Doc(), history = new History(doc), original = drawing();
+  doc.replace(original);
+  const load = ctx.mock.method(RBush.prototype, 'load');
+  const fixed = original.filter(o => o.id % 2 === 0), selected = original.filter(o => o.id % 2).reverse();
+  const moved = selected.map(o => move(o, 4.8, -.25));
+  const verify = (tail: Obj[]) => {
+    const expected = fixed.concat(tail);
+    check(doc, expected);
+    assert.deepEqual([...doc.values()].map(o => o.id), expected.map(o => o.id));
+  };
+  history.commit({removed:selected, added:moved});
+  verify(moved);
+  history.undo(); verify(selected);
+  history.redo(); verify(moved);
+  assert.equal(load.mock.callCount(), 0);
+
+  // Две половины вперемежку больше не соседи. Одного пересчёта рамок мало.
+  const far = moved.map(o => move(o, 1e5, -1e5));
+  history.commit({removed:moved, added:far});
+  verify(far);
+  assert.equal(load.mock.callCount(), 1);
+  history.undo(); verify(moved);
 });

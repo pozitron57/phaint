@@ -2,9 +2,46 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {History} from '../src/core/history.ts';
+import {HistoryMemory} from '../src/core/history-memory.ts';
 import {Doc} from '../src/core/doc.ts';
 import {makeStroke,makeSvg} from '../src/core/types.ts';
 const stroke=(id=1,n=256)=>makeStroke(id,id,0,0,new Float32Array(n*3).fill(2),'#000000');
+
+test('история: версии D и F делят точки, строки и рамку с обычным обходом группы',()=>{
+  const memory=new HistoryMemory();
+  const pen=Object.freeze({...stroke(1,8),brush:'round' as const});
+  const moved={...pen,ox:2,bbox:{...pen.bbox,minX:pen.bbox.minX+2,maxX:pen.bbox.maxX+2}};
+  const nib={...moved,nibAngle:.2,nibAspect:.5};
+  const grouped={...pen,groups:['g']};
+  const record=(n:number)=>128+16*n;
+  const shared=64+64+pen.pts.byteLength+3*48+2*(pen.color.length+pen.kind.length+pen.brush.length);
+  memory.retain(pen);
+  assert.equal(memory.bytes,shared+record(9)+record(4));
+  memory.retain(moved);memory.retain(nib);memory.retain(grouped);
+  const group=64+8+48+2;
+  assert.equal(memory.bytes,shared+2*record(9)+record(11)+record(10)+2*record(4)+group);
+  memory.release(pen);memory.release(moved);
+  assert.equal(memory.bytes,shared+record(11)+record(10)+2*record(4)+group);
+  memory.release(grouped);
+  assert.equal(memory.bytes,shared+record(11)+record(4));
+  memory.clear();memory.retain(nib);
+  assert.equal(memory.bytes,shared+record(11)+record(4));
+  memory.release(nib);assert.equal(memory.bytes,0);
+});
+
+test('история: частичные записи с kind=stroke и добавочные поля учитываются целиком',()=>{
+  const pen=stroke(1,8),extra={data:'x'.repeat(1000)};
+  const {bbox,...noBox}=pen,{ox,...noX}=pen,{minY,...partial}=bbox;
+  for(const record of [{...noBox,extra},{...noX,extra},{...pen,bbox:{...partial,extra}},{...pen,extra}]){
+    // Строка той же длины включает общий обход полей.
+    const memory=new HistoryMemory(),general=new HistoryMemory();
+    const nested={meta:record};
+    memory.retain(nested);general.retain({meta:{...record,kind:'object'}});
+    assert.equal(memory.bytes,general.bytes);
+    memory.retain(extra);assert.equal(memory.bytes,general.bytes);
+    memory.release(extra);memory.release(nested);assert.equal(memory.bytes,0);
+  }
+});
 
 test('история: старые шаги удаляются по памяти, ближайшие Undo/Redo и номера состояния сохраняются',()=>{
   const doc=new Doc(),history=new History(doc,16000);let old=stroke();

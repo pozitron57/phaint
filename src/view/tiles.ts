@@ -16,6 +16,7 @@ import { bboxIntersects, bboxPad, bboxUnion, type BBox, type Mat, matBBox, matIn
 import { objectBounds, usesMultiply, type Obj } from '../core/types.ts';
 import { drawObj } from './draw.ts';
 import { TileOverlay } from './tile-overlay.ts';
+import { TileWorkers } from './tile-workers.ts';
 import type { Viewport } from './viewport.ts';
 
 export const TILE = 512;
@@ -23,6 +24,9 @@ export const TILE = 512;
 const MARGIN = 1;
 const KEEP = 2;
 const POOL_MAX = 24;
+/** Дополнительно не более 12 МиБ на готовый общий план. */
+const OVERVIEW_TILES = 12;
+const BULK = 4096;
 /** Во сколько раз можно растянуть или сжать уровень во время жеста, прежде чем заводить новый. */
 const STRETCH = 1.5;
 
@@ -108,10 +112,13 @@ export class TileCache {
   private gridKey = '';
   private cur: Level | null = null;
   private old: Level | null = null;
+  private overview: Level | null = null;
   private pool: HTMLCanvasElement[] = [];
   private patch:HTMLCanvasElement|null=null;
   private edited:Obj|null=null;
   private focused=false;
+  private workers = new TileWorkers();
+  private bulk = false;
 
   constructor(doc: Doc, grid: GridSettings) {
     this.doc = doc; this.grid=grid;
@@ -176,17 +183,24 @@ export class TileCache {
   /** Завести уровень под текущий вид. Прежний остаётся запасным, пока новый не готов. */
   switchLevel(v: Viewport): void {
     if (this.fit(v) === 0) return;
+    if (this.workers.pending) this.workers.dispose();
+    this.bulk = false;
     const prev = this.cur;
     if (prev) {
       if (prev.complete || !this.old) {
-        this.dropLevel(this.old);
+        this.retireOld();
         this.old = prev;
       } else {
         this.dropLevel(prev);
       }
     }
-    const D = v.linear();
-    this.cur = { scale: v.scale, rotSteps: v.rotSteps, dpr: v.dpr, D, Dinv: matInvert(D), tiles: new Map(), complete: false };
+    const saved=this.overview;
+    if(saved && saved.scale===v.scale && saved.rotSteps===v.rotSteps && saved.dpr===v.dpr){
+      this.cur=saved;this.overview=null;
+    }else{
+      const D = v.linear();
+      this.cur = { scale: v.scale, rotSteps: v.rotSteps, dpr: v.dpr, D, Dinv: matInvert(D), tiles: new Map(), complete: false };
+    }
     this.pending = true;
   }
 
@@ -282,7 +296,7 @@ export class TileCache {
     const deadline = performance.now() + budget;
     let changed = false;
     for (const t of todo) {
-      const progress = this.renderTile(cur, t, deadline);
+      const progress = this.renderTile(cur, t, deadline, prefetch && fit===0);
       if (visible(t) && progress) changed = true;
       if (performance.now() >= deadline) break;
     }
@@ -298,10 +312,13 @@ export class TileCache {
     }
     cur.complete = complete;
     this.pending = refineNextFrame || todo.some(t=>!t.ready||(t.editing&&!t.baseReady)||(prefetch&&t.approximate));
-    if (complete && this.old) {
-      this.dropLevel(this.old);
-      this.old = null;
+    if (!this.pending) this.bulk = false;
+    if (this.workers.pending) {
+      const active = new Set<Obj[]>();
+      for (const t of todo) if (t.queue) active.add(t.queue);
+      this.workers.prune(active);
     }
+    if (complete && this.old) this.retireOld();
 
     // Плитки далеко за экраном не держим.
     const cols = i1 - i0 + 1 + 2 * KEEP;
@@ -319,7 +336,10 @@ export class TileCache {
 
   /** Документ изменился. */
   onChange(c: DocChange): void {
+    this.clearOverview();
     if (c.reset) {
+      this.workers.dispose();
+      this.bulk=false;
       this.edited=null;this.focused=false;
       this.dropLevel(this.cur);
       this.dropLevel(this.old);
@@ -331,6 +351,7 @@ export class TileCache {
       this.pending = true;
       return;
     }
+    if (c.added.length>=BULK && c.removed.length>=BULK) this.bulk=true;
     const added=c.added.length===1?c.added[0]:null,removed=c.removed.length===1?c.removed[0]:null;
     const shape=added?.kind==='stroke'&&!added.marker&&!!added.shape;
     const replacement=shape&&removed?.id===added.id&&removed.z===added.z;
@@ -376,6 +397,7 @@ export class TileCache {
   /** Фон нужен внутри плиток с multiply-маркером; обновляем их при смене сетки. */
   checkGrid():void {
     const key=`${this.grid.enabled}:${this.grid.step}`;if(key===this.gridKey)return;this.gridKey=key;
+    this.clearOverview();
     for(const level of [this.cur,this.old])if(level)for(const t of level.tiles.values())if(t.background){this.dropBase(t);t.ready=false;t.queue=null;t.next=0;t.region=null;}
   }
 
@@ -395,6 +417,7 @@ export class TileCache {
     };
     count(this.cur);
     count(this.old);
+    count(this.overview);
     return { tiles: this.cur?.tiles.size ?? 0, ready, canvases };
   }
 
@@ -408,15 +431,19 @@ export class TileCache {
     ];
   }
 
+  /** Оставляем охватывающую мировую рамку с запасом и для повёрнутого вида.
+   * На крутом повороте сплайн может выходить за рамку отсчётов штриха. */
+  private objects(level:Level,t:Tile):Obj[] {
+    const area={minX:t.i*TILE-2,minY:t.j*TILE-2,maxX:(t.i+1)*TILE+2,maxY:(t.j+1)*TILE+2};
+    return this.doc.query(matBBox(level.Dinv,area));
+  }
+
   /** Возвращает true, если изменилась видимая часть плитки. */
-  private renderTile(level: Level, t: Tile, deadline: number): boolean {
+  private renderTile(level: Level, t: Tile, deadline: number, parallel:boolean): boolean {
     if(t.editing&&(!t.baseReady||!t.canonical))return this.renderEdited(level,t,deadline);
     if(t.region&&t.front)return this.renderRegion(level,t,deadline);
     if (!t.queue) {
-      const pad = 2;
-      const objs = this.doc.query(
-        matBBox(level.Dinv, { minX: t.i * TILE - pad, minY: t.j * TILE - pad, maxX: (t.i + 1) * TILE + pad, maxY: (t.j + 1) * TILE + pad }),
-      );
+      const objs = this.objects(level,t);
       if (objs.length === 0) {
         this.releaseTile(t);
         t.ready = true;
@@ -437,6 +464,15 @@ export class TileCache {
     const ex = -t.i * TILE;
     const ey = -t.j * TILE;
     const q = t.queue;
+    if (!t.next && !t.background && !t.editing) {
+      const start=parallel && (this.bulk && q.length>=12 ||
+        level.scale<=.25 && q.length>=1000 && this.doc.size>=BULK);
+      if (start || this.workers.pending) {
+        const n=this.workers.render(q,ctx,{...level.D,e:ex,f:ey},deadline,start);
+        if (n<0) return false;
+        t.next=n;
+      }
+    }
     while (t.next < q.length) {
       drawObj(ctx, q[t.next++], level.D, ex, ey);
       if (t.next % BATCH === 0) {
@@ -486,6 +522,10 @@ export class TileCache {
       if (t.front) drawObj(context(t.front), o, level.D, -t.i * TILE, -t.j * TILE);
       if (t.queue) t.queue.push(o);
     });
+  }
+
+  prepareSelection(objects:readonly Obj[]):void {
+    if(objects.length>=BULK && objects.some(o=>o.kind==='stroke'&&!o.marker))this.workers.prepare();
   }
 
   /** Выбор в M заранее готовит видимые плитки, включая возможное новое положение кривой. */
@@ -538,7 +578,7 @@ export class TileCache {
     const edited=this.edited!;
     if(!t.baseReady){
       if(!t.queue){
-        const pad=2,objects=this.doc.query(matBBox(level.Dinv,{minX:t.i*TILE-pad,minY:t.j*TILE-pad,maxX:(t.i+1)*TILE+pad,maxY:(t.j+1)*TILE+pad}));
+        const objects=this.objects(level,t);
         t.queue=objects.filter(o=>o.id!==edited.id).sort((a,b)=>a.z-b.z);t.next=0;
         t.background=objects.some(usesMultiply);
         const above=t.queue.filter(o=>o.z>=edited.z);
@@ -726,5 +766,32 @@ export class TileCache {
     if (!level) return;
     for (const t of level.tiles.values()) this.releaseTile(t);
     level.tiles.clear();
+  }
+
+  private clearOverview():void {
+    this.dropLevel(this.overview);
+    this.overview=null;
+  }
+
+  /** При переходе от общего плана к детали сохраняем один малый уровень.
+   * При возврате в другую часть листа work дополнит его недостающими плитками. */
+  private retireOld():void {
+    const level=this.old;
+    if(!level)return;
+    this.old=null;
+    if(level.complete && level.scale<=.15 && this.doc.size>=BULK){
+      let count=0;
+      for(const [k,t] of level.tiles){
+        this.dropBase(t);
+        if(!t.ready || t.back){this.releaseTile(t);level.tiles.delete(k);}
+        else if(t.front)count++;
+      }
+      if(count && count<=OVERVIEW_TILES){
+        this.clearOverview();
+        this.overview=level;
+        return;
+      }
+    }
+    this.dropLevel(level);
   }
 }

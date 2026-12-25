@@ -23,13 +23,25 @@ type Listener = (change: DocChange) => void;
 /** Пачки больше этого размера не дорисовываются «поверх», а перерисовываются плитками по бюджету времени. */
 const TOP_LIMIT = 64;
 
-function movedTogether(added: readonly Obj[], removed: readonly Obj[], current: ReadonlyMap<number, Obj>): boolean {
+/** Удаление с добавлением переносит объекты в конец обхода. После Cmd+A или
+ * повторного сдвига они уже там, и можно просто заменить значения Map. */
+function matchesTail(current: ReadonlyMap<number, Obj>, removed: readonly Obj[]): boolean {
+  let i = removed.length - current.size;
+  if (i > 0) return false;
+  for (const o of current.values()) {
+    if (i >= 0 && removed[i] !== o) return false;
+    i++;
+  }
+  return true;
+}
+
+function movedTogether(added: readonly Obj[], removed: readonly Obj[], current?: ReadonlyMap<number, Obj>): boolean {
   const dx = added[0].bbox.minX - removed[0].bbox.minX;
   const dy = added[0].bbox.minY - removed[0].bbox.minY;
   // Допуск нужен лишь для выбора способа обновления. Сами границы остаются точными.
   return added.every((o, i) => {
     const old = removed[i], a = old.bbox, b = o.bbox;
-    return old.id === o.id && current.get(o.id) === old &&
+    return old.id === o.id && (!current || current.get(o.id) === old) &&
       Math.abs(b.minX-a.minX-dx) < 1e-6 && Math.abs(b.maxX-a.maxX-dx) < 1e-6 &&
       Math.abs(b.minY-a.minY-dy) < 1e-6 && Math.abs(b.maxY-a.maxY-dy) < 1e-6;
   });
@@ -79,11 +91,17 @@ export class Doc {
 
   apply(added: readonly Obj[], removed: readonly Obj[], priority?: BBox): void {
     const sameBounds=added.length===removed.length&&added.every((o,i)=>o.id===removed[i].id&&o.bbox===removed[i].bbox&&this.objs.get(o.id)===removed[i]);
-    const rebuild=!sameBounds&&removed.length>TOP_LIMIT&&removed.length>this.size/2;
-    const refit=rebuild&&removed.length===this.size&&added.length===this.size&&movedTogether(added,removed,this.objs);
-    if(rebuild&&!refit)this.index.clear();
-    for (const o of removed) {
-      if (this.objs.delete(o.id)&&!sameBounds&&!rebuild) this.index.remove(o);
+    // Для малого выделения дешевле обновить отдельные листья. Для крупного
+    // сохраняем соседство и при неподвижных объектах, например фоне SVG.
+    const bulk = !sameBounds && removed.length > TOP_LIMIT;
+    const candidate = bulk && removed.length === added.length && removed.length >= this.size / 10;
+    const ordered = candidate && matchesTail(this.objs, removed);
+    const refit = candidate && movedTogether(added, removed, ordered ? undefined : this.objs);
+    const rebuild = bulk && !refit && removed.length > this.size / 2;
+    if (rebuild) this.index.clear();
+    if (!(ordered && refit)) {
+      const removeFromIndex = !sameBounds && !rebuild && !refit;
+      for (const o of removed) if (this.objs.delete(o.id) && removeFromIndex) this.index.remove(o);
     }
     let top = removed.length === 0 && added.length <= TOP_LIMIT;
     let prevZ = this.maxZ;

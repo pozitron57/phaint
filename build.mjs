@@ -31,6 +31,7 @@ const configs = [
   { ...node, entryPoints: ['electron/pdf-worker.ts'], outfile: 'dist/pdf-worker.cjs',loader:{'.wasm':'binary'} },
   { ...node, entryPoints: ['electron/pdf-compose-worker.ts'], outfile: 'dist/pdf-compose-worker.cjs' },
   { ...common, entryPoints: ['src/main.ts'], outfile: 'dist/renderer/app.js', platform: 'browser', format: 'iife', target: 'es2022' },
+  { ...common, entryPoints: ['src/view/tile-worker.ts'], outfile: 'dist/renderer/tile-worker.js', platform: 'browser', format: 'iife', target: 'es2022' },
   { ...common, entryPoints: ['src/files/worker.ts'], outfile: 'dist/renderer/document-worker.js', platform: 'browser', format: 'iife', target: 'es2022',loader:{'.wasm':'binary'} },
   { ...common, entryPoints:['src/files/webp-lossless.ts'], outfile:'dist/renderer/webp-lossless.js', platform:'browser',format:'esm',
     target:'es2022',loader:{'.wasm':'binary'},minify:true },

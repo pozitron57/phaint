@@ -46,7 +46,7 @@ function withStrokeColor(o:StrokeObj,color:string):StrokeObj {
 export class SelectTool implements Tool {
   readonly id='select';
   dragMode:'object'|'box'='object';
-  objects:Obj[]=[];
+  objects:readonly Obj[]=[];
   private moveStarted=false;
   private imageSnap:ImageSnap|null=null;
   private moveAnchor?:{point:Pt|null;external:boolean;cells:boolean};
@@ -60,12 +60,12 @@ export class SelectTool implements Tool {
   }
   private start:Pt={x:0,y:0};
   private last:Pt={x:0,y:0};
-  private originals:Obj[]=[];
+  private originals:readonly Obj[]=[];
   private transformPreview:TransformPreview|null=null;
   private applyingPose=false;
   private boxCache?:{objects:readonly Obj[];version:number;pose:Mat|undefined;box:BBox};
   private get bulk():boolean {return this.originals.length>=BULK_TRANSFORM_COUNT;}
-  private rotated:Obj[]|null=null;
+  private rotated:readonly Obj[]|null=null;
   private box:BBox|null=null;
   private corner=0;
   private group:object={};
@@ -87,17 +87,37 @@ export class SelectTool implements Tool {
   show(o:Obj|null):void{this.showObjects(o?[o]:[]);}
   showObjects(objects:Obj[]):void{this.set(includeGroupMembers(objects,this.app.doc.values()));}
   selectAll():void{this.set([...this.app.doc.values()]);}
-  private set(objects:Obj[],resetPivot=true):void{
+  private set(objects:readonly Obj[],resetPivot=true):void{
     if(resetPivot&&this.keyMove){
       this.finishNudge();
       // Новое выделение могли собрать до фиксации сдвига прежнего.
       objects=objects.map(o=>this.app.doc.get(o.id)??o);
     }
-    objects=objects.filter(o=>!isLocked(o));this.boxCache=undefined;this.objects=objects;if(resetPivot){this.showSmallPivot=false;this.pivot=null;this.pivotSnap=null;this.pivotSnapped=false;}
+    // После переноса список может быть общим с историей. При следующем
+    // сдвиге её бюджет учтёт тот же массив без повторного обхода штрихов.
+    if(objects.some(isLocked))objects=objects.filter(o=>!isLocked(o));
+    this.boxCache=undefined;this.objects=objects;if(resetPivot){this.showSmallPivot=false;this.pivot=null;this.pivotSnap=null;this.pivotSnapped=false;}
     const o=objects.length===1?objects[0]:null;
     this.app.renderer.prepareEdit(o?.kind==='stroke'&&o.shape&&!o.marker?o:null);
+    if(resetPivot)this.app.renderer.tiles.prepareSelection(objects);
     this.app.renderer.setLive(objects.length||this.mode==='box'?this.draw:null);this.app.toolbar.update();
     this.app.panels.brush.selectionChanged();
+  }
+  private updatedSelection(change:DocChange):readonly Obj[] {
+    // Undo и Redo сдвига всего выделения уже содержат объекты в нужном порядке.
+    if(change.removed===this.objects && change.added.length===this.objects.length &&
+      change.added.every((o,i)=>o.id===this.objects[i].id&&o.groups===this.objects[i].groups))return change.added;
+    // В Doc уже лежат итоговые версии. Undo мог вернуть группу, пока
+    // после разгруппировки была выбрана лишь одна её деталь.
+    const objects:Obj[]=[];let restored=false;
+    for(const o of this.objects){
+      const current=this.app.doc.get(o.id);
+      if(!current)continue;
+      objects.push(current);
+      const group=current.groups?.[0];
+      if(group&&group!==o.groups?.[0])restored=true;
+    }
+    return restored?includeGroupMembers(objects,this.app.doc.values()):objects;
   }
   changed(change:DocChange):void {
     if(this.applyingPose||this.replacing==='selection'&&!this.transformPreview)return;
@@ -109,17 +129,7 @@ export class SelectTool implements Tool {
     if(!this.objects.length)return;
     const preview=this.transformPreview;
     if(!this.replacing&&!preview&&!this.keyMove?.preview)this.pivot=null;
-    // В Doc уже лежат итоговые версии. Undo мог вернуть группу, пока
-    // после разгруппировки была выбрана лишь одна её деталь.
-    let objects:Obj[]=[],restored=false;
-    for(const o of this.objects){
-      const current=this.app.doc.get(o.id);
-      if(!current)continue;
-      objects.push(current);
-      const group=current.groups?.[0];
-      if(group&&group!==o.groups?.[0])restored=true;
-    }
-    if(restored)objects=includeGroupMembers(objects,this.app.doc.values());
+    const objects=this.updatedSelection(change);
     this.set(objects,false);
     if(this.keyMove?.preview){
       // Worker мог уточнить контур или удалить его во время удержания клавиши.
@@ -284,7 +294,7 @@ export class SelectTool implements Tool {
     this.removeOnClick=undefined;
     this.moveStarted=false;this.imageSnap=null;this.moveAnchor=undefined;this.lastResize=null;
     this.initialManualPivot=this.pivot!==null;
-    this.start=this.last={x:s.x,y:s.y};this.group={};this.modifySelection=additive||forceBox;this.originals=[...this.objects];this.box=this.screenBox();this.initialPivot=this.objects.length?this.center():null;
+    this.start=this.last={x:s.x,y:s.y};this.group={};this.modifySelection=additive||forceBox;this.originals=this.objects;this.box=this.screenBox();this.initialPivot=this.objects.length?this.center():null;
     if(forceBox||(this.dragMode==='box'&&!additive)){this.beginBox();return;}
     const distance=(p:Pt)=>Math.hypot(p.x-s.x,p.y-s.y);
     const centerResize=this.app.input.held('gesture.resizeCenter',s);
@@ -642,13 +652,14 @@ export class SelectTool implements Tool {
     if(preview)this.app.renderer.finishTransformPreview();
     this.mode='none';this.originals=[];this.imageSnap=null;this.app.renderer.busy=false;this.set([]);
   }
-  private replace(next:Obj[],group?:object):void {
+  private replace(next:readonly Obj[],group?:object):void {
     if(this.keyMove&&this.keyMove.group!==group)this.finishNudge();
     let added=next,removed=this.objects;
     if(next.length===removed.length&&next.some((o,i)=>o===removed[i])){
       // Тяжёлые растры и пропущенные фрагменты не расходуют бюджет отмены смены цвета.
-      added=[];removed=[];
-      next.forEach((o,i)=>{if(o!==this.objects[i]){added.push(o);removed.push(this.objects[i]);}});
+      const changed:Obj[]=[],previous:Obj[]=[];
+      next.forEach((o,i)=>{if(o!==this.objects[i]){changed.push(o);previous.push(this.objects[i]);}});
+      added=changed;removed=previous;
     }
     if(!added.length&&!removed.length)return;
     this.replacing='selection';
