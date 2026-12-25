@@ -1,4 +1,4 @@
-// Общий Deflate для Phaint, SVGZ и палитр SVG/PDF. Бинарный модуль встроен только в
+// Общий Deflate для Phaint, SVGZ, палитр SVG/PDF и путей PDF. Бинарный модуль встроен только в
 // два Worker. При отказе WebAssembly остаётся штатный кодировщик платформы.
 import { gzip, initSync, isReady, zlib } from 'libdeflate-wasm';
 
@@ -17,11 +17,19 @@ export async function svgGzip(blob:Blob):Promise<Uint8Array|undefined> {
   }catch{binary=undefined;}
 }
 
-export function imageZlib(rows:Uint8Array):Uint8Array|undefined {
+function compress(bytes:Uint8Array,level:number):Uint8Array|undefined {
   try{
-    if(!ready(rows.length))return;
-    // Уровень 11 экономит ещё около 10 % на тексте. На больших растрах
-    // ограничиваем время подбора совпадений.
-    return zlib(rows,rows.length<=4_000_000?11:9);
+    if(ready(bytes.length))return zlib(bytes,level);
   }catch{binary=undefined;return;}
+}
+
+export function imageZlib(rows:Uint8Array):Uint8Array|undefined {
+  // Уровень 11 экономит ещё около 10 % на тексте. На больших растрах
+  // ограничиваем время подбора совпадений.
+  return compress(rows,rows.length<=4_000_000?11:9);
+}
+
+/** В длинных списках координат короткого поиска совпадений достаточно. */
+export function pdfPathZlib(bytes:Uint8Array):Uint8Array|undefined {
+  return compress(bytes,6);
 }

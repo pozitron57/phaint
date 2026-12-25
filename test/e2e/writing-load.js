@@ -1,5 +1,6 @@
 // Один раз: node test/e2e/writing-load.js > /tmp/phaint-writing.js
 // Для каждой сборки: electron . --visible --run=/tmp/phaint-writing.js
+// С ключом --pdf-first при подготовке сценария первый экспорт будет в PDF.
 // Обе получают одинаковый .phaint и одни и те же движения без доступа из окна к репозиторию.
 import { readFileSync } from 'node:fs';
 import { defaultSettings } from '../../src/core/settings.ts';
@@ -27,9 +28,9 @@ const packed = await encodePhaint({objects, grid:defaultSettings().grid, view:{x
 // У образца есть ширина, но нет исходного нажатия. Восстанавливаем переменное нажатие по ширине.
 const formula = inkSample.map(({ox, oy, pts}) => Array.from({length:pts.length / 3}, (_, i) =>
   [ox - x + pts[3*i], oy - y + pts[3*i+1], Math.min(.9, pts[3*i+2] / 6)]));
-console.log(`return (${writingLoad})(${JSON.stringify(Buffer.from(packed).toString('base64'))}, ${JSON.stringify(formula)});`);
+console.log(`return (${writingLoad})(${JSON.stringify(Buffer.from(packed).toString('base64'))}, ${JSON.stringify(formula)}, ${process.argv.includes('--pdf-first')});`);
 
-async function writingLoad(source, formula) {
+async function writingLoad(source, formula, pdfFirst) {
   const {app, test} = window.__phaint, native = window.phaintNative;
   const {doc, files, view} = app;
   const assert = (ok, msg) => { if (!ok) throw Error(msg); };
@@ -86,7 +87,9 @@ async function writingLoad(source, formula) {
   const scene = document.querySelector('#scene').getContext('2d');
   result.canvas = await digest(scene.getImageData(0, 0, view.width, view.height).data);
   const original = [...doc.values()];
-  for (const name of ['work.phaint', 'work.svg', 'export.svg', 'export.pdf', 'export.png']) {
+  const vectors = ['export.svg', 'export.pdf'];
+  if (pdfFirst) vectors.reverse();
+  for (const name of ['work.phaint', 'work.svg', ...vectors, 'export.png']) {
     await choose({saves:[name]});
     const start = performance.now();
     let pending;

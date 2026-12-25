@@ -1,12 +1,14 @@
 // Общий путь SVG для записи, буфера и экспорта. SVGO получает только обычные контуры.
 import { encodeSvg, svgArtwork, type DocumentData } from './codec.ts';
 import { prepareExportImages } from './export-images.ts';
+import { prepareInk } from './ink-parallel.ts';
+import type { IndexedInk } from './ink-cache.ts';
 import { vectorOptions } from './export-options.ts';
 import { utf8Size, type SvgResult } from './file-stats.ts';
 import { isPdfPage } from '../core/types.ts';
 import { DEFAULT_SVG_VERSION, pdfPageSvgVersion, SVG11_VERSION } from './svg-version.ts';
 
-export async function serializeSvg(data:DocumentData,editable:boolean):Promise<SvgResult> {
+export async function serializeSvg(data:DocumentData,editable:boolean,ink?:IndexedInk):Promise<SvgResult> {
   // editable обозначает запись SVG-файла. Cmd+E отдельно отключает metadata.
   // Растровый экспорт/печать используют visual и сохраняют свой путь подготовки.
   if(editable&&data.pdf&&data.objects.some(o=>isPdfPage(o)&&o.kind==='image'))data=(await import('./pdf-svg.ts')).pdfVectorPages(data);
@@ -17,9 +19,9 @@ export async function serializeSvg(data:DocumentData,editable:boolean):Promise<S
       ?{...o,pdfPage:undefined,source:o.kind==='svg'?pdfPageSvgVersion(o.source,version):o.source}:o)};
   }
   const options=data.exportOptions,minify=options?.svgo===true,{precision,tolerance}=vectorOptions(options);
-  if(options||editable)data=await prepareExportImages(data);
-  if(!minify&&(!editable||options?.editable!==false))return {text:await encodeSvg(data,editable,precision)};
-  const {head,underlay,body,prefix}=await svgArtwork(data,precision,minify?'svgo':'export'),artwork=head+body;
+  const [prepared,paths]=await Promise.all([options||editable?prepareExportImages(data):data,prepareInk(data,ink)]);
+  if(!minify&&(!editable||options?.editable!==false))return {text:await encodeSvg(prepared,editable,precision,paths)};
+  const {head,underlay,body,prefix}=await svgArtwork(prepared,precision,minify?'svgo':'export',paths),artwork=head+body;
   // Временные id нужны SVGO для выбора внешних путей. Сравниваем и отдаём
   // исходный вариант без них. Префикс заранее выбран вне вложенных SVG.
   const temporaryId=new RegExp(`<path id="${prefix}[0-9]+" d=`,'g');

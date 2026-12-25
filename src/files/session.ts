@@ -7,6 +7,7 @@ import type { ExportFormats, FileRef, OpenFile, RecoveryFile } from './api.ts';
 import type { DocumentData } from './codec.ts';
 import type { PhaintPngCache } from './phaint-png.ts';
 import { DocumentWorker } from './worker-client.ts';
+import { InkCache } from './ink-cache.ts';
 import { FileProcessing } from './processing.ts';
 import { abortable, checkCancelled, isCancelled } from '../core/cancel.ts';
 import { openSvg, sanitizeSvgObjects } from './svg-import.ts';
@@ -34,6 +35,7 @@ export class DocumentSession {
   file: FileRef | null = null;
   private savedBytes?:number;
   private pngCache:PhaintPngCache=new Map();
+  private inkCache=new InkCache();
   private whiteBackground = false;
   private exportFormats: ExportFormats = {};
   private exportTargets: Partial<Record<keyof ExportFormats, FileRef>> = {};
@@ -230,6 +232,8 @@ export class DocumentSession {
         data=await (await import('./pdf-render.ts')).pdfExportImages(data,density,op.signal);
       }
       let stats:FileWriteStats;
+      const hits=format==='svg'||format==='pdf'?this.inkCache.lookup(data):undefined;
+      op.worker.ink=hits;
       if(format==='svg')stats=await this.write(file,data,op);
       else{
         let bytes:Uint8Array;
@@ -245,6 +249,8 @@ export class DocumentSession {
         op.seal();await api.writeBinary(file,bytes);
         stats={bytes:bytes.byteLength};
       }
+      // У экспорта выделения без новых контуров сохраняем кэш всего листа.
+      if(op.worker.ink&&op.worker.ink!==hits)this.inkCache.remember(data,op.worker.ink);
       if (!svgOnly) {
         this.exportTargets[scope] = file;
         this.exportFormats[scope] = extension;
@@ -532,6 +538,7 @@ export class DocumentSession {
       this.file = file;
       this.savedBytes=undefined;
       this.pngCache=data.pngCache??new Map();
+      this.inkCache=new InkCache();
       this.savedState = recovered ? -1 : this.app.history.state;
       this.savedGrid = this.gridKey();
       this.app.doc.replace(data.objects);

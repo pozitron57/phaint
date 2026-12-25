@@ -1,6 +1,7 @@
 // Worker создаётся по требованию; отмена завершает его даже внутри синхронного расчёта.
 import { currentLanguage, t } from '../core/language.ts';
 import type { DocumentData } from './codec.ts';
+import type { IndexedInk } from './ink-cache.ts';
 import type { FileWriteStats } from './file-stats.ts';
 import { cancelled, checkCancelled } from '../core/cancel.ts';
 type Kind = 'svg' | 'svg-file' | 'visual' | 'recovery' | 'decode' | 'native' | 'png' | 'erase' | 'pdf-pages'
@@ -9,6 +10,8 @@ type Kind = 'svg' | 'svg-file' | 'visual' | 'recovery' | 'decode' | 'native' | '
 interface Pending { resolve(value: unknown): void; reject(error: Error): void; clean(): void; chunk?: (data: Uint8Array) => Promise<void> }
 
 export class DocumentWorker {
+  /** Только для отдельного Worker записи одного снимка по Cmd+E. */
+  ink?:IndexedInk;
   private worker: Worker | null = null;
   private seq = 0;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -37,6 +40,7 @@ export class DocumentWorker {
         if (worker !== this.worker) return;
         const task = this.pending.get(data.id);
         if (!task) return;
+        if(data.ink){this.ink=data.ink;return;}
         if (data.chunk && task.chunk) {
           const ack = (error?: string) => {
             if (worker === this.worker && this.pending.has(data.id)) worker.postMessage({ id: data.id, phase: 'ack', error });
@@ -79,9 +83,9 @@ export class DocumentWorker {
           await (scheduler?.yield?.()??new Promise<void>(resolve=>setTimeout(resolve,0)));
         }
       }
-      if (worker === this.worker && this.pending.has(id)) worker.postMessage({ id, phase: 'end' });
+      if (worker === this.worker && this.pending.has(id)) worker.postMessage({ id, phase: 'end', ink:this.ink });
     } else if(kind==='estimate-bitmaps')worker.postMessage({id,kind,data},[...(data as Map<number,ImageBitmap>).values()]);
     else if (kind === 'png') worker.postMessage({ id, kind, language:currentLanguage(), data }, [(data as {bytes: Uint8Array}).bytes.buffer as ArrayBuffer]);
-    else worker.postMessage({ id, kind, language:currentLanguage(), data, stream });
+    else worker.postMessage({ id, kind, language:currentLanguage(), data, stream, ink:this.ink });
   }
 }

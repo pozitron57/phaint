@@ -5,7 +5,7 @@ export interface ContourPoint { x:number; y:number; tolerance:number }
 export interface Curve { p0:ContourPoint; p1:ContourPoint; p2:ContourPoint; p3:ContourPoint; line:boolean; tolerance:number; quadratic?:ContourPoint }
 type XY={x:number;y:number};
 const point=(x:number,y:number):ContourPoint=>({x,y,tolerance:0});
-const unit=(x:number,y:number):XY=>{const n=Math.hypot(x,y)||1;return {x:x/n,y:y/n};};
+const unit=(x:number,y:number,length=Math.hypot(x,y)):XY=>{const n=length||1;return {x:x/n,y:y/n};};
 const mix=(a:XY,b:XY,t:number):ContourPoint=>point(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t);
 export function curvePoint(c:Curve,t:number):ContourPoint {
   const s=1-t;return point(s*s*s*c.p0.x+3*s*s*t*c.p1.x+3*s*t*t*c.p2.x+t*t*t*c.p3.x,s*s*s*c.p0.y+3*s*s*t*c.p1.y+3*s*t*t*c.p2.y+t*t*t*c.p3.y);
@@ -13,9 +13,15 @@ export function curvePoint(c:Curve,t:number):ContourPoint {
 function derivative(c:Curve,t:number):XY {
   const s=1-t;return {x:3*(s*s*(c.p1.x-c.p0.x)+2*s*t*(c.p2.x-c.p1.x)+t*t*(c.p3.x-c.p2.x)),y:3*(s*s*(c.p1.y-c.p0.y)+2*s*t*(c.p2.y-c.p1.y)+t*t*(c.p3.y-c.p2.y))};
 }
-function parameters(p:ContourPoint[],a:number,b:number):number[] {
-  const u=[0];for(let i=a+1;i<=b;i++)u.push(u.at(-1)!+Math.hypot(p[i].x-p[i-1].x,p[i].y-p[i-1].y));
-  const length=u.at(-1)!||1;for(let i=1;i<u.length;i++)u[i]/=length;
+/** Подбор кривых многократно проверяет пересекающиеся участки одной ломаной.
+ * Храним длины рёбер, но суммируем от начала каждого участка в прежнем порядке. */
+function parameters(p:ContourPoint[],a:number,b:number,lengths:number[]):number[] {
+  const u=[0];
+  for(let i=a;i<b;i++){
+    const step=lengths[i]??=Math.hypot(p[i+1].x-p[i].x,p[i+1].y-p[i].y);
+    u.push(u[u.length-1]+step);
+  }
+  const length=u[u.length-1]||1;for(let i=1;i<u.length;i++)u[i]/=length;
   return u;
 }
 function minTolerance(p:ContourPoint[],a:number,b:number):number {
@@ -92,7 +98,7 @@ function straight(p0:ContourPoint,p3:ContourPoint,tolerance:number):Curve {
   return {p0,p3,p1:mix(p0,p3,1/3),p2:mix(p0,p3,2/3),line:true,tolerance};
 }
 
-function candidate(p:ContourPoint[],a:number,b:number,maxDegree:number,iterations:number):Curve|undefined {
+function candidate(p:ContourPoint[],a:number,b:number,maxDegree:number,iterations:number,lengths:number[]):Curve|undefined {
   const p0=p[a],p3=p[b],dx=p3.x-p0.x,dy=p3.y-p0.y,length2=dx*dx+dy*dy;
   const tolerance=minTolerance(p,a,b);
   const line=straight(p0,p3,tolerance);
@@ -107,7 +113,7 @@ function candidate(p:ContourPoint[],a:number,b:number,maxDegree:number,iteration
     if(ok)return line;
   }
   if(maxDegree<2)return;
-  const seed={...line,line:false},initial=parameters(p,a,b);
+  const seed={...line,line:false},initial=parameters(p,a,b,lengths);
   for(let degree=2;degree<=maxDegree;degree++){
     let u=initial;
     for(let i=0;i<iterations;i++){
@@ -125,7 +131,7 @@ function candidate(p:ContourPoint[],a:number,b:number,maxDegree:number,iteration
 /** Кратчайшая запись в числе пар координат на узлах исходной разбивки.
  * На оси узлы — отсчёты, на замкнутом контуре — концы подобранных ранее дуг.
  * Ограничиваем поиск и по узлам, и по числу проверяемых отсчётов. */
-function shortest(p:ContourPoint[],knots:number[],seed:Curve[],axis:boolean):Curve[] {
+function shortest(p:ContourPoint[],knots:number[],seed:Curve[],axis:boolean,lengths:number[]):Curve[] {
   const cost=[0],prev=[0],best:Curve[]=[];
   // При равном числе координат предпочитаем меньше команд.
   const weight=(c:Curve)=>c.line?101:c.quadratic?201:301;
@@ -136,7 +142,7 @@ function shortest(p:ContourPoint[],knots:number[],seed:Curve[],axis:boolean):Cur
       if(knots[j]-knots[i]>150)break;
       const degree=Math.min(3,Math.floor((cost[j]-cost[i]-2)/100));
       if(degree<1)continue;
-      const next=candidate(p,knots[i],knots[j],degree,axis?1:4);
+      const next=candidate(p,knots[i],knots[j],degree,axis?1:4,lengths);
       if(!next)continue;
       prev[j]=i;best[j]=next;cost[j]=cost[i]+weight(next);
     }
@@ -148,7 +154,7 @@ function shortest(p:ContourPoint[],knots:number[],seed:Curve[],axis:boolean):Cur
 
 export function fitInkAxis(points:ContourPoint[]):Curve[] {
   const seed=points.slice(1).map((next,i)=>straight(points[i],next,Math.min(points[i].tolerance,next.tolerance)));
-  return shortest(points,points.map((_,i)=>i),seed,true);
+  return shortest(points,points.map((_,i)=>i),seed,true,[]);
 }
 
 export function fitContour(points:ContourPoint[]):Curve[] {return fitClosed(points,false);}
@@ -160,12 +166,19 @@ function fitClosed(points:ContourPoint[],shorten:boolean):Curve[] {
   for(const axis of ['x','y'] as const)for(const sign of [-1,1]){
     let at=0;for(let i=1;i<n;i++)if(p[i][axis]*sign>p[at][axis]*sign)at=i;breaks.add(at);
   }
+  // Для замкнутой петли все направления уже нужны при поиске углов.
+  const lengths:number[]=[],directions:XY[]=[];
   for(let i=0;i<n;i++){
-    const prev=p[(i+n-1)%n],next=p[(i+1)%n],a=unit(p[i].x-prev.x,p[i].y-prev.y),b=unit(next.x-p[i].x,next.y-p[i].y);
+    const x=p[i+1].x-p[i].x,y=p[i+1].y-p[i].y,length=Math.hypot(x,y);
+    lengths.push(length);
+    directions.push(unit(x,y,length));
+  }
+  for(let i=0;i<n;i++){
+    const a=directions[(i+n-1)%n],b=directions[i];
     if(a.x*b.x+a.y*b.y<.8660254){corners.add(i);breaks.add(i);}
   }
   const tangent=(i:number,outgoing:boolean):XY=>{
-    const at=i%n,prev=p[(at+n-1)%n],next=p[(at+1)%n],a=unit(p[at].x-prev.x,p[at].y-prev.y),b=unit(next.x-p[at].x,next.y-p[at].y);
+    const at=i%n,a=directions[(at+n-1)%n],b=directions[at];
     return corners.has(at)?(outgoing?b:a):unit(a.x+b.x,a.y+b.y);
   };
   const result:Curve[]=[],knots:number[]=[];
@@ -173,7 +186,7 @@ function fitClosed(points:ContourPoint[],shorten:boolean):Curve[] {
   const fit=(a:number,b:number,depth=0):void=>{
     const tolerance=minTolerance(p,a,b),line=straight(p[a],p[b],tolerance);
     if(b===a+1)return accept(line,a);
-    let u=parameters(p,a,b);
+    let u=parameters(p,a,b,lengths);
     if(error(line,p,a,b,u,1).ratio<=1)return accept(line,a);
     // Квадратичная Безье короче в SVG; допустима лишь с той же проверкой всей дуги.
     const q=quadratic(line,p,a,b,u);
@@ -192,7 +205,7 @@ function fitClosed(points:ContourPoint[],shorten:boolean):Curve[] {
     fit(indices[i-1],indices[i]);
     if(shorten){
       knots.push(indices[i]);
-      for(const c of shortest(p,knots,result,false))short.push(c);
+      for(const c of shortest(p,knots,result,false,lengths))short.push(c);
       result.length=knots.length=0;
     }
   }

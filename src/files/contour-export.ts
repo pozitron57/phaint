@@ -92,9 +92,9 @@ function unionPaths(paths:ClipperLib.Paths,checkWinding=false):ClipperLib.Paths|
 }
 
 function integerPath(p:number[],scale:number):ClipperLib.Path {
-  return Array.from({length:p.length/2},(_,i)=>({
-    X:Math.round(p[2*i]*scale),Y:Math.round(p[2*i+1]*scale),
-  }));
+  const path:ClipperLib.Path=[];
+  for(let i=0;i<p.length;i+=2)path.push({X:Math.round(p[i]*scale),Y:Math.round(p[i+1]*scale)});
+  return path;
 }
 
 function unionPolygons(polygons:number[][],scale:number,batch=false):number[][]|undefined {
@@ -113,7 +113,15 @@ function unionPolygons(polygons:number[][],scale:number,batch=false):number[][]|
     }
   }
   solution??=unionPaths(paths);
-  if(solution?.length)return solution.filter(p=>p.length>=3).map(p=>p.flatMap(v=>[v.X/scale,v.Y/scale]));
+  if(!solution?.length)return;
+  const result:number[][]=[];
+  for(const path of solution){
+    if(path.length<3)continue;
+    const points:number[]=[];
+    for(const v of path)points.push(v.X/scale,v.Y/scale);
+    result.push(points);
+  }
+  return result;
 }
 
 function perimeter(p:number[]):number {

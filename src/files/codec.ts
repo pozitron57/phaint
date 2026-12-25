@@ -6,7 +6,7 @@ import { erasureMask, flatErasures, MAX_ERASURES, type Erasures } from '../core/
 import { maskedSvg } from '../core/svg-mask.ts';
 import { vectorErasedSvg } from './eraser-clip.ts';
 import { bboxUnion, matBBox, type Mat, type BBox } from '../core/geom.ts';
-import { type Loops } from '../core/outline.ts';
+import { loopsToSvg } from './svg-path.ts';
 import { identity, shapePoints, strokeLoops, withShapeBounds, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle, type ShapeData } from '../core/shapes.ts';
 import { objectMatrix, localBounds } from '../core/transform.ts';
 import type { GridSettings } from '../core/settings.ts';
@@ -16,6 +16,7 @@ import { gridSvg } from './grid-svg.ts';
 import { matrixScale, vectorOptions, contourDetailLoss, type SvgExportOptions } from './export-options.ts';
 import { compactContours, inkBoundary, retracesInk } from './contour-export.ts';
 import { inkExporter } from './ink-export.ts';
+import type { InkPaths } from './ink-parallel.ts';
 import { imageMarkup, flattenLayers, type ImageLayers } from './image-layers.ts';
 import { packInkPoints, unpackInkPoints } from './ink-points.ts';
 import { utf8Size } from './file-stats.ts';
@@ -392,41 +393,7 @@ function vectorAttributes(o:VectorObj):string {
 
 const multiplyStyle=' style="mix-blend-mode:multiply"';
 
-/** Та же геометрия квадратичных кривых, что в view/draw.ts. */
-export function loopsToSvg(loops: Loops, precision=3, units=1): string {
-  const out: string[] = [];
-  const coarse=precision!==3,grid=10**precision,unit=(coarse?grid*2:1000)/units;
-  const number=(value:number)=>{const s=String(value/unit);return value>0&&value<unit?s.slice(1):value<0&&value>-unit?'-'+s.slice(2):s;};
-  const pair=(x:number,y:number)=>number(x)+(y<0?'':' ')+number(y);
-  for (const p of loops) {
-    const n = p.length / 2;
-    if (n < 3) continue;
-    // В экспортных пресетах сначала округляем контрольный многоугольник, затем берём
-    // середины рёбер. Поэтому T остаётся точным отражением и не накапливает ошибку.
-    let cx=coarse?Math.round(p[0]*grid)*2:0,cy=coarse?Math.round(p[1]*grid)*2:0;
-    let x=coarse?(Math.round(p[p.length-2]*grid)*2+cx)/2:Math.round((p[p.length-2]+p[0])*500);
-    let y=coarse?(Math.round(p[p.length-1]*grid)*2+cy)/2:Math.round((p[p.length-1]+p[1])*500),previous='M';
-    out.push('M'+pair(x,y));
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      // Контрольная точка следующего сегмента — отражение предыдущей: команда T
-      // почти вдвое короче Q. Каждые 16 сегментов Q ограничивает накопление округления.
-      const nextCX=coarse?Math.round(p[2*j]*grid)*2:0,nextCY=coarse?Math.round(p[2*j+1]*grid)*2:0;
-      const nx=coarse?(cx+nextCX)/2:Math.round((p[2*i]+p[2*j])*500);
-      const ny=coarse?(cy+nextCY)/2:Math.round((p[2*i+1]+p[2*j+1])*500),q=i%16===0;
-      const rx=nx-x,ry=ny-y,upper=q?'Q':'T',lower=q?'q':'t';
-      let absolute=pair(nx,ny),relative=pair(rx,ry);
-      // Без промежуточных массивов и регулярных выражений на каждой паре координат.
-      if(q){if(!coarse){cx=Math.round(p[2*i]*1000);cy=Math.round(p[2*i+1]*1000);}absolute=pair(cx,cy)+(nx<0?'':' ')+absolute;relative=pair(cx-x,cy-y)+(rx<0?'':' ')+relative;}
-      const a=(previous===upper?(absolute[0]==='-'?'':' '):upper)+absolute;
-      const r=(previous===lower?(relative[0]==='-'?'':' '):lower)+relative,useRelative=r.length<a.length;
-      out.push(useRelative?r:a);previous=useRelative?lower:upper;x=nx;y=ny;
-      if(coarse){cx=nextCX;cy=nextCY;}
-    }
-    out.push('Z');
-  }
-  return out.join('');
-}
+export { loopsToSvg };
 
 async function hash(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -445,7 +412,7 @@ export function exportSize(data: DocumentData): {x:number;y:number;width:number;
 }
 
 /** Рамка учитывает сетку, даже когда SVGO получает только рисунок. */
-export async function svgArtwork(data:DocumentData,precision:number,mode:'document'|'export'|'svgo') {
+export async function svgArtwork(data:DocumentData,precision:number,mode:'document'|'export'|'svgo',prepared?:InkPaths) {
   data={...data,objects:storedObjects(data.objects)};
   // Вложенный SVG из другого редактора может уже содержать наши старые id.
   const sources=data.objects.flatMap(o=>o.kind==='svg'?[o.source]:[]);
@@ -503,7 +470,7 @@ export async function svgArtwork(data:DocumentData,precision:number,mode:'docume
     if(o.groups||openGroups.length)setGroups(o.groups??[]);
     if(o.kind!=='vector')closeVectors();
     if(ink&&o.kind==='stroke'&&!o.shape&&!o.marker){
-      const {d,width,units,world,pad}=ink(o);
+      const {d,width,units,world,pad}=prepared?.get(o)??ink(o);
       if(!d)continue;
       const color=esc(o.color);
       const paint=width===undefined?`fill="${color}"`:`fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round"`;
@@ -610,8 +577,8 @@ async function packMetadata(payload:string):Promise<string> {
   return plain;
 }
 
-export async function encodeSvg(data: DocumentData, metadataEnabled=true, precision=3): Promise<string> {
-  const {head,underlay,body,prefix,data:stored,images,preciseMarkers,precisePathBytes}=await svgArtwork(data,precision,metadataEnabled?'document':'export');
+export async function encodeSvg(data: DocumentData, metadataEnabled=true, precision=3, prepared?:InkPaths): Promise<string> {
+  const {head,underlay,body,prefix,data:stored,images,preciseMarkers,precisePathBytes}=await svgArtwork(data,precision,metadataEnabled?'document':'export',prepared);
   let tail=underlay+body;
   if(!metadataEnabled)return head+tail;
   const axes=packedAxes(stored.objects);

@@ -3,6 +3,7 @@
 import { PDFDocument, PDFRawStream, PDFName, PDFArray, decodePDFRawStream } from 'pdf-lib';
 import { deflateSync } from 'node:zlib';
 import { compactPdfImage } from './pdf-image.ts';
+import { pdfPathZlib } from '../src/files/image-zlib.ts';
 
 export function compactPdfPathStream(source:string):string {
   // Текст и встроенные бинарные изображения нельзя править поиском чисел.
@@ -12,8 +13,13 @@ export function compactPdfPathStream(source:string):string {
     const tokens=operands.trim().split(/\s+/);if(tokens.length!==counts[operator])return line;
     return tokens.map(token=>{
       const value=Number(token);if(!Number.isFinite(value))return token;
-      const f=Math.fround(value);
-      for(let digits=1;digits<=9;digits++){
+      const f=Math.fround(value),magnitude=Math.abs(value);
+      // У нормальных Float32 интервал округления уже шага сетки из шести
+      // значащих цифр как минимум в восемь раз. Если подходит более короткое
+      // число, до шести цифр округлится ровно оно же. Для экспоненциальной
+      // записи сохраняем полный перебор, так как toFixed зависит от digits.
+      const first=magnitude>=1e-5&&magnitude<1e20?6:1;
+      for(let digits=first;digits<=9;digits++){
         const candidate=Number(value.toPrecision(digits));
         if(Math.fround(candidate)!==f)continue;
         // Экспоненциальная запись в PDF запрещена.
@@ -41,7 +47,8 @@ export async function optimizePdf(bytes:Uint8Array):Promise<Uint8Array> {
     }
     if(object.dict.get(PDFName.of('Subtype'))!==PDFName.of('Form')&&!pageStreams.has(object))continue;
     const raw=decodePDFRawStream(object).decode(),text=Buffer.from(raw).toString('latin1'),compact=compactPdfPathStream(text);
-    const compressed=deflateSync(Buffer.from(compact,'latin1'),{level:9});
+    const data=Buffer.from(compact,'latin1');
+    const compressed=pdfPathZlib(data)??deflateSync(data,{level:9});
     const dict=object.dict.clone(doc.context);dict.set(PDFName.of('Filter'),PDFName.of('FlateDecode'));dict.delete(PDFName.of('DecodeParms'));
     doc.context.assign(ref,PDFRawStream.of(dict,compressed));
   }

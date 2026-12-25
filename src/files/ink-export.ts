@@ -8,7 +8,7 @@ import { matrixScale, MAX_INK_TOLERANCE, type inkOptions } from './export-option
 
 type Options=ReturnType<typeof inkOptions>;
 type Point={x:number;y:number};
-interface InkPath {
+export interface InkPath {
   d:string;
   /** Масштаб записи координат. Маска и обрезка остаются в системе объекта. */
   units:number;
@@ -36,7 +36,7 @@ export function inkStrokeWidth(o:StrokeObj,options:Options):number|undefined {
   return width>0?width:undefined;
 }
 
-const number=(x:number)=>String(Number(x.toFixed(7))).replace(/^0\./,'.').replace(/^-0\./,'-.');
+const number=(x:number)=>Number.isInteger(x)?String(x):String(Number(x.toFixed(7))).replace(/^0\./,'.').replace(/^-0\./,'-.');
 
 /** Сначала округляем абсолютные координаты, затем вычисляем приращения.
  * Даже на длинной линии ошибка не накапливается. На узких просветах автоматически
@@ -82,8 +82,9 @@ function originalAxis(p:Float32Array):string {
 
 /** И экспорт, и оценка размера расходуют один и тот же бюджет в порядке z.
  * После его исчерпания штрихи записываются с исходными узлами. */
+export const INK_FIT_POINTS=500000;
 export function inkFitBudget(){
-  let remaining=500000;
+  let remaining=INK_FIT_POINTS;
   return (points:number)=>{
     if(points>8192||points>remaining)return false;
     remaining-=points;

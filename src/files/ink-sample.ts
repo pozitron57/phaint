@@ -2,7 +2,7 @@
 // и 186 исходных отсчётов (x, y, ширина). Контуры строим при показе.
 import { makeStroke, type StrokeObj } from '../core/types.ts';
 import { fromBase64 } from './binary.ts';
-import { loopsToSvg } from './codec.ts';
+import { loopsToSvg } from './svg-path.ts';
 import { inkOptions, type VectorOptions } from './export-options.ts';
 import { inkExporter } from './ink-export.ts';
 

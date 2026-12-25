@@ -4,6 +4,7 @@ import { isLanguage, setLanguage } from '../core/language.ts';
 import { decodeData, encodeData, nativeSvgData, type DocumentData } from './codec.ts';
 import { recompressPng } from './png-compression.ts';
 import { serializeSvg } from './svg-export.ts';
+import type { IndexedInk } from './ink-cache.ts';
 import { prepareExportImages } from './export-images.ts';
 import { utf8Size } from './file-stats.ts';
 import { encodeSvgz,decodeSvgz } from './svgz.ts';
@@ -24,8 +25,14 @@ const jobs = new Map<number, Job>();
 let estimator:ExportEstimator|undefined;
 let raster:ReturnType<typeof rasterEstimator>|undefined;
 const acknowledgements = new Map<number, { resolve(): void; reject(error: Error): void }>();
-async function run(id: number, kind: string, data: unknown, stream = false): Promise<void> {
+async function run(id: number, kind: string, data: unknown, stream = false, ink?:IndexedInk): Promise<void> {
   try {
+    const svgForFile=async(doc:DocumentData,editable:boolean)=>{
+      const before=ink?.size;
+      const result=await serializeSvg(doc,editable,ink);
+      if(ink&&ink.size!==before)self.postMessage({id,ink});
+      return result;
+    };
     if(kind==='ink-preview'){
       self.postMessage({id,result:inkSamplePaths(data as VectorOptions)});return;
     }
@@ -63,7 +70,7 @@ async function run(id: number, kind: string, data: unknown, stream = false): Pro
     }
     if(kind==='phaint'||kind==='svgz'){
       const {pngCache,...doc}=data as DocumentData & {pngCache?:PhaintPngCache};
-      const svg=kind==='svgz'?await serializeSvg(doc,true):undefined;
+      const svg=kind==='svgz'?await svgForFile(doc,true):undefined;
       const png=pngCache?cachedPhaintPng(pngCache):undefined;
       const bytes=svg?await encodeSvgz(svg.text):await encodePhaint(doc,png??phaintPng);
       self.postMessage({id,result:{bytes,processing:svg?.processing,pngCache:png?.cache}},{transfer:[bytes.buffer]});return;
@@ -77,7 +84,7 @@ async function run(id: number, kind: string, data: unknown, stream = false): Pro
       self.postMessage({id,result},{transfer:[result.buffer]});return;
     }
     if (stream) {
-      const result = kind === 'svg' ? await serializeSvg(data as DocumentData,true) : {text:encodeData(data as DocumentData)};
+      const result = kind === 'svg' ? await svgForFile(data as DocumentData,true) : {text:encodeData(data as DocumentData)};
       const {text}=result,encoder = new TextEncoder();let bytes=0;
       for (let at = 0; at < text.length;) {
         let end = Math.min(at + 128 * 1024, text.length);
@@ -95,11 +102,11 @@ async function run(id: number, kind: string, data: unknown, stream = false): Pro
       self.postMessage({ id, result:kind==='svg'?{bytes,processing:result.processing}:null });
     } else {
       if(kind==='svg-file'){
-        const {text,processing}=await serializeSvg(data as DocumentData,true);
+        const {text,processing}=await svgForFile(data as DocumentData,true);
         self.postMessage({id,result:{text,stats:{bytes:utf8Size(text),processing}}});return;
       }
-      const result = kind === 'svg' ? (await serializeSvg(data as DocumentData,true)).text
-        : kind === 'visual' ? (await serializeSvg(data as DocumentData,false)).text
+      const result = kind === 'svg' ? (await svgForFile(data as DocumentData,true)).text
+        : kind === 'visual' ? (await svgForFile(data as DocumentData,false)).text
         : kind === 'recovery' ? encodeData(data as DocumentData)
         : kind === 'decode' ? decodeData(data as string)
         : await nativeSvgData(data as string);
@@ -117,6 +124,6 @@ self.onmessage = (event: MessageEvent) => {
   else if (phase === 'append') jobs.get(id)?.data.objects.push(...data);
   else if (phase === 'end') {
     const job = jobs.get(id); jobs.delete(id);
-    if (job) void run(id, job.kind, job.data, job.stream);
-  } else void run(id, kind, data, stream);
+    if (job) void run(id, job.kind, job.data, job.stream, event.data.ink);
+  } else void run(id, kind, data, stream, event.data.ink);
 };
