@@ -11,7 +11,7 @@ import { PointerInput } from './input/pointer.ts';
 import type { Platform } from './platform.ts';
 import { PenTool } from './tools/pen.ts';
 import { ShapeTool } from './tools/shape.ts';
-import { inkDash, rebuildShape, withArrowHeadCount, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle } from './core/shapes.ts';
+import { inkDash, withShapeBounds, rebuildShape, withArrowHeadCount, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle } from './core/shapes.ts';
 import type { StrokeObj } from './core/types.ts';
 import { SelectTool } from './tools/select.ts';
 import { SpaceTool } from './tools/space.ts';
@@ -331,7 +331,7 @@ export class App {
     if(this.settings.stylePerTool)Object.assign(this.settings[this.inkTool],pattern);
     this.selection?.editShapes(o=>{
       if(typeof change==='string'&&strokePattern(o)===change)return o;
-      return {...o,dash:inkDash(pattern,o.pts[2])};
+      return withShapeBounds({...o,dash:inkDash(pattern,o.pts[2])});
     },group);
     this.settingsChanged();this.panels.brush.sync();this.toolbar.update();
   }

@@ -2,12 +2,14 @@
 import { bboxPad, bboxUnion, matApply, matBBox, type Mat, type Pt } from './geom.ts';
 import { fountainOutline, penOutline, segmentOutline, strokeOutline, type Loops, type StrokeCap } from './outline.ts';
 import { bezierPoints, bezierTangent, headArc, pathLength, trimPath } from './bezier.ts';
-import { makeStroke, strokeBBox, type StrokeObj } from './types.ts';
+import { strokeBBox, type StrokeObj } from './types.ts';
+import { dashedPoints, type DashStyle } from './dash.ts';
 import { withClipBounds } from './clip.ts';
 import { DEFAULT_GRID_STEP } from './snap.ts';
 import { pvPoints, type PvArc } from './pv.ts';
 import { rectangleLoops, rectanglePoints } from './rectangle.ts';
 
+export { dashedPoints, type DashStyle };
 export type ShapeKind = 'line' | 'arrow' | 'coordinates' | 'ellipse' | 'rectangle' | 'sine' | 'parabola' | 'hyperbola' | 'adiabat';
 export const DEFAULT_GAMMA=5/3, MIN_GAMMA=1, MAX_GAMMA=3;
 export interface ArrowHeadStyle {
@@ -49,7 +51,6 @@ export interface ShapeData extends ArrowHeadStyle {
   /** Одна точка — квадратичная Безье, две — кубическая; в локальной системе frame. */
   controls?: readonly Pt[];
 }
-export interface DashStyle { length: number; gap: number; round: boolean; offset?: number; dots?:boolean }
 /** Даже при 1 % от толщины тонкой связки параметры должны читаться из рабочего файла.
  * Обе нижние границы меньше минимального шага отрисовки в dashedPoints. */
 export function scaleDash(dash:DashStyle,factor:number):DashStyle {
@@ -124,54 +125,26 @@ export function shapePoints(s: ShapeData, width: number): Float32Array {
 }
 export function rebuildShape(o: StrokeObj, shape=o.shape!): StrokeObj {
   const pts=shapePoints(shape,o.pts[2]);
-  return withShapeBounds({...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color),shape});
+  return withShapeBounds({...o,pts,shape});
 }
-export function withShapeBounds(o:StrokeObj):StrokeObj {
+/** Ось, кисть и пунктир должны быть заданы до расчёта рамки. */
+export function withShapeBounds(input:Omit<StrokeObj,'bbox'>):StrokeObj {
+  const {ox,oy,pts}=input;
+  const local=input.shape?.kind==='arrow'||input.shape?.kind==='coordinates'||!!input.matrix;
+  const bbox=strokeBBox(local?0:ox,local?0:oy,pts,input);
+  const o={...input,bbox};
   if(o.shape?.kind==='rectangle'&&!o.shape.cornerRound){
     // Проекция острого угла при повороте выходит за полутолщину линии.
     const m=o.shape.frame,scale=Math.hypot(m.a,m.b);
     const extra=Math.max(0,(Math.abs(m.a)+Math.abs(m.b))/scale/2-.6)*o.pts[2];
-    return withClipBounds({...o,bbox:bboxPad(strokeBBox(o.ox,o.oy,o.pts),extra)});
+    return withClipBounds({...o,bbox:bboxPad(bbox,extra)});
   }
-  if(o.shape?.kind!=='arrow'&&o.shape?.kind!=='coordinates'&&!o.matrix)return withClipBounds(o);
-  const b=arrowHeads(o).reduce((box,head)=>bboxUnion(box,strokeBBox(0,0,head)),strokeBBox(0,0,o.pts));
+  if(!local)return withClipBounds(o);
+  const b=arrowHeads(o).reduce((box,head)=>bboxUnion(box,strokeBBox(0,0,head,o)),bbox);
   const m=o.matrix??identity();
   return withClipBounds({...o,bbox:matBBox({...m,e:m.e+o.ox,f:m.f+o.oy},b)});
 }
-/** Штрихи длиной вдоль осевой линии, независимо от частоты отсчётов пера. */
-export function dashedPoints(pts: Float32Array, dash?: DashStyle): Float32Array[] {
-  if(!dash || pts.length<6)return [pts];
-  if(dash.dots){
-    const spacing=Math.max(.1,dash.gap),out:Float32Array[]=[];
-    let at=((-(dash.offset??0)%spacing)+spacing)%spacing;
-    for(let i=3;i<pts.length;i+=3){
-      const x=pts[i-3],y=pts[i-2],w=pts[i-1],dx=pts[i]-x,dy=pts[i+1]-y,dw=pts[i+2]-w,len=Math.hypot(dx,dy);
-      if(len<1e-9)continue;
-      while(at<=len+1e-8){const t=Math.min(1,at/len);out.push(Float32Array.of(x+dx*t,y+dy*t,w+dw*t));at+=spacing;}
-      at-=len;
-    }
-    return out.length?out:[pts.slice(0,3)];
-  }
-  const length=Math.max(.1,dash.length),gap=Math.max(.1,dash.gap),period=length+gap;
-  let phase=((dash.offset??0)%period+period)%period;
-  const out:Float32Array[]=[];let part:number[]=[];
-  const flush=()=>{if(part.length>=6)out.push(Float32Array.from(part));part=[];};
-  for(let i=3;i<pts.length;i+=3){
-    const x=pts[i-3],y=pts[i-2],w=pts[i-1],dx=pts[i]-x,dy=pts[i+1]-y,dw=pts[i+2]-w;
-    const len=Math.hypot(dx,dy);if(len<1e-9)continue;
-    let at=0;
-    while(at<len-1e-8){
-      const ink=phase<length-1e-8, boundary=ink?length:period;
-      const take=Math.min(len-at,Math.max(1e-8,boundary-phase));
-      if(ink){if(!part.length){const t=at/len;part.push(x+dx*t,y+dy*t,w+dw*t);}const t=(at+take)/len;part.push(x+dx*t,y+dy*t,w+dw*t);}
-      at+=take;phase+=take;
-      if(phase>=length-1e-8&&ink)flush();
-      if(phase>=period-1e-8)phase=0;
-    }
-  }
-  flush();return out;
-}
-function arrowParts(o:StrokeObj) {
+function arrowParts(o:Pick<StrokeObj,'shape'|'pts'>) {
   const s=o.shape;
   if(s?.kind!=='arrow')return;
   const p=o.pts, w=p[2], total=pathLength(p);
@@ -207,7 +180,11 @@ export function arrowHeads(o: StrokeObj): Float32Array[] {
 }
 export function strokeLoops(o: StrokeObj): Loops {
   if(o.shape?.kind==='rectangle')return rectangleLoops(o.shape,o.pts[2],o.dash?dashedPoints(o.pts,o.dash):undefined,o.dash?.round);
-  if(o.shape?.kind==='coordinates')return coordinateAxes(o).flatMap(strokeLoops);
+  if(o.shape?.kind==='coordinates')return coordinateAxes(o).flatMap(axisLoops);
+  return axisLoops(o);
+}
+/** Одна ось, в том числе незавершённый штрих, которому пока не нужна рамка. */
+export function axisLoops(o:Omit<StrokeObj,'bbox'>):Loops {
   const parts=arrowParts(o), body=parts?.body??o.pts;
   const dash=o.dash&&parts?.startTrim?{...o.dash,offset:(o.dash.offset??0)+parts.startTrim}:o.dash;
   const pieces=dashedPoints(body,dash);

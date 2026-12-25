@@ -3,7 +3,7 @@
 // Простой SVG получает временную маску до вычитания следа в Worker.
 import { matInvert } from '../core/geom.ts';
 import { objectMatrix } from '../core/transform.ts';
-import { coordinateAxes, dashedPoints, arrowHeads, identity, strokeLoops } from '../core/shapes.ts';
+import { withShapeBounds, coordinateAxes, dashedPoints, arrowHeads, identity, strokeLoops } from '../core/shapes.ts';
 import { loopsToSvg } from '../files/codec.ts';
 import { drawObj, inheritImage } from '../view/draw.ts';
 import type { App } from '../app.ts';
@@ -14,8 +14,7 @@ import { eraseStroke } from '../core/erase.ts';
 import { canCutVector } from '../core/vector-erase.ts';
 import type { ErasedVector } from './vector-eraser.ts';
 import { strokeIntersectsSweep } from '../core/hit.ts';
-import { withClipBounds } from '../core/clip.ts';
-import { makeStroke, isLocked, isMarker, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
+import { isLocked, isMarker, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
 import type { PenSample, Tool } from './tool.ts';
 
 function cutStroke(o: StrokeObj, from: Pt, to: Pt, radius: number): Float32Array[] | null {
@@ -114,7 +113,7 @@ export class EraserTool implements Tool {
       if (!parts) continue;
       removed.push(o);
       for (const pts of parts){
-        const piece=withClipBounds({...makeStroke(doc.nextId(),o.z,o.ox,o.oy,pts,o.color),...(o.brush?{brush:o.brush}:{}),
+        const piece=withShapeBounds({kind:'stroke',id:doc.nextId(),z:o.z,ox:o.ox,oy:o.oy,pts,color:o.color,...(o.brush?{brush:o.brush}:{}),
           ...(o.nibAngle===undefined?{}:{nibAngle:o.nibAngle,nibAspect:o.nibAspect}),...(o.groups?{groups:o.groups}:{}),...(o.clip?{clip:o.clip}:{})});
         if(piece.bbox.maxX>piece.bbox.minX&&piece.bbox.maxY>piece.bbox.minY)added.push(piece);
       }

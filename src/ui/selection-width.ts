@@ -1,7 +1,7 @@
 // Панель B в X. Общая шкала толщины и исходные штрихи текущего выделения.
 import type { App } from '../app.ts';
 import { rebuildShape, scaleDash, withShapeBounds } from '../core/shapes.ts';
-import { makeStroke, type Obj, type StrokeObj } from '../core/types.ts';
+import type { Obj, StrokeObj } from '../core/types.ts';
 
 type Source = {pts:Float32Array;dash?:StrokeObj['dash'];original?:StrokeObj};
 
@@ -10,7 +10,7 @@ function scaled(o:StrokeObj,source:Source,factor:number):StrokeObj {
   const pts=source.pts.slice();
   // 2⁻¹⁴⁹ — минимальная положительная Float32. Нулевая ширина в файле недопустима.
   for(let i=2;i<pts.length;i+=3)pts[i]=Math.max(2**-149,Math.min(1e6,pts[i]*factor));
-  const next={...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color)};
+  const next={...o,pts};
   if(source.dash)next.dash=scaleDash(source.dash,factor);
   return o.shape?rebuildShape(next):withShapeBounds(next);
 }

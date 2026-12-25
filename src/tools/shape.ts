@@ -3,7 +3,7 @@
 import { t } from '../core/language.ts';
 import type { App } from '../app.ts';
 import { arrowHeadStyle, inkDash, rebuildShape, shapeData, shapePoints, withShapeBounds, type ShapeKind, type ShapeData } from '../core/shapes.ts';
-import { makeStroke, type StrokeObj } from '../core/types.ts';
+import type { StrokeObj } from '../core/types.ts';
 import { objPath } from '../view/draw.ts';
 import { matApply, matInvert, type Pt } from '../core/geom.ts';
 import type { DocChange } from '../core/doc.ts';
@@ -216,7 +216,7 @@ export class ShapeTool implements Tool {
   private object(id:number,z:number):StrokeObj {
     const b=this.app.ink,s={...this.shape,frame:{...this.shape.frame}},pts=shapePoints(s,b.width);
     const oy=this.origin!.y-(this.id==='coordinates'?s.height:0);
-    return withShapeBounds({...makeStroke(id,z,this.origin!.x,oy,pts,b.color),shape:s,
+    return withShapeBounds({kind:'stroke',id,z,ox:this.origin!.x,oy,pts,color:b.color,shape:s,
       ...(b.dashed?{dash:inkDash(b,b.width)}:{})});
   }
   end():void {

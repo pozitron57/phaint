@@ -2,7 +2,7 @@
 import type { App } from '../app.ts';
 import type { Obj, StrokeObj } from '../core/types.ts';
 import { PEN_MIN, WIDTH_MIN } from '../core/brush.ts';
-import { makeStroke, isLocked, isMarker, strokeBBox } from '../core/types.ts';
+import { isLocked, isMarker } from '../core/types.ts';
 import { bboxUnion, matApply, matBBox, matInvert, matMul, type BBox, type Mat, type Pt } from '../core/geom.ts';
 import { around, rotation, transformObject } from '../core/transform.ts';
 import { arrowHeads, coordinateAxes, identity, negativeAxisSign, rebuildShape, scaleDash, withArrowHeadCount, withShapeBounds, type ShapeData } from '../core/shapes.ts';
@@ -790,7 +790,7 @@ export class SelectTool implements Tool {
         if(pts[i]!==w)changed=true;
       }
       if(!changed)return o;
-      const n={...o,...makeStroke(o.id,o.z,o.ox,o.oy,pts,o.color),...(o.dash?{dash:scaleDash(o.dash,factor)}:{})};return o.shape?rebuildShape(n):withShapeBounds(n);
+      const n={...o,pts,...(o.dash?{dash:scaleDash(o.dash,factor)}:{})};return o.shape?rebuildShape(n):withShapeBounds(n);
     }));
   }
   editShapes(edit:(o:StrokeObj)=>StrokeObj,group?:object):void {
@@ -827,8 +827,7 @@ export class SelectTool implements Tool {
     }else if(state==='line'){
       next.savedHeadStyle=true;
     }
-    const bbox=state==='line'?strokeBBox(o.ox,o.oy,o.pts):o.bbox;
-    this.replace([withShapeBounds({...o,shape:next,bbox})]);
+    this.replace([withShapeBounds({...o,shape:next})]);
     return true;
   }
   private draw=(ctx:CanvasRenderingContext2D):void=>{

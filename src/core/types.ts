@@ -1,7 +1,9 @@
 // Модель документа. Объекты неизменяемы: любая правка — это новый объект.
 // Координаты точек локальные (относительно ox, oy), чтобы на бесконечном холсте
 // не терять точность и чтобы перенос объекта не трогал массив точек.
-import type { ShapeData, DashStyle } from './shapes.ts';
+import type { ShapeData } from './shapes.ts';
+import { dashedPoints, type DashStyle } from './dash.ts';
+import { includeSpline } from './outline.ts';
 import type { BBox, Mat, Pt } from './geom.ts';
 import type { Erasures } from './erasures.ts';
 import type { PdfPageRef } from '../files/pdf-types.ts';
@@ -105,12 +107,18 @@ export function makeSvg(id: number, z: number, ox: number, oy: number, width: nu
   return { kind: 'svg', id, z, ox, oy, width, height, source, bbox: { minX: ox, minY: oy, maxX: ox + width, maxY: oy + height } };
 }
 
-export function strokeBBox(ox: number, oy: number, pts: ArrayLike<number>): BBox {
+// У центростремительного сплайна вклад каждой соседней хорды ограничен половиной
+// максимального шага L, сумма весов — t(1−t) ≤ 1/4. При L ≤ 7,5 выход L/8
+// и минимальная полутолщина помещаются в запас 1 px.
+const SAFE_STEP = 7.5;
+
+export function strokeBBox(ox: number, oy: number, pts: Float32Array, style?: Pick<StrokeObj,'nibAngle'|'shape'|'dash'>): BBox {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
   let maxW = 0;
+  let sparse = false;
   for (let i = 0; i + 2 < pts.length; i += 3) {
     const x = pts[i];
     const y = pts[i + 1];
@@ -119,10 +127,23 @@ export function strokeBBox(ox: number, oy: number, pts: ArrayLike<number>): BBox
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
     if (pts[i + 2] > maxW) maxW = pts[i + 2];
+    if (!sparse && i) {
+      const dx = x - pts[i - 3], dy = y - pts[i - 2];
+      sparse = dx*dx + dy*dy > SAFE_STEP * SAFE_STEP;
+    }
   }
   // Контур отходит от оси на половину толщины (с малым запасом); плюс пиксель на сглаживание краёв.
   const pad = maxW * 0.6 + 1;
-  return { minX: ox + minX - pad, minY: oy + minY - pad, maxX: ox + maxX + pad, maxY: oy + maxY + pad };
+  const box = { minX: ox + minX - pad, minY: oy + minY - pad, maxX: ox + maxX + pad, maxY: oy + maxY + pad };
+  // У F ось не уплотняется, у фигур свои оси и головки, а точки пунктира не соединены.
+  if (sparse && pts.length >= 9 && style?.nibAngle === undefined && !style?.shape) {
+    const dash = style?.dash;
+    if (!dash) includeSpline(box, ox, oy, pts);
+    else if (!dash.dots && dash.length > SAFE_STEP) {
+      for (const part of dashedPoints(pts, dash, true)) includeSpline(box, ox, oy, part);
+    }
+  }
+  return box;
 }
 
 export function makeStroke(id: number, z: number, ox: number, oy: number, pts: Float32Array, color: string): StrokeObj {

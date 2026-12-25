@@ -10,7 +10,7 @@ import { type Loops } from '../core/outline.ts';
 import { identity, shapePoints, strokeLoops, withShapeBounds, MIN_GAMMA, MAX_GAMMA, type ArrowHeadStyle, type ShapeData } from '../core/shapes.ts';
 import { objectMatrix, localBounds } from '../core/transform.ts';
 import type { GridSettings } from '../core/settings.ts';
-import { makeStroke, makeSvg, makeImage, isPdfPage, strokeBBox, type Obj, type StrokeObj, type VectorObj, type SvgObj, type ImageObj } from '../core/types.ts';
+import { makeSvg, makeImage, isPdfPage, strokeBBox, type Obj, type StrokeObj, type VectorObj, type SvgObj, type ImageObj } from '../core/types.ts';
 import { polygonArea, insideClip, withClipBounds } from '../core/clip.ts';
 import { gridSvg } from './grid-svg.ts';
 import { matrixScale, vectorOptions, contourDetailLoss, type SvgExportOptions } from './export-options.ts';
@@ -76,7 +76,7 @@ function storedObjects(objects:Obj[]):Obj[] {
     if(!d)return o;
     // Сохраняем ту же рамку выбора и локальную систему прежней маски/обрезки.
     const {id,z,ox,oy,bbox,clip,erasures,groups}=o;
-    return {kind:'vector',id,z,ox,oy,bbox,d:compactPath(d),bounds:strokeBBox(0,0,o.pts),matrix:o.matrix??identity(),
+    return {kind:'vector',id,z,ox,oy,bbox,d:compactPath(d),bounds:strokeBBox(0,0,o.pts,o),matrix:o.matrix??identity(),
       ...markerStyle,fill:o.color,opacity:o.opacity??1,clip,erasures,groups} satisfies VectorObj;
   });
 }
@@ -295,7 +295,7 @@ export function readDocument(raw:Record<string,unknown>,format:'metadata'|'phain
       pointBytes+=pts.byteLength*4/3;
       if(pointBytes>MAX_FILE_BYTES)throw new Error(t('error.pointLimit'));
       validatePoints(pts);
-      return clipped(withShapeBounds({...makeStroke(id,z,x,y,pts,o.color),...extra}));
+      return clipped(withShapeBounds({kind:'stroke',id,z,ox:x,oy:y,pts,color:o.color,...extra}));
     }
     const blend=o.multiply===true?{multiply:true}:{};
     if(o.kind==='vector'&&typeof o.d==='string'){
@@ -518,7 +518,7 @@ export async function svgArtwork(data:DocumentData,precision:number,mode:'docume
         closeInk();
         const pose=o.matrix?transform(objectMatrix(o)):`translate(${o.ox} ${o.oy})`;
         const path=`<path ${paint}${weight}${local} d="${d}"/>`;
-        const b=strokeBBox(0,0,o.pts);
+        const b=strokeBBox(0,0,o.pts,o);
         const body=erase(path,b.maxX-b.minX+2*pad,b.maxY-b.minY+2*pad,flatErasures(o.erasures),`${prefix}mask-${o.id}`,b.minX-pad,b.minY-pad,matrixScale(o.matrix));
         parts.push(`<g${o.opacity===undefined?'':` opacity="${o.opacity}"`} transform="${pose}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
       }
@@ -551,7 +551,7 @@ export async function svgArtwork(data:DocumentData,precision:number,mode:'docume
         parts.push(`${path} transform="${pose}${local}"/>`);
         continue;
       }
-      const b=makeStroke(o.id,o.z,0,0,o.pts,o.color).bbox;
+      const b=strokeBBox(0,0,o.pts,o);
       const body=erase(path+(workingInk?' transform="scale(.001)"/>':'/>'),b.maxX-b.minX,b.maxY-b.minY,flatErasures(o.erasures),`${prefix}mask-${o.id}`,b.minX,b.minY,scale);
       parts.push(`<g${o.opacity===undefined?'':` opacity="${o.opacity}"`}${o.marker?multiplyStyle:''} transform="${pose}">${clippedSvg(body,o,`${prefix}clip-${o.id}`)}</g>`);
     } else if(o.kind==='vector') {

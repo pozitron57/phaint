@@ -15,7 +15,7 @@
 
 import { LEGACY_NIB_ASPECT } from './fountain-nib.ts';
 import { NIB_MIN_RATIO, PEN_MIN } from './brush.ts';
-import type { Pt } from './geom.ts';
+import type { BBox, Pt } from './geom.ts';
 
 export type Loops = Float32Array[];
 /** true — полукруг, false — прямой торец, вектор — нормаль к плоскости среза. */
@@ -74,6 +74,22 @@ export function strokeOutline(pts: ArrayLike<number>, count: number = Math.floor
 
 export function penOutline(pts: Float32Array): Loops {
   return outline(pts, pts.length / 3, (loops, d) => brushSweep(loops, d, MIN_W), true, true);
+}
+
+/** Учитываем те же разрывы и узлы сплайна, что при заливке, без построения самого контура.
+ * Пока чернила укладываются в запас старой рамки, не сдвигаем границы выделения и экспорта. */
+export function includeSpline(box:BBox, ox:number, oy:number, pts:Float32Array):void {
+  if(pts.length<9)return;
+  outline(pts,pts.length/3,(_loops,axis)=>{
+    for(let i=3;i<axis.length-3;i+=3){
+      const x=axis[i],y=axis[i+1],pad=.6*Math.max(MIN_W,axis[i+2]);
+      // Контур округляется до Float32 в локальных координатах, до сдвига на ox, oy.
+      box.minX=Math.min(box.minX,ox+Math.fround(x-pad));
+      box.minY=Math.min(box.minY,oy+Math.fround(y-pad));
+      box.maxX=Math.max(box.maxX,ox+Math.fround(x+pad));
+      box.maxY=Math.max(box.maxY,oy+Math.fround(y+pad));
+    }
+  },true,true);
 }
 
 /** В координатах площадки след пера — огибающая кругов. Прямые между

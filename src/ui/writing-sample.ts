@@ -1,11 +1,10 @@
 // Три одинаковые надписи при слабом, среднем и сильном нажиме ручки D или пера F.
-import { inkDash } from '../core/shapes.ts';
+import { inkDash, withShapeBounds } from '../core/shapes.ts';
 import { bboxUnion } from '../core/geom.ts';
 import { penRange, penWidth, thinRatio, type WritingSettings } from '../core/brush.ts';
 import { t } from '../core/language.ts';
 import type { InkSettings } from '../core/settings.ts';
 import { StrokeBuilder } from '../core/stroke-builder.ts';
-import { makeStroke } from '../core/types.ts';
 import { objPath } from '../view/draw.ts';
 import { h } from './dom.ts';
 import { penTraces } from './pen-sample-data.ts';
@@ -37,7 +36,7 @@ function handwriting(traces: Trace[], brush: WritingSettings, ink: InkSettings, 
   return traces.map(trace => {
     const b = new StrokeBuilder(brush, identity, 1, ...trace[0]);
     for (const [i, [x, y]] of trace.entries()) b.add(x, y, pressure, i * 5);
-    return {...makeStroke(0, 0, b.ox, b.oy, b.finish()!, ink.color), ...b.brush, dash: inkDash(ink, ink.width)};
+    return withShapeBounds({kind:'stroke', id:0, z:0, ox:b.ox, oy:b.oy, pts:b.finish()!, color:ink.color, ...b.brush, dash:inkDash(ink, ink.width)});
   });
 }
 

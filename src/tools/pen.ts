@@ -2,11 +2,11 @@
 import { safePredictions } from '../core/prediction.ts';
 import type { App } from '../app.ts';
 import { StrokeBuilder } from '../core/stroke-builder.ts';
-import { makeStroke, type StrokeObj } from '../core/types.ts';
-import { objPath } from '../view/draw.ts';
+import type { StrokeObj } from '../core/types.ts';
+import { loopsToPath } from '../view/draw.ts';
 import type { PenSample, Tool } from './tool.ts';
 import type { InkSettings } from '../core/settings.ts';
-import { inkDash } from '../core/shapes.ts';
+import { axisLoops, inkDash, withShapeBounds } from '../core/shapes.ts';
 
 export class PenTool implements Tool {
   readonly id:'pen'|'fountain'|'marker';
@@ -45,10 +45,10 @@ export class PenTool implements Tool {
   }
   modifiersChanged():void {this.ctrl=this.app.input.held('gesture.marker');if(this.builder)this.app.renderer.invalidateLive();}
   settingsChanged():void {if(this.id==='marker'&&this.builder){this.style=this.app.ink;this.opacity=this.app.settings.marker.opacity;this.app.renderer.invalidateLive();}}
-  private object(pts:Float32Array,id=0,z=0):StrokeObj {
+  private object(pts:Float32Array,id=0,z=0):Omit<StrokeObj,'bbox'> {
     const b=this.builder!,s=this.style!;
     if(this.id==='marker'){pts=pts.slice();for(let i=2;i<pts.length;i+=3)pts[i]=s.width;}
-    return {...makeStroke(id,z,b.ox,b.oy,pts,s.color),...(s.dashed?{dash:inkDash(s,s.width)}:{}),
+    return {kind:'stroke',id,z,ox:b.ox,oy:b.oy,pts,color:s.color,...(s.dashed?{dash:inkDash(s,s.width)}:{}),
       ...(this.id==='marker'?{marker:true,opacity:this.opacity}:b.brush)};
   }
   private straight():Float32Array|null {
@@ -59,12 +59,17 @@ export class PenTool implements Tool {
   }
   end():void {
     const b=this.builder;if(!b)return;const pts=this.straight()??b.finish();
-    if(pts){const {doc,history}=this.app;history.commit({added:[this.object(pts,doc.nextId(),doc.topZ())],removed:[]});}this.cancel();
+    if(pts){
+      const {doc,history}=this.app;
+      const stroke=withShapeBounds(this.object(pts,doc.nextId(),doc.topZ()));
+      history.commit({added:[stroke],removed:[]});
+    }
+    this.cancel();
   }
   cancel():void{window.clearTimeout(this.predictionTimer);this.builder=null;this.samples=[];this.predicted=[];this.app.renderer.busy=false;this.app.renderer.setLive(null);}
   private draw=(ctx:CanvasRenderingContext2D):void=>{
     const b=this.builder;if(!b)return;
     const pts=this.straight()??b.previewPoints(this.predicted);
-    const o=this.object(pts);this.app.renderer.place(ctx,o.ox,o.oy);ctx.save();ctx.fillStyle=o.color;ctx.globalAlpha=o.opacity??1;ctx.fill(objPath(o));ctx.restore();
+    const o=this.object(pts);this.app.renderer.place(ctx,o.ox,o.oy);ctx.save();ctx.fillStyle=o.color;ctx.globalAlpha=o.opacity??1;ctx.fill(loopsToPath(axisLoops(o)));ctx.restore();
   };
 }
