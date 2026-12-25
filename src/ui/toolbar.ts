@@ -13,6 +13,8 @@ export class Toolbar {
   readonly el: HTMLElement;
   private app: App;
   private buttons: Button[] = [];
+  private undo: HTMLButtonElement;
+  private redo: HTMLButtonElement;
 
   constructor(app: App) {
     this.app = app;
@@ -44,21 +46,28 @@ export class Toolbar {
       this.button('ui.background', 'grid', 'action.ui.background'),
       this.button('ui.shortcuts','keyboard','panel.settings'),
       h('div', { class: 'tb-sep' }),
-      this.button('edit.undo', 'undo', 'action.edit.undo'),
-      this.button('edit.redo', 'redo', 'action.edit.redo'),
+      this.undo = this.button('edit.undo', 'undo', 'action.edit.undo'),
+      this.redo = this.button('edit.redo', 'redo', 'action.edit.redo'),
       h('div', { class: 'tb-sep' }),
       this.button('view.fullscreen', 'fullscreen', 'action.view.fullscreen'),
     );
     this.update();
   }
 
+  /** Ластик меняет документ на каждом отсчёте. Подсказки и инструменты остаются прежними. */
+  updateHistory(): void {
+    const { canUndo, canRedo } = this.app.history;
+    this.undo.toggleAttribute('disabled', !canUndo);
+    this.redo.toggleAttribute('disabled', !canRedo);
+  }
+
   /** Обновить подсветку и доступность кнопок. */
   update(): void {
     const { app } = this;
+    this.updateHistory();
     for (const b of this.buttons) {
       let hintAction=b.action,title=t(b.title);
       let active = false;
-      let disabled = false;
       if(b.action==='tool.line'){
         active=app.tool.id==='line'||app.tool.id==='arrow';
         const mode=app.lineMode==='line'?'line':app.settings.arrow.both?'arrowBoth':'arrow';
@@ -79,7 +88,12 @@ export class Toolbar {
       }
       else if (b.action.startsWith('tool.')) active=app.tool.id===b.action.slice(5);
       else if (b.action==='file.save'&&app.selection?.objects.length) title=t('file.saveSelectionAs');
-      else if (b.action === 'eraser.original') { active=app.settings.eraser.original;disabled=app.tool.id!=='eraser';b.el.classList.toggle('reserved',disabled);b.el.setAttribute('aria-pressed',String(active)); }
+      else if (b.action === 'eraser.original') {
+        active=app.settings.eraser.original;
+        b.el.disabled=app.tool.id!=='eraser';
+        b.el.classList.toggle('reserved',b.el.disabled);
+        b.el.setAttribute('aria-pressed',String(active));
+      }
       else if (b.action === 'color.menu') b.el.style.color = app.currentColor;
       else if (b.action === 'style.dash') {
         active=app.linePattern!=='solid';
@@ -89,12 +103,9 @@ export class Toolbar {
       }
       else if (b.action === 'ui.brush') active = app.panels.brush.open;
       else if (b.action === 'ui.background') active = app.panels.background.open;
-      else if (b.action === 'edit.undo') disabled = !app.history.canUndo;
-      else if (b.action === 'edit.redo') disabled = !app.history.canRedo;
       else if (b.action === 'view.fullscreen') active = app.fullscreen;
       b.el.classList.toggle('active', active);
       if(b.action.startsWith('tool.'))b.el.setAttribute('aria-pressed',String(active));
-      b.el.disabled = disabled;
       const hint=app.actions.hint(hintAction);b.el.title=title+(hint?` (${hint})`:'');
       if(b.action==='edit.pasteImage'){
         const free=app.actions.hint('edit.pasteImageFree');

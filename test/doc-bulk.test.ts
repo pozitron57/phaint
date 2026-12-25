@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Doc } from '../src/core/doc.ts';
-import { bboxIntersects, type BBox } from '../src/core/geom.ts';
+import { bboxIntersects, bboxUnion, type BBox } from '../src/core/geom.ts';
 import { History } from '../src/core/history.ts';
 import { transformObject } from '../src/core/transform.ts';
-import { makeImage, makeStroke, type Obj } from '../src/core/types.ts';
+import { makeImage, makeStroke, objectBounds, type Obj } from '../src/core/types.ts';
 
 const drawing = (): Obj[] => Array.from({length: 400}, (_, i) => {
   const x = (i%20-10)*38.4, y = (Math.floor(i/20)-10)*41.1;
@@ -30,6 +30,14 @@ function check(doc: Doc, objects: Obj[]): void {
     query({minX:maxX,minY:maxY,maxX,maxY});
   }
 }
+
+test('общая рамка выделения включает прежние и новые положения, не меняя объекты', () => {
+  const old = drawing(), moved = old.map(o => move(o, 2000.5, -52.25));
+  for (const o of [...old, ...moved]) Object.freeze(o.bbox);
+  assert.equal(objectBounds([], []), null);
+  assert.deepEqual(objectBounds([], moved), moved.map(o => o.bbox).reduce(bboxUnion));
+  assert.deepEqual(objectBounds(old, moved), [...old, ...moved].map(o => o.bbox).reduce(bboxUnion));
+});
 
 test('перенос всех объектов: границы ветвей точны после дробных сдвигов, Undo и Redo', () => {
   const doc = new Doc(), history = new History(doc), original = drawing();

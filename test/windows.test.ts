@@ -1,11 +1,12 @@
 // Профили и резервные копии нескольких окон не перезаписывают друг друга.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WindowSettings } from '../electron/settings.ts';
-import { recoverySlots, startupWindows } from '../electron/recovery.ts';
+import { beginRecoveryWrite, recoverySlots, startupWindows } from '../electron/recovery.ts';
+import { AtomicWriter } from '../electron/storage.ts';
 import { mergeSettings, sharedSettings } from '../src/core/settings.ts';
 
 test('окна: старый снимок настроек сохраняет независимые изменения соседнего окна', async () => {
@@ -39,6 +40,18 @@ test('окна: восстановление подхватывает все р�
     await rm(join(root,'recovery.json'));
     assert.deepEqual(await recoverySlots(root),['recovery-abcd-1234.json']);
   } finally { await rm(root,{recursive:true,force:true}); }
+});
+
+test('сбой записи заголовка автокопии сохраняет прежнюю копию и убирает временный файл', async ctx => {
+  const dir = await mkdtemp(join(tmpdir(), 'phaint-recovery-header-'));
+  try {
+    const path = join(dir, 'recovery.json');
+    await writeFile(path, 'прежний рисунок');
+    ctx.mock.method(AtomicWriter.prototype, 'write', async () => { throw new Error('ENOSPC'); });
+    await assert.rejects(beginRecoveryWrite(path, 'урок', new Date().toISOString()), /ENOSPC/);
+    assert.equal(await readFile(path, 'utf8'), 'прежний рисунок');
+    assert.deepEqual(await readdir(dir), ['recovery.json']);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('окна: отдельный холст для каждого файла macOS и каждой реальной копии после сбоя',()=>{

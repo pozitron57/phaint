@@ -107,7 +107,7 @@ export function browserFiles(): FileApi {
     confirmUnsaved: async name => (['save', 'discard', 'cancel'] as UnsavedChoice[])[await choose(t('file.saveChanges', {name}), [t('settings.save'), t('file.donTSave'), t('settings.cancel')])],
     recoveryRead: () => recovery(false),
     recoveryWrite: async file => { await recovery(true, file); },
-    confirmRecovery: async file => (await choose(t('file.restoreSession', {name:file.name}), [t('file.restore'), t('file.startWithABlankCanvas')])) === 0,
+    confirmRecovery: async name => (await choose(t('file.restoreSession', {name}), [t('file.restore'), t('file.startWithABlankCanvas')])) === 0,
     status: (name, changed) => { dirty = changed; document.title = `${name}${dirty ? ' •' : ''} — Phaint`; },
     error: async message => { await choose(message, [t('file.ok')]); },
     onCommand: () => undefined,

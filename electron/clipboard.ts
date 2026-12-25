@@ -63,11 +63,12 @@ export function installClipboard(testing:boolean,native:TextRecognitionNative|nu
   ipcMain.handle('clipboard:svg-write',async(e,svg:unknown)=>{
     if(typeof svg!=='string'||Buffer.byteLength(svg)>MAX_FILE_BYTES)throw new Error(t('error.selectionTooLarge'));
     const id=pending.get(e.sender)?.id ?? ++latestCopy;
-    await writes.run(async()=>{
-      // Поздно готовая большая копия не подменяет более новое Cmd+C из другого окна.
-      if(id!==latestCopy)return;
-      if(testing){testSvg=svg;testText=svg;testChangeCount++;return;}
-      await writeSvg(svg);
+    return writes.run(async()=>{
+      // Cmd+X может удалить оригинал только после подтверждённой записи.
+      if(id!==latestCopy)return false;
+      if(testing){testSvg=svg;testText=svg;testChangeCount++;}
+      else await writeSvg(svg);
+      return true;
     });
   });
   ipcMain.handle('clipboard:svg-read',async()=>{

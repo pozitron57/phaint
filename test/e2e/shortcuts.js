@@ -70,7 +70,7 @@ test.key('Backquote');assert(app.input.panReady,'панорамирование 
 app.resetView();app.selectTool('pen',false);test.key('AltLeft',{altKey:true});assert(document.querySelector('#live').style.cursor==='pointer','новый модификатор меняет курсор');
 const p=app.view.toScreen(line.ox,line.oy);test.pointer('pointerdown',p.x,p.y,.5,'pen',{altKey:true});test.pointer('pointerup',p.x,p.y,0,'pen',{altKey:true});up('AltLeft');assert(app.tool.id==='select'&&app.selection.objects.length===1,'новый модификатор переключает на M');
 // Старое Cmd+C не пробивает новое назначение через меню; новое и клик меню действуют.
-const write=app.platform.writeClipboardSvg;let copies=0;app.platform.writeClipboardSvg=async()=>{copies++;};
+const write=app.platform.writeClipboardSvg;let copies=0;app.platform.writeClipboardSvg=async()=>{copies++;return true;};
 await native.testKeys('input',{input:{type:'keyDown',keyCode:'C',modifiers:['meta']}});await test.sleep(50);assert(copies===0,'старое системное сочетание не копирует объекты');
 await native.testKeys('input',{input:{type:'keyDown',keyCode:'C',modifiers:['meta','shift']}});await wait(()=>copies===1,'новый хоткей копирования');await wait(()=>!app.clipboard.busy);
 await native.testFiles('edit',{name:'copy'});await wait(()=>copies===2,'копирование из меню');await wait(()=>!app.clipboard.busy);app.platform.writeClipboardSvg=write;

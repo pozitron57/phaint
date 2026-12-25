@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import type { ExportFormat, FileRef, OpenFile, RecoveryFile, UnsavedChoice } from '../src/files/api.ts';
 import { MAX_FILE_BYTES } from '../src/files/codec.ts';
 import { AtomicWriter, atomicWrite, readLimited, readOptional, WriteQueue } from './storage.ts';
+import { beginRecoveryWrite } from './recovery.ts';
 import { renderPdf, renderAnnotatedPdf } from './pdf.ts';
 import { imageTypes } from '../src/files/binary.ts';
 import { cancelled } from '../src/core/cancel.ts';
@@ -262,8 +263,7 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     const ticket = randomUUID();
     const path = recoveryPath(e);
     const entry = { path, stamp: await stamp(path) };
-    const writer = await AtomicWriter.create(path);
-    await writer.write(new TextEncoder().encode(`{"name":${JSON.stringify(name)},"savedAt":${JSON.stringify(savedAt)},"data":`));
+    const writer = await beginRecoveryWrite(path, name, savedAt);
     writers.set(ticket, { writer, entry, initialStamp: entry.stamp, owner: e.sender, recovery: true });
     return ticket;
   }));
@@ -305,9 +305,9 @@ export function installFiles(testing: boolean, recoverForTest = false, native?:S
     if (!file || typeof file.data !== 'string' || typeof file.name !== 'string' || typeof file.savedAt !== 'string' || Buffer.byteLength(file.data) > MAX_FILE_BYTES) throw new Error(t('error.invalidBackup'));
     await atomicWrite(path, JSON.stringify(file));
   }));
-  ipcMain.handle('files:confirm-recovery', async (e, file: RecoveryFile) => {
+  ipcMain.handle('files:confirm-recovery', async (e, name: string) => {
     if (testing) return choices.recovery ?? false;
-    const { response } = await dialog.showMessageBox(windowOf(e), { type: 'question', message: t('file.recoveryPrompt'), detail: t('file.restoreBackup', {name:file.name}), buttons: [t('file.restore'), t('file.startWithABlankCanvas')], defaultId: 0, cancelId: 1, noLink: true });
+    const { response } = await dialog.showMessageBox(windowOf(e), { type: 'question', message: t('file.recoveryPrompt'), detail: t('file.restoreBackup', {name}), buttons: [t('file.restore'), t('file.startWithABlankCanvas')], defaultId: 0, cancelId: 1, noLink: true });
     return response === 0;
   });
   ipcMain.on('files:status', (e, name: string, dirty: boolean) => {

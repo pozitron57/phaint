@@ -1,9 +1,9 @@
 // Вставка, перенос и размер картинок. Пороги захвата и отпускания заданы в экранных пикселях.
 import type { Doc } from './doc.ts';
-import { bboxPad, bboxUnion, matBBox, type BBox, type Mat, type Pt } from './geom.ts';
+import { bboxPad, matBBox, type BBox, type Mat, type Pt } from './geom.ts';
 import { snapPoint } from './snap.ts';
 import { around } from './transform.ts';
-import { isPdfPage, type ImageObj, type PdfPageObj, type Obj } from './types.ts';
+import { isPdfPage, objectBounds, type ImageObj, type PdfPageObj, type Obj } from './types.ts';
 
 type SnapImage=ImageObj|PdfPageObj;
 const snapImage=(o:Obj):o is SnapImage=>o.kind==='image'||isPdfPage(o);
@@ -34,7 +34,7 @@ export class ImageSnap {
 
   static forSelection(objects: readonly Obj[]): ImageSnap | null {
     if (!objects.length || !objects.every(snapImage)) return null;
-    return new ImageSnap(objects.map(o => o.bbox).reduce(bboxUnion), objects.map(o => o.id));
+    return new ImageSnap(objectBounds(objects)!, objects.map(o => o.id));
   }
 
   private neighbors(doc: Doc, box: BBox, scale: number, enabled: boolean): SnapImage[] {

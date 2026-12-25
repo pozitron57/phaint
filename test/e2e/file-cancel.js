@@ -81,5 +81,22 @@ await app.files.backup();
 const nextRecoveries=await native.testFiles('recoveryFiles');
 assert(nextRecoveries.length===recoveries.length+1&&recoveries.every(n=>nextRecoveries.includes(n)),'новая автокопия не затирает отложенное восстановление');
 assert(!(await native.testFiles('errors')).length,'отмена не показывается как ошибка');
+
+// Данные копии прочитались, но Worker не смог их разобрать. Окно должно
+// оставить эту копию в покое и записать следующий рисунок в другой файл.
+await api.recoveryWrite({name:'урок.svg',savedAt:new Date().toISOString(),data:'{'});
+await choices({recovery:true});
+const confirm=api.confirmRecovery,report=api.error;
+let confirmation,reported;
+api.confirmRecovery=name=>{confirmation=name;return confirm(name);};
+api.error=async message=>{reported=message;};
+try{await app.files.initialize();}
+finally{api.confirmRecovery=confirm;api.error=report;}
+assert(confirmation==='урок.svg'&&reported,'для диалога передано только имя, ошибка восстановления показана');
+assert(await api.recoveryRead()===null,'при ошибке восстановления у окна новый путь');
+await app.files.backup();
+const afterFailure=await native.testFiles('recoveryFiles');
+assert(afterFailure.length===nextRecoveries.length+1&&nextRecoveries.every(n=>afterFailure.includes(n)),
+  'новая автокопия не перезаписывает рисунок, который не удалось восстановить');
 await test.shot('ready');
 return {ok:true,historyBytes:app.history.bytes,pdfBytes:bytes.length};

@@ -61,3 +61,44 @@ test('история: одиночная огромная правка оста�
   assert.equal(history.bytes,0);assert.ok(warning);
   const small=stroke(2,8);history.commit({added:[small],removed:[]});assert.ok(history.undo());assert.equal(doc.get(1),svg);
 });
+
+test('длинный проход: история хранит только исходные и конечные объекты в порядке правок',()=>{
+  const doc=new Doc(),history=new History(doc),group={};
+  const originals=Array.from({length:200},(_,i)=>stroke(i+1,8));
+  const final=originals.map(o=>({...o,id:o.id+200,color:'#123456'}));
+  doc.replace(originals);
+  for(const [i,o] of originals.entries()){
+    const piece=stroke(o.id+200,100),other=stroke(o.id+400,100);
+    history.commit({removed:[o],added:[piece,other]},group);
+    history.commit({removed:[other,piece],added:[final[i]]},group);
+  }
+  history.endGroup(group);
+  const direct=new History(new Doc());
+  direct.commit({removed:originals,added:final});
+  assert.equal(history.bytes,direct.bytes);
+  assert.ok(history.undo());assert.deepEqual([...doc.values()],originals);
+  assert.equal(history.canUndo,false);
+  assert.ok(history.redo());assert.deepEqual([...doc.values()],final);
+  assert.equal(history.bytes,direct.bytes);
+});
+
+test('уточнение контура во время следующего жеста не теряет его правки и Redo по Esc',()=>{
+  const doc=new Doc(),history=new History(doc),a=stroke(),b=stroke(2),extra=stroke(3);
+  doc.replace([a,b]);
+  const mask={...a,erasures:[[1,1,2,2,3]]},cut=stroke(1,80),first={},second={};
+  history.commit({removed:[a],added:[mask]},first);
+  const after=history.state;
+  history.commit({removed:[],added:[extra]});history.undo();
+  const next=stroke(2,10),last=stroke(2,5);
+  history.commit({removed:[b],added:[next]},second);
+  history.commit({removed:[next],added:[last]},second);
+  history.refineGroup(first,after,new Map([[1,o=>o===mask?cut:o]]));
+  history.commit({removed:[last],added:[]},second);
+  history.cancelGroup(second);
+  assert.equal(doc.get(1),cut);assert.equal(doc.get(2),b);
+  assert.ok(history.redo());assert.equal(doc.get(3),extra);
+  history.undo();history.undo();assert.equal(doc.get(1),a);
+  history.commit({removed:[b],added:[]});
+  const direct=new History(new Doc());direct.commit({removed:[b],added:[]});
+  assert.equal(history.bytes,direct.bytes);
+});

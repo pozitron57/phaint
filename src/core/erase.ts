@@ -104,31 +104,44 @@ function cuts(x: number, y: number, dx: number, dy: number, w: number, dw: numbe
 export function eraseStroke(stroke: StrokeObj, from: Pt, to: Pt, radius: number): Float32Array[] | null {
   const p=stroke.pts;
   const ax=from.x-stroke.ox, ay=from.y-stroke.oy, bx=to.x-stroke.ox, by=to.y-stroke.oy;
-  const nib = stroke.nibAngle === undefined ? undefined : nibSweep(stroke.nibAngle, stroke.nibAspect ?? LEGACY_NIB_ASPECT, ax, ay, bx, by, radius);
+  const angle = stroke.nibAngle, aspect = stroke.nibAspect ?? LEGACY_NIB_ASPECT;
   if (p.length===3) {
-    if (nib) return nib(p[0],p[1],0,0,p[2],0).length ? [] : null;
+    if (angle !== undefined) return nibSweep(angle,aspect,ax,ay,bx,by,radius)(p[0],p[1],0,0,p[2],0).length ? [] : null;
     return distance2(p[0],p[1],ax,ay,bx,by)<=(radius+p[2]/2)**2 ? [] : null;
   }
+  let nib: ReturnType<typeof nibSweep> | undefined;
   const pieces: Float32Array[]=[];
   let part: number[]=[], changed=false;
   const flush=(): void => { if (part.length) pieces.push(Float32Array.from(part)); part=[]; };
+  const append=(px:number,py:number,pw:number): void => {
+    const n=part.length;
+    if (n && Math.abs(part[n-3]-px)<EPS && Math.abs(part[n-2]-py)<EPS && Math.abs(part[n-1]-pw)<EPS) return;
+    part.push(px,py,pw);
+  };
   for (let i=3;i<p.length;i+=3) {
     const x=p[i-3], y=p[i-2], w=p[i-1], dx=p[i]-x, dy=p[i+1]-y, dw=p[i+2]-w;
     let removed=cuts(x,y,dx,dy,w,dw,ax,ay,bx,by,radius);
-    if (nib && removed.length) removed=nib(x,y,dx,dy,w,dw);
-    const append=(t: number): void => {
-      const px=x+dx*t, py=y+dy*t, pw=w+dw*t, n=part.length;
-      if (n && Math.abs(part[n-3]-px)<EPS && Math.abs(part[n-2]-py)<EPS && Math.abs(part[n-1]-pw)<EPS) return;
-      part.push(px,py,pw);
-    };
+    // При промахе по охватывающему кругу не строим 256 касательных к перу.
+    if (angle !== undefined && removed.length) {
+      nib ??= nibSweep(angle,aspect,ax,ay,bx,by,radius);
+      removed=nib(x,y,dx,dy,w,dw);
+    }
+    // Рамка длинной кривой часто задевает ластик лишь пустым местом.
+    // Копируем целую часть оси только после первого настоящего разреза.
+    if (!changed) {
+      if (!removed.length) continue;
+      if (i>3) for (let j=0;j<i;j+=3) append(p[j],p[j+1],p[j+2]);
+      changed=true;
+    }
+    const at=(t:number):void=>append(x+dx*t,y+dy*t,w+dw*t);
     let start=0;
     for (const [lo,hi] of removed) {
-      changed=true;
-      if (lo-start>EPS) { append(start); append(lo); }
+      if (lo-start>EPS) { at(start); at(lo); }
       flush(); start=hi;
     }
-    if (1-start>EPS) { append(start); append(1); }
+    if (1-start>EPS) { at(start); at(1); }
   }
+  if (!changed) return null;
   flush();
-  return changed ? pieces : null;
+  return pieces;
 }

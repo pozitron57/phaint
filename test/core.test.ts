@@ -77,6 +77,14 @@ test('контур: острый угол рвёт ленту, совпадаю�
   assert.ok(strokeOutline([0, 0, 2, 0, 0, 2, 10, 0, 2])[0].every(Number.isFinite));
 });
 
+test('контур: второй кусок после разворота использует свои длины и направления', () => {
+  // После уплотнения во втором куске пять точек, столько же, сколько во всей исходной оси.
+  const pts = Float32Array.of(0,0,2, 12,0,2, 30,0,2, 20,0,2, 14,2,2);
+  const first = strokeOutline(pts, 3, false, true);
+  const second = strokeOutline(pts.subarray(6), undefined, true, false);
+  assert.deepEqual(strokeOutline(pts, undefined, false, false), [...first, ...second]);
+});
+
 test('толщина: нажатие и скорость', () => {
   const range = {min: 2, max: 10};
   for (const curve of [-PEN_CURVE_LIMIT, -1, -.7, 0, .7, 1, PEN_CURVE_LIMIT]) {

@@ -14,7 +14,7 @@ import { flatErasures } from '../core/erasures.ts';
 import { objectMatrix, localBounds } from '../core/transform.ts';
 import { bboxUnion, bboxIntersects, matBBox, type BBox } from '../core/geom.ts';
 import { prepareObjects } from '../view/draw.ts';
-import { isPdfPage, usesMultiply, type Obj } from '../core/types.ts';
+import { isPdfPage, objectBounds, usesMultiply, type Obj } from '../core/types.ts';
 import { exportSize } from './codec.ts';
 import { browserPdf, chooseExport, rasterExport, type ExportChoice } from './export.ts';
 import { VECTOR_QUALITY, vectorOptions, exportHasGrid } from './export-options.ts';
@@ -175,7 +175,7 @@ export class DocumentSession {
     });
   }
   selectionSnapshot(objects:readonly Obj[]):DocumentData {
-    const data=this.snapshot(objects),bounds=objects.map(o=>o.bbox).reduce(bboxUnion);
+    const data=this.snapshot(objects),bounds=objectBounds(objects)!;
     return {...data,standalonePages:!!data.pdf,view:{...data.view,x:(bounds.minX+bounds.maxX)/2,y:(bounds.minY+bounds.maxY)/2}};
   }
   export():Promise<boolean> {
@@ -548,7 +548,7 @@ export class DocumentSession {
     try {
       const recovery: RecoveryFile | null = await this.app.platform.files.recoveryRead();
       if (recovery) {
-        if (await this.app.platform.files.confirmRecovery(recovery)) {
+        if (await this.app.platform.files.confirmRecovery(recovery.name)) {
           const data = await this.process(t('file.restoringDrawing'), async op => {
             const data=await op.worker.run<DocumentData>('decode',recovery.data,op.signal);
             await sanitizeSvgObjects(data.objects,op.signal);
@@ -559,10 +559,10 @@ export class DocumentSession {
         } else await this.clearRecovery();
       }
     } catch (error) {
-      if(isCancelled(error)){
-        await this.app.platform.files.deferRecovery?.();
-        this.app.hud.toast(t('file.recoveryDeferred'));
-      }
+      // После ошибки пустое окно не должно удалить исходную копию при закрытии
+      // или перезаписать её при следующем рисовании.
+      await this.app.platform.files.deferRecovery?.();
+      if(isCancelled(error))this.app.hud.toast(t('file.recoveryDeferred'));
       else await this.app.platform.files.error(t('file.readBackup', {error:String(error)}));
     }
     finally {

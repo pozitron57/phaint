@@ -11,23 +11,31 @@ function projection(x:number,y:number,e:Edge):{t:number;distance:number} {
 function edge(ax:number,ay:number,bx:number,by:number):Edge {
   return {minX:Math.min(ax,bx),minY:Math.min(ay,by),maxX:Math.max(ax,bx),maxY:Math.max(ay,by),ax,ay,bx,by,index:0,loop:0,at:0,length:Math.hypot(bx-ax,by-ay),wa:0,wb:0};
 }
-export function widthLimit(pts:Float32Array|undefined,tolerance:number,compactThin=false,detailLoss=0):(x:number,y:number)=>number {
+export function widthLimit(pts:Float32Array|undefined,tolerance:number,compactThin=false,detailLoss=0):(x:number,y:number,cap?:number)=>number {
   const fraction=compactThin ? .2+.35*detailLoss : .1+.25*detailLoss;
-  if(!pts?.length)return ()=>tolerance;
-  if(pts.length===3)return ()=>Math.min(tolerance,Math.max(.05,pts[2])*fraction);
+  // Между отсчётами ширина меняется линейно. Если даже самый тонкий
+  // участок допускает заданную ошибку, искать ближайшее ребро незачем.
+  let minWidth=Infinity,maxWidth=0;
+  if(pts)for(let i=2;i<pts.length;i+=3){
+    const width=Math.max(.05,pts[i]);
+    minWidth=Math.min(minWidth,width);maxWidth=Math.max(maxWidth,width);
+  }
+  const minimum=Math.min(tolerance,minWidth*fraction);
+  if(!pts||minimum===tolerance||minWidth===maxWidth)return (_x,_y,cap=minimum)=>Math.min(cap,minimum);
   const edges:Edge[]=[];
   for(let i=3;i<pts.length;i+=3){
     const e=edge(pts[i-3],pts[i-2],pts[i],pts[i+1]);e.wa=Math.max(.05,pts[i-1]);e.wb=Math.max(.05,pts[i+2]);
     const reach=Math.max(e.wa,e.wb);e.minX-=reach;e.minY-=reach;e.maxX+=reach;e.maxY+=reach;edges.push(e);
   }
   const tree=edges.length>32?new RBush<Edge>().load(edges):null;
-  return (x,y)=>{
+  return (x,y,cap=tolerance)=>{
+    if(cap<=minimum)return cap;
     let candidates=tree?.search({minX:x,minY:y,maxX:x,maxY:y})??edges;
     // Головки стрелок и изгибы между редкими отсчётами могут выходить за полосу оси.
     if(!candidates.length)candidates=edges;
     let nearest=Infinity,width=Infinity;
     for(const e of candidates){const p=projection(x,y,e);if(p.distance<nearest){nearest=p.distance;width=e.wa+(e.wb-e.wa)*p.t;}}
-    return Math.min(tolerance,width*fraction);
+    return Math.min(cap,tolerance,width*fraction);
   };
 }
 export function protectGaps(polygons:number[][],limit:(x:number,y:number)=>number,detailLoss=0):ContourPoint[][] {

@@ -14,6 +14,7 @@ export class Panel {
   readonly el: HTMLElement;
   private container!:HTMLElement;
   private syncs: Array<() => void> = [];
+  private syncSelectionState?: () => void;
 
   private labels:Array<()=>void>=[];
   private label(message:LabelKey):Text {
@@ -29,7 +30,8 @@ export class Panel {
     this.sync();
   }
 
-  constructor(title:LabelKey, app:App) {
+  constructor(title:LabelKey, app:App, syncSelectionState?:()=>void) {
+    this.syncSelectionState=syncSelectionState;
     const close=h('button', { class:'tb-btn small', onclick:()=>app.closePanels() }, icon('close'));
     this.attribute(close,'aria-label','panel.close');
     this.syncs.push(()=>{
@@ -56,6 +58,11 @@ export class Panel {
   /** Перечитать значения из настроек (после хоткея или сброса). */
   sync(): void {
     for (const fn of this.syncs) fn();
+  }
+
+  selectionChanged(): void {
+    if (this.open) this.sync();
+    else this.syncSelectionState?.();
   }
 
   control(control:{el:HTMLElement; sync:()=>void}, active:()=>boolean):void {
@@ -175,7 +182,10 @@ export class Panel {
 const percent = (v: number): string => `${Math.round(v * 100)} %`;
 
 export function brushPanel(app:App):Panel {
-  const p=new Panel('panel.tool',app);
+  // Закрытая панель отслеживает исходную толщину выделения. Остальные
+  // значения нужны только при открытии, особенно для больших групп.
+  const width=selectionWidth(app);
+  const p=new Panel('panel.tool',app,width.isRelative);
   const selected=(kind:string)=>app.selection?.objects.find(o=>o.kind==='stroke'&&(kind==='marker'?o.marker:o.shape?.kind===kind||(kind==='arrow'&&o.shape?.kind==='coordinates'))) as import('../core/types.ts').StrokeObj|undefined;
   const active=(kind:string)=>app.tool.id===kind||(kind==='arrow'&&app.tool.id==='coordinates')||!!selected(kind);
   const marker=()=>app.selection?.objects.find(isMarker);
@@ -184,7 +194,6 @@ export function brushPanel(app:App):Panel {
   const changed=()=>{app.settingsChanged();app.toolbar.update();};
   p.el.addEventListener('editstart',()=>{app.finishSlider();app.editGroup={};});
   p.el.addEventListener('change',()=>app.finishSlider());
-  const width=selectionWidth(app);
   const widthControls=(max:number)=>{
     p.slider('panel.width',.3,max,.05,()=>app.selectedStroke?.pts[2]??app.ink.width,v=>{
       if(app.selectedStroke)width.set(v,false);

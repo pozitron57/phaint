@@ -31,10 +31,10 @@ export interface FileApi {
   beginRecovery?(name: string, savedAt: string): Promise<string>;
   confirmUnsaved(name: string): Promise<UnsavedChoice>;
   recoveryRead(): Promise<RecoveryFile | null>;
-  /** Оставить отменённое восстановление для следующего запуска, сменив копию текущего окна. */
+  /** При отмене или ошибке оставить копию для следующего запуска, сменив путь текущего окна. */
   deferRecovery?():Promise<void>;
   recoveryWrite(file: RecoveryFile | null): Promise<void>;
-  confirmRecovery(file: RecoveryFile): Promise<boolean>;
+  confirmRecovery(name: string): Promise<boolean>;
   status(name: string, dirty: boolean): void;
   error(message: string): Promise<void>;
   onCommand(cb: (command: 'open' | 'save' | 'saveAs' | 'export' | 'new' | 'close') => void): void;

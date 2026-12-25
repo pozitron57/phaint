@@ -18,6 +18,29 @@ import { withClipBounds } from '../core/clip.ts';
 import { makeStroke, isLocked, isMarker, type Obj, type StrokeObj, type VectorObj } from '../core/types.ts';
 import type { PenSample, Tool } from './tool.ts';
 
+function cutStroke(o: StrokeObj, from: Pt, to: Pt, radius: number): Float32Array[] | null {
+  // У сплошного штриха одна ось. При промахе не нужны копия объекта и списки частей.
+  if (!o.dash && o.shape?.kind !== 'arrow' && o.shape?.kind !== 'coordinates') {
+    return eraseStroke(o, from, to, radius);
+  }
+  const axes = o.shape?.kind === 'coordinates' ? coordinateAxes(o) : [o];
+  const parts: Float32Array[] = [];
+  let hit = false;
+  for (const axis of axes) {
+    const pieces = dashedPoints(axis.pts, axis.dash);
+    pieces.push(...arrowHeads(axis));
+    for (const pts of pieces) {
+      const cut = eraseStroke({...o, pts}, from, to, radius);
+      if (!cut) parts.push(pts);
+      else {
+        hit = true;
+        for (const piece of cut) parts.push(piece);
+      }
+    }
+  }
+  return hit ? parts : null;
+}
+
 export class EraserTool implements Tool {
   readonly id = 'eraser';
   private app: App;
@@ -87,11 +110,8 @@ export class EraserTool implements Tool {
         }
         inheritImage(o,next); removed.push(original);added.push(next);continue;
       }
-      const axes=o.shape?.kind==='coordinates'?coordinateAxes(o):[o];
-      const pieces=axes.flatMap(axis=>[...dashedPoints(axis.pts,axis.dash),...arrowHeads(axis)]);
-      let hit=false;
-      const parts=pieces.flatMap(pts=>{const cut=eraseStroke({...o,pts},from,to,r);if(cut)hit=true;return cut??[pts];});
-      if (!hit) continue;
+      const parts=cutStroke(o,from,to,r);
+      if (!parts) continue;
       removed.push(o);
       for (const pts of parts){
         const piece=withClipBounds({...makeStroke(doc.nextId(),o.z,o.ox,o.oy,pts,o.color),...(o.brush?{brush:o.brush}:{}),

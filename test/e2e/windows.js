@@ -57,13 +57,19 @@ await evaluate(second,`const {app,test}=window.__phaint;app.selectAll();test.key
 app.input.position={x:680,y:180};test.key('KeyV',{metaKey:true});await wait(()=>app.doc.size===6);app.undo();
 assert(app.doc.size===3,'копирование обратно и отмена работают');
 
-// Более позднее Cmd+C имеет приоритет, даже если ранняя большая копия готовится дольше.
-app.files.worker.run=async(...args)=>{if(args[0]==='svg')await test.sleep(250);return run(...args);};
-app.selectAll();test.key('KeyC',{metaKey:true});
-await evaluate(second,`const {app,test}=window.__phaint;app.selectAll();app.chooseColor('#cf914d');test.key('KeyC',{metaKey:true});while(app.clipboard.busy)await test.sleep(10);`);
-test.key('KeyV',{metaKey:true});await wait(()=>app.doc.size===6);
-assert(app.selection.objects.every(o=>o.color==='#cf914d'),'буфер содержит последнее Cmd+C');
-app.undo();await evaluate(second,'window.__phaint.app.undo();');app.files.worker.run=run;
+// Большая копия или вырезание заканчивается после более позднего Cmd+C соседнего окна.
+for(const key of ['KeyC','KeyX']){
+  const gate=Promise.withResolvers(),state=app.history.state;
+  app.files.worker.run=async(...args)=>{if(args[0]==='svg')await gate.promise;return run(...args);};
+  app.selectAll();test.key(key,{metaKey:true});
+  assert(app.clipboard.busy,'началась подготовка буфера '+key);
+  await evaluate(second,`const {app,test}=window.__phaint;app.selectAll();app.chooseColor('#cf914d');test.key('KeyC',{metaKey:true});while(app.clipboard.busy)await test.sleep(10);`);
+  gate.resolve();await wait(()=>!app.clipboard.busy);app.files.worker.run=run;
+  assert(app.doc.size===3&&app.history.state===state,'отклонённая запись в буфер не удаляет объекты и не меняет историю '+key);
+  test.key('KeyV',{metaKey:true});await wait(()=>app.doc.size===6);
+  assert(app.selection.objects.every(o=>o.color==='#cf914d'),'буфер содержит последнее Cmd+C');
+  app.undo();await evaluate(second,'window.__phaint.app.undo();');
+}
 
 // Одновременно две резервные копии. Чистое новое окно не предлагает чужое восстановление.
 await app.files.backup();await evaluate(second,'await window.__phaint.app.files.backup();');

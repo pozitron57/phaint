@@ -30,7 +30,7 @@ const files: FileApi = {
   recoveryRead: () => ipcRenderer.invoke('files:recovery-read'),
   deferRecovery:()=>ipcRenderer.invoke('files:recovery-defer'),
   recoveryWrite: file => ipcRenderer.invoke('files:recovery-write', file),
-  confirmRecovery: file => ipcRenderer.invoke('files:confirm-recovery', file),
+  confirmRecovery: name => ipcRenderer.invoke('files:confirm-recovery', name),
   status: (name, dirty) => ipcRenderer.send('files:status', name, dirty),
   error: message => ipcRenderer.invoke('files:error', message),
   onCommand: cb => { ipcRenderer.on('files:command', (_event, command) => cb(command)); },

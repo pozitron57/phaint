@@ -84,6 +84,19 @@ export function isLocked(o:Obj):boolean {return o.kind==='vector'&&o.background=
 export function usesMultiply(o:Obj):boolean {
   return o.kind==='stroke'?o.marker===true:(o.kind==='vector'||o.kind==='svg')&&o.multiply===true;
 }
+
+/** Общая рамка выделения или правки без склейки списков и промежуточных рамок на каждый объект. */
+export function objectBounds(...groups: (readonly Obj[])[]): BBox | null {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const group of groups) for (const { bbox } of group) {
+    minX = Math.min(minX, bbox.minX);
+    minY = Math.min(minY, bbox.minY);
+    maxX = Math.max(maxX, bbox.maxX);
+    maxY = Math.max(maxY, bbox.maxY);
+  }
+  return minX === Infinity ? null : { minX, minY, maxX, maxY };
+}
+
 export function makeImage(id: number, z: number, ox: number, oy: number, width: number, height: number, source: string): ImageObj {
   return { ...makeSvg(id,z,ox,oy,width,height,source), kind: 'image' };
 }

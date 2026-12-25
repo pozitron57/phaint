@@ -18,7 +18,8 @@ export interface Platform {
   onAction(cb:(id:string)=>void):void;
   updateShortcuts(keys:Record<string,string[]>):void;
   readClipboardSvg():Promise<string|null>;
-  writeClipboardSvg(svg:string):Promise<void>;
+  /** false — пока готовили SVG, другая команда заняла буфер. */
+  writeClipboardSvg(svg:string):Promise<boolean>;
   clipboardCopy(pending:boolean):void;
   onEdit(cb:(command:'copy'|'paste'|'cut')=>void):void;
   editText(command:'copy'|'paste'|'cut'):void;
@@ -45,7 +46,7 @@ interface NativeApi {
   onAction(cb:(id:string)=>void):void;
   updateShortcuts(keys:Record<string,string[]>):void;
   readClipboardSvg():Promise<string|null>;
-  writeClipboardSvg(svg:string):Promise<void>;
+  writeClipboardSvg(svg:string):Promise<boolean>;
   clipboardCopy(pending:boolean):void;
   onEdit(cb:(command:'copy'|'paste'|'cut')=>void):void;
   editText(command:'copy'|'paste'|'cut'):void;
@@ -109,7 +110,7 @@ export function getPlatform(): Platform {
     native: false,
     appAction:command=>{if(command==='quit'||command==='close')window.close();else if(command==='newWindow')window.open(location.href,'_blank');},onAction:()=>{},updateShortcuts:()=>{},
     readClipboardSvg:async()=>{const text=await navigator.clipboard.readText();return /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(text)?text:null;},
-    writeClipboardSvg:svg=>navigator.clipboard.writeText(svg),
+    writeClipboardSvg:async svg=>{await navigator.clipboard.writeText(svg);return true;},
     clipboardCopy:()=>{},
     copyImageText:async()=>{throw new Error(t('error.ocrPlatform'));},
     onEdit:()=>{},

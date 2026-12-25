@@ -104,4 +104,20 @@ app.history.endGroup(group);await test.idle();
 assert(pixels().every((v,i)=>v===blocked[i]),'блоки и полный массив дают одинаковые пиксели');
 app.undo();await test.idle();app.redo();await test.idle();
 assert(pixels().every((v,i)=>v===redone[i]),'восстановление совпадает с прежним до каждого пикселя');
+
+// Плотная плитка рисуется порциями. Собираем сцену только когда изменяется видимый слой.
+const dense=new app.doc.constructor(),small=new view.constructor();
+dense.replace(Array.from({length:64},(_,i)=>({...originals[0],id:i+1,z:i+1})));
+small.setSize(256,256,1);
+const cache=new tiles.constructor(dense,app.settings.grid);
+dense.onChange(change=>cache.onChange(change));
+cache.switchLevel(small);
+const batch=()=>cache.work(small,0,false);
+const finish=()=>cache.work(small,Infinity,false)&&cache.visibleReady;
+assert(batch()&&cache.pending&&finish(),'без готовой плитки видна каждая порция');
+dense.apply([],[dense.get(1)]);
+assert(!batch()&&cache.pending&&finish(),'пока видна прежняя плитка, промежуточный слой скрыт');
+small.zoomAt(0,0,2);
+cache.switchLevel(small);
+assert(!batch()&&cache.pending&&finish(),'при смене уровня ждём готовую плитку');
 return {ok:true};

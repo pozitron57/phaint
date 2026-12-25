@@ -56,7 +56,9 @@ function microHole(p:number[],limit:(x:number,y:number)=>number,worldScale:numbe
 
 export function contourCurves(loops:Loops,tolerance:number,pts?:Float32Array,compactThin=false,detailLoss=contourDetailLoss(tolerance),shorten=false,inkScale?:number):Curve[][] {
   const limit=widthLimit(pts,tolerance,compactThin,detailLoss);
-  const errorAt=(x:number,y:number)=>Math.min(.005,limit(x,y)*.06);
+  // При разбиении ломаной ограничение 0,005 px часто строже любой
+  // местной толщины. Учитываем его до поиска в R-дереве.
+  const errorAt=(x:number,y:number)=>limit(x,y,.005/.06)*.06;
   const polygons:number[][]=[];
   // При аномальном растяжении или множестве пересечений исходный контур дешевле.
   let remaining=shorten?32768:Infinity;

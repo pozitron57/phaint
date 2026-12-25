@@ -13,16 +13,16 @@ export function curvePoint(c:Curve,t:number):ContourPoint {
 function derivative(c:Curve,t:number):XY {
   const s=1-t;return {x:3*(s*s*(c.p1.x-c.p0.x)+2*s*t*(c.p2.x-c.p1.x)+t*t*(c.p3.x-c.p2.x)),y:3*(s*s*(c.p1.y-c.p0.y)+2*s*t*(c.p2.y-c.p1.y)+t*t*(c.p3.y-c.p2.y))};
 }
-/** Часть кубической кривой, без изменения её формы. */
-export function curvePart(c:Curve,a:number,b:number):Curve {
-  const p0=curvePoint(c,a),p3=curvePoint(c,b),d0=derivative(c,a),d1=derivative(c,b),h=(b-a)/3;
-  return {...c,p0,p1:point(p0.x+h*d0.x,p0.y+h*d0.y),p2:point(p3.x-h*d1.x,p3.y-h*d1.y),p3};
-}
 function parameters(p:ContourPoint[],a:number,b:number):number[] {
   const u=[0];for(let i=a+1;i<=b;i++)u.push(u.at(-1)!+Math.hypot(p[i].x-p[i-1].x,p[i].y-p[i-1].y));
-  const length=u.at(-1)!||1;return u.map(v=>v/length);
+  const length=u.at(-1)!||1;for(let i=1;i<u.length;i++)u[i]/=length;
+  return u;
 }
-function generate(p:ContourPoint[],a:number,b:number,u:number[],t0:XY,t1:XY):Curve {
+function minTolerance(p:ContourPoint[],a:number,b:number):number {
+  let tolerance=Infinity;for(let i=a;i<=b;i++)tolerance=Math.min(tolerance,p[i].tolerance);
+  return tolerance;
+}
+function generate(p:ContourPoint[],a:number,b:number,u:number[],t0:XY,t1:XY,tolerance:number):Curve {
   const p0=p[a],p3=p[b];let aa=0,ab=0,bb=0,ax=0,bx=0;
   for(let i=a;i<=b;i++){
     const t=u[i-a],s=1-t,b1=3*s*s*t,b2=3*s*t*t;
@@ -33,7 +33,6 @@ function generate(p:ContourPoint[],a:number,b:number,u:number[],t0:XY,t1:XY):Cur
   const determinant=aa*bb-ab*ab,length=Math.hypot(p3.x-p0.x,p3.y-p0.y);
   let alpha=determinant?((ax*bb-bx*ab)/determinant):length/3,beta=determinant?((aa*bx-ab*ax)/determinant):length/3;
   if(alpha<length*1e-6||beta<length*1e-6||alpha>length*3||beta>length*3)alpha=beta=length/3;
-  let tolerance=Infinity;for(let i=a;i<=b;i++)tolerance=Math.min(tolerance,p[i].tolerance);
   return {p0,p1:point(p0.x+t0.x*alpha,p0.y+t0.y*alpha),p2:point(p3.x-t1.x*beta,p3.y-t1.y*beta),p3,line:false,tolerance};
 }
 function quadratic(c:Curve,p:ContourPoint[],a:number,b:number,u:number[]):Curve {
@@ -43,18 +42,26 @@ function quadratic(c:Curve,p:ContourPoint[],a:number,b:number,u:number[]):Curve 
     xx+=k*(p[i].x-s*s*c.p0.x-t*t*c.p3.x);yy+=k*(p[i].y-s*s*c.p0.y-t*t*c.p3.y);
   }
   const q=weight?point(xx/weight,yy/weight):mix(c.p0,c.p3,.5);
-  return {...c,p1:mix(c.p0,q,2/3),p2:mix(c.p3,q,2/3),quadratic:q};
+  return {...c,line:false,p1:mix(c.p0,q,2/3),p2:mix(c.p3,q,2/3),quadratic:q};
 }
 /** Сопоставление целых дуг, а не только отсчётов: каждый участок остаётся в своей трубке. */
 function error(c:Curve,p:ContourPoint[],a:number,b:number,u:number[],stopAbove=Infinity):{ratio:number;split:number} {
   let ratio=0,split=(a+b)>>1;
+  // Соседние дуги делят точку и производную. Переносим расстояние до узла,
+  // но делим его на допуск заново: у следующего участка он может быть другим.
+  let p0=c.p0,d0=derivative(c,0),startError=0;
   for(let i=a;i<b;i++){
-    const part=curvePart(c,u[i-a],u[i+1-a]),start=p[i],end=p[i+1],limit=Math.min(start.tolerance,end.tolerance)*.72;
-    const source=[start,mix(start,end,1/3),mix(start,end,2/3),end],target=[part.p0,part.p1,part.p2,part.p3];
-    for(let k=0;k<4;k++){
-      const r=Math.hypot(source[k].x-target[k].x,source[k].y-target[k].y)/Math.max(1e-12,limit);
-      if(r>ratio){ratio=r;split=Math.max(a+1,Math.min(b-1,i+(k>1?1:0)));if(ratio>stopAbove)return {ratio,split};}
-    }
+    const start=p[i],end=p[i+1],limit=Math.max(1e-12,Math.min(start.tolerance,end.tolerance)*.72);
+    const t=u[i+1-a],p3=curvePoint(c,t),d1=derivative(c,t),h=(t-u[i-a])/3;
+    // Внутренние контрольные точки участка Безье — p0+h·d0 и p3−h·d1.
+    const q1=mix(start,end,1/3),q2=mix(start,end,2/3);
+    const endError=Math.hypot(end.x-p3.x,end.y-p3.y);
+    const left=Math.max(startError,Math.hypot(q1.x-(p0.x+h*d0.x),q1.y-(p0.y+h*d0.y)))/limit;
+    const right=Math.max(endError,Math.hypot(q2.x-(p3.x-h*d1.x),q2.y-(p3.y-h*d1.y)))/limit;
+    if(left>ratio){ratio=left;split=Math.max(a+1,i);}
+    if(right>ratio){ratio=right;split=Math.min(b-1,i+1);}
+    if(ratio>stopAbove)return {ratio,split};
+    p0=p3;d0=d1;startError=endError;
   }
   return {ratio,split};
 }
@@ -87,8 +94,7 @@ function straight(p0:ContourPoint,p3:ContourPoint,tolerance:number):Curve {
 
 function candidate(p:ContourPoint[],a:number,b:number,maxDegree:number,iterations:number):Curve|undefined {
   const p0=p[a],p3=p[b],dx=p3.x-p0.x,dy=p3.y-p0.y,length2=dx*dx+dy*dy;
-  let tolerance=Infinity;
-  for(let i=a;i<=b;i++)tolerance=Math.min(tolerance,p[i].tolerance);
+  const tolerance=minTolerance(p,a,b);
   const line=straight(p0,p3,tolerance);
   // Для прямой достаточно ортогональных проекций в порядке обхода.
   if(length2>0){
@@ -163,18 +169,22 @@ function fitClosed(points:ContourPoint[],shorten:boolean):Curve[] {
     return corners.has(at)?(outgoing?b:a):unit(a.x+b.x,a.y+b.y);
   };
   const result:Curve[]=[],knots:number[]=[];
+  const accept=(curve:Curve,a:number)=>{result.push(curve);if(shorten)knots.push(a);};
   const fit=(a:number,b:number,depth=0):void=>{
-    let u=parameters(p,a,b),curve=generate(p,a,b,u,tangent(a,true),tangent(b,false));
-    const line=straight(p[a],p[b],curve.tolerance);
-    if(b===a+1||error(line,p,a,b,u).ratio<=1){result.push(line);if(shorten)knots.push(a);return;}
+    const tolerance=minTolerance(p,a,b),line=straight(p[a],p[b],tolerance);
+    if(b===a+1)return accept(line,a);
+    let u=parameters(p,a,b);
+    if(error(line,p,a,b,u,1).ratio<=1)return accept(line,a);
     // Квадратичная Безье короче в SVG; допустима лишь с той же проверкой всей дуги.
-    const q=quadratic(curve,p,a,b,u);if(error(q,p,a,b,u).ratio<=1){result.push(q);if(shorten)knots.push(a);return;}
-    let failure=error(curve,p,a,b,u);
+    const q=quadratic(line,p,a,b,u);
+    if(error(q,p,a,b,u,1).ratio<=1)return accept(q,a);
+    const t0=tangent(a,true),t1=tangent(b,false);
+    let curve=generate(p,a,b,u,t0,t1,tolerance),failure=error(curve,p,a,b,u);
     for(let i=0;i<3&&failure.ratio>1&&failure.ratio<16;i++){
       const next=reparameterize(curve,p,a,b,u);if(!next)break;
-      u=next;curve=generate(p,a,b,u,tangent(a,true),tangent(b,false));failure=error(curve,p,a,b,u);
+      u=next;curve=generate(p,a,b,u,t0,t1,tolerance);failure=error(curve,p,a,b,u);
     }
-    if(failure.ratio<=1){result.push(curve);if(shorten)knots.push(a);return;}
+    if(failure.ratio<=1)return accept(curve,a);
     const split=depth<24?failure.split:(a+b)>>1;fit(a,split,depth+1);fit(split,b,depth+1);
   };
   const indices=[...breaks].sort((a,b)=>a-b),short:Curve[]=[];

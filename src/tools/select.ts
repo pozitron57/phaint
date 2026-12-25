@@ -97,7 +97,7 @@ export class SelectTool implements Tool {
     const o=objects.length===1?objects[0]:null;
     this.app.renderer.prepareEdit(o?.kind==='stroke'&&o.shape&&!o.marker?o:null);
     this.app.renderer.setLive(objects.length||this.mode==='box'?this.draw:null);this.app.toolbar.update();
-    this.app.panels.brush.sync();
+    this.app.panels.brush.selectionChanged();
   }
   changed(change:DocChange):void {
     if(this.applyingPose||this.replacing==='selection'&&!this.transformPreview)return;
@@ -620,9 +620,10 @@ export class SelectTool implements Tool {
     }
     if(this.mode==='box'){
       const b={minX:Math.min(this.start.x,this.last.x),minY:Math.min(this.start.y,this.last.y),maxX:Math.max(this.start.x,this.last.x),maxY:Math.max(this.start.y,this.last.y)};
+      const {view}=this.app, matrix=view.matrix(), d=view.dpr;
       const found=enclosedObjects(this.app.doc.values(),o=>{
-        const r=this.screenBox([o])!;
-        return r.minX>=b.minX&&r.maxX<=b.maxX&&r.minY>=b.minY&&r.maxY<=b.maxY;
+        const r=matBBox(matrix,o.bbox);
+        return r.minX/d>=b.minX&&r.maxX/d<=b.maxX&&r.minY/d>=b.minY&&r.maxY/d<=b.maxY;
       });
       let next=found;
       if(this.modifySelection){

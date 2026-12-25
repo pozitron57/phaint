@@ -34,14 +34,19 @@ const SUB_ANGLE = 0.25;
 const MAX_SUB = 8;
 const MIN_W = PEN_MIN;
 
+// Направления радиусов одинаковы у всех дисков и круглых торцов.
+const discAngles = Array.from({length: DISC_N}, (_, k) => (-2 * Math.PI * k) / DISC_N);
+const discX = discAngles.map(Math.cos), discY = discAngles.map(Math.sin);
+const capAngles = Array.from({length: CAP_SEGS}, (_, j) => (j * Math.PI) / CAP_SEGS);
+const capX = capAngles.map(Math.cos), capY = capAngles.map(Math.sin);
+
 /** Круг радиуса r как петля. Обход в ту же сторону, что и у ленты. */
 export function discLoop(cx: number, cy: number, r: number): Float32Array {
   const out = new Float32Array(DISC_N * 2);
   const R = r * DISC_COMP;
   for (let k = 0; k < DISC_N; k++) {
-    const a = (-2 * Math.PI * k) / DISC_N;
-    out[2 * k] = cx + R * Math.cos(a);
-    out[2 * k + 1] = cy + R * Math.sin(a);
+    out[2 * k] = cx + R * discX[k];
+    out[2 * k + 1] = cy + R * discY[k];
   }
   return out;
 }
@@ -108,7 +113,7 @@ function outline(pts: ArrayLike<number>, n: number, drawPiece: typeof piece, sta
     loops.push(discLoop(pts[0], pts[1], w / 2));
     return loops;
   }
-  const { dx, dy } = dir;
+  const { dx, dy, len } = dir;
 
   // Угол поворота в каждой внутренней точке.
   const turn = new Float64Array(n);
@@ -119,11 +124,14 @@ function outline(pts: ArrayLike<number>, n: number, drawPiece: typeof piece, sta
   let start = 0;
   for (let i = 1; i < m; i++) {
     if (turn[i] > SHARP) {
-      drawPiece(loops, densify(pts, start, i, turn), start===0 ? startCap : true);
+      drawPiece(loops, densify(pts, start, i, turn, len), start===0 ? startCap : true);
       start = i;
     }
   }
-  drawPiece(loops, densify(pts, start, m, turn), start===0 ? startCap : true, endCap);
+  const d = densify(pts, start, m, turn, len);
+  // Без разрывов и добавочных точек у ленты остаются исходные направления.
+  const unchanged = start === 0 && d.length === 3 * n;
+  drawPiece(loops, d, start===0 ? startCap : true, endCap, unchanged ? dir : undefined);
   return loops;
 }
 
@@ -162,7 +170,7 @@ function directions(pts: ArrayLike<number>, n: number): { dx: Float64Array; dy: 
  * Точки куска a..b исходной линии, уплотнённые на поворотах гладкой кривой через исходные точки.
  * Возвращает тройки x, y, w.
  */
-function densify(pts: ArrayLike<number>, a: number, b: number, turn: Float64Array): number[] {
+function densify(pts: ArrayLike<number>, a: number, b: number, turn: Float64Array, len: Float64Array): number[] {
   const out: number[] = [];
   const px = (i: number): number => (i < a ? 2 * pts[3 * a] - pts[3 * a + 3] : i > b ? 2 * pts[3 * b] - pts[3 * b - 3] : pts[3 * i]);
   const py = (i: number): number => (i < a ? 2 * pts[3 * a + 1] - pts[3 * a + 4] : i > b ? 2 * pts[3 * b + 1] - pts[3 * b - 2] : pts[3 * i + 1]);
@@ -183,9 +191,10 @@ function densify(pts: ArrayLike<number>, a: number, b: number, turn: Float64Arra
     const y2 = pts[3 * i + 4];
     const x3 = px(i + 2);
     const y3 = py(i + 2);
-    const k01 = Math.max(1e-4, Math.sqrt(Math.hypot(x1 - x0, y1 - y0)));
-    const k12 = Math.max(1e-4, Math.sqrt(Math.hypot(x2 - x1, y2 - y1)));
-    const k23 = Math.max(1e-4, Math.sqrt(Math.hypot(x3 - x2, y3 - y2)));
+    // Только для отражённых точек на краях ещё нет рассчитанной длины.
+    const k01 = Math.max(1e-4, Math.sqrt(i === a ? Math.hypot(x1 - x0, y1 - y0) : len[i - 1]));
+    const k12 = Math.max(1e-4, Math.sqrt(len[i]));
+    const k23 = Math.max(1e-4, Math.sqrt(i + 1 === b ? Math.hypot(x3 - x2, y3 - y2) : len[i + 1]));
     const t1 = k01;
     const t2 = t1 + k12;
     const t3 = t2 + k23;
@@ -307,9 +316,8 @@ function cutNormal(cap:StrokeCap,tx:number,ty:number):Pt|undefined {
 }
 
 /** Лента и, если нужно, диски для одного куска линии (тройки x, y, w; не меньше двух точек). */
-function piece(loops: Loops, d: number[], start:StrokeCap=true, end:StrokeCap=true): void {
+function piece(loops: Loops, d: number[], start:StrokeCap=true, end:StrokeCap=true, dir = directions(d, d.length / 3)): void {
   const cnt = d.length / 3;
-  const dir = directions(d, cnt);
   if (!dir) {
     loops.push(discLoop(d[0], d[1], Math.max(d[2], MIN_W) / 2));
     return;
@@ -379,9 +387,7 @@ function cap(out: Float32Array, at: number, cx: number, cy: number, r: number, f
   const R = r * CAP_COMP;
   // Нормаль «слева» от направления: (-fy, fx).
   for (let j = 1; j < CAP_SEGS; j++) {
-    const phi = (j * Math.PI) / CAP_SEGS;
-    const c = Math.cos(phi);
-    const s = Math.sin(phi);
+    const c = capX[j], s = capY[j];
     out[at++] = cx + (-fy * c + fx * s) * R;
     out[at++] = cy + (fx * c + fy * s) * R;
   }

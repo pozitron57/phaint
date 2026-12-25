@@ -84,8 +84,18 @@ drawing.querySelector('[data-phaint-layer="grid"]')?.remove();
 assert(!drawing.querySelector('metadata,clipPath')&&drawing.querySelectorAll('path').length===1&&(drawing.querySelector('path').getAttribute('d').match(/[Mm]/g)||[]).length>2,'точечная стрелка целиком, без обрезки и metadata');
 const data=await app.files.worker.run('native',await app.files.worker.run('svg',app.files.selectionSnapshot([arrow])));
 assert(data.objects.length===1&&data.objects[0].dash.dots&&!data.objects[0].clip,'внутренняя копия выделения хранит параметры точечной стрелки');
-// Вставка между документами и точное положение при повороте вида.
+// Старая вставка после смены документа не должна запрашивать растр для нового холста.
+const delayed=Promise.withResolvers(),readSvg=app.platform.readClipboardSvg;
+let imageRequested=false;
+app.platform.readClipboardSvg=()=>delayed.promise;
+app.platform.clipboardImage=async()=>{imageRequested=true;return null;};
+const stalePaste=app.clipboard.paste();
+assert(app.clipboard.busy,'чтение буфера началось до смены документа');
 await choose({unsaved:['discard']});assert(await app.files.newDocument(),'новый документ');
+delayed.resolve(null);await stalePaste;
+app.platform.readClipboardSvg=readSvg;app.platform.clipboardImage=clipboard;
+assert(!imageRequested&&app.doc.size===0,'старый Cmd+V не переносится в новый документ');
+// Вставка между документами и точное положение при повороте вида.
 app.view.restore({x:0,y:0,scale:1.3,rotSteps:2});app.input.position={x:240,y:160};
 await native.testFiles('edit',{name:'paste'});await wait(()=>app.doc.size===count);await test.idle();
 const corners=app.selection.objects.flatMap(o=>[[o.bbox.minX,o.bbox.minY],[o.bbox.maxX,o.bbox.minY],[o.bbox.maxX,o.bbox.maxY],[o.bbox.minX,o.bbox.maxY]].map(([x,y])=>app.view.toScreen(x,y)));

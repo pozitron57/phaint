@@ -1,7 +1,9 @@
 // Тесты вида: преобразования мир ↔ экран, масштаб вокруг точки, поворот.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Viewport } from '../src/view/viewport.ts';
+import { Doc } from '../src/core/doc.ts';
+import { TileCache } from '../src/view/tiles.ts';
+import { ROT_STEPS, Viewport } from '../src/view/viewport.ts';
 
 function view(): Viewport {
   const v = new Viewport();
@@ -74,4 +76,34 @@ test('вид: видимая область', () => {
   near(b.minX, 0, 1e-9, 'minX');
   near(b.maxX, 1000, 1e-9, 'maxX');
   near(b.maxY, 600, 1e-9, 'maxY');
+});
+
+test('щипок: при любом повороте готовим только плитки, попавшие на экран', () => {
+  const v = new Viewport();
+  v.setSize(2560, 1640, 2);
+  for (let rotSteps = 0; rotSteps < ROT_STEPS; rotSteps++) {
+    for (const [scale, count] of [[.75, 8 * 6], [1.2, 6 * 4]]) {
+      v.restore({ x: 0, y: 0, scale: 1, rotSteps });
+      const tiles = new TileCache(new Doc(), { enabled: true, step: 24 });
+      tiles.switchLevel(v);
+      v.zoomAt(640, 410, scale);
+      assert.equal(tiles.fit(v), 1);
+      tiles.work(v, Infinity, false);
+      assert.equal(tiles.stats().ready, count, `поворот ${v.angle}°, масштаб ${scale}`);
+    }
+  }
+});
+
+test('щипок: край окна на границе плитки и сдвиг на один пиксель', () => {
+  const v = new Viewport();
+  v.setSize(1536, 768, 1);
+  v.restore({ x: 0, y: 0, scale: 1, rotSteps: 2 });
+  const tiles = new TileCache(new Doc(), { enabled: true, step: 24 });
+  tiles.switchLevel(v);
+  v.zoomAt(768, 384, .75);
+  tiles.work(v, Infinity, false);
+  assert.equal(tiles.stats().ready, 4 * 2);
+  v.panBy(1, -1);
+  tiles.work(v, Infinity, false);
+  assert.equal(tiles.stats().ready, 5 * 3);
 });

@@ -166,9 +166,11 @@ for(const [i,o] of [marker,dash,line].entries()){
 assert(app.doc.get(marker.id).opacity===.42,'Восстановление ширины не отменило прозрачность');
 drag(relative(),125);
 const beforeMove=app.selection.objects;
+app.closePanels();
 test.key('ArrowRight');app.selection.finishNudge();
+test.key('KeyB');
 const moved=app.selection.objects;
-assert(relative().value==='125'&&moved[0].ox!==beforeMove[0].ox,'Перенос сохраняет масштаб');
+assert(relative().value==='125'&&moved[0].ox!==beforeMove[0].ox,'Перенос при закрытой панели сохраняет масштаб');
 drag(relative(),125,100);
 assert(app.selection.objects.every((o,i)=>o.ox===moved[i].ox),'Возврат к 100 % не перемещает выделение');
 drag(relative(),125);

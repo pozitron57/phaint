@@ -64,6 +64,20 @@ test('тонкий кончик защищён локально, толстая 
   bothWays(reference(loops),samples(curves),p=>limit(p.x,p.y)+.004);
   assert.ok(curvesSvg(curves[0],0)!.includes('.'),'округление до целых не разрушает тонкие места');
 });
+test('верхняя граница допуска учитывает и толщину в месте запроса, и точность разбиения',()=>{
+  const cap=.005/.06;
+  const axis=(start:number,end:number)=>Float32Array.from(Array.from({length:41},(_,i)=>[i,0,start+(end-start)*i/40]).flat());
+  for(const pts of [undefined,Float32Array.of(0,0,.5),axis(.5,.5),axis(2,4),axis(1,3),axis(.25,2)]){
+    const limit=widthLimit(pts,.12);
+    for(const x of [0,10,20,30,40])for(const ceiling of [.01,cap,1]){
+      assert.equal(limit(x,0,ceiling),Math.min(ceiling,limit(x,0)));
+    }
+  }
+  const variable=widthLimit(axis(.25,2),.12);
+  assert.equal(variable(0,0,cap),.025);
+  assert.equal(variable(40,0,cap),cap);
+  assert.equal(variable(40,0),.12);
+});
 test('усиленное сжатие удваивает местный допуск, сохраняя защиту тонкого кончика',()=>{
   const pts=Float32Array.from(Array.from({length:61},(_,i)=>[i*3,Math.sin(i/8)*12,i<45?10:10-(i-45)*9.85/15]).flat()),stroke=makeStroke(1,1,0,0,pts,'#000');
   const limit=widthLimit(pts,3,true),curves=contourCurves(strokeLoops(stroke),3,pts,true);

@@ -13,7 +13,7 @@ import type { GridSettings } from '../core/settings.ts';
 import { drawBackground } from './grid.ts';
 import type { Doc, DocChange } from '../core/doc.ts';
 import { bboxIntersects, bboxPad, bboxUnion, type BBox, type Mat, matBBox, matInvert, matMul } from '../core/geom.ts';
-import { usesMultiply, type Obj } from '../core/types.ts';
+import { objectBounds, usesMultiply, type Obj } from '../core/types.ts';
 import { drawObj } from './draw.ts';
 import { TileOverlay } from './tile-overlay.ts';
 import type { Viewport } from './viewport.ts';
@@ -25,7 +25,6 @@ const KEEP = 2;
 const POOL_MAX = 24;
 /** Во сколько раз можно растянуть или сжать уровень во время жеста, прежде чем заводить новый. */
 const STRETCH = 1.5;
-const IDENTITY: Mat = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
 interface Tile {
   i: number;
@@ -198,17 +197,15 @@ export class TileCache {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = this.quality;
     const old = this.old;
-    const exact = this.fit(v) === 0;
-    const [i0, i1, j0, j1] = this.range(cur, v, exact);
-    // Пространство плиток уровня → устройство. При точном совпадении это чистый целый сдвиг.
-    const M = exact ? IDENTITY : matMul(v.linear(), cur.Dinv);
+    const stretch = v.scale / cur.scale;
+    const [i0, i1, j0, j1] = this.range(v, stretch);
     const tx = v.tx;
     const ty = v.ty;
 
     if (old) {
       // Под ещё не готовыми плитками показываем запасной уровень.
       ctx.save();
-      ctx.setTransform(M.a, M.b, M.c, M.d, tx, ty);
+      ctx.setTransform(stretch, 0, 0, stretch, tx, ty);
       ctx.beginPath();
       let holes = false;
       for (let j = j0; j <= j1; j++) {
@@ -226,9 +223,9 @@ export class TileCache {
       ctx.restore();
     }
 
-    ctx.setTransform(M.a, M.b, M.c, M.d, tx, ty);
+    ctx.setTransform(stretch, 0, 0, stretch, tx, ty);
     // При растяжении — небольшое перекрытие, чтобы между плитками не было щелей.
-    const size = exact ? TILE : TILE + 0.75 / Math.sqrt(Math.abs(M.a * M.d - M.b * M.c));
+    const size = stretch === 1 ? TILE : TILE + 0.75 / stretch;
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const t = cur.tiles.get(key(i, j));
@@ -252,7 +249,7 @@ export class TileCache {
       this.pending = false;
       return false;
     }
-    const [i0, i1, j0, j1] = this.range(cur, v, fit === 0);
+    const [i0, i1, j0, j1] = this.range(v, v.scale / cur.scale);
     const m = prefetch ? MARGIN : 0;
     const cx = (i0 + i1) / 2;
     const cy = (j0 + j1) / 2;
@@ -351,6 +348,7 @@ export class TileCache {
       for(const level of [this.cur,this.old])if(level)this.replaceEdited(level,removed,added);
       this.pending=true;return;
     }
+    let bounds: BBox | null = null;
     for (const level of [this.cur, this.old]) {
       if (!level) continue;
       if (c.top) {
@@ -363,7 +361,7 @@ export class TileCache {
           continue;
         }
         if(c.removed.length+c.added.length>256){
-          const bounds=[...c.removed,...c.added].reduce((b,o)=>bboxUnion(b,o.bbox),(c.removed[0]??c.added[0]).bbox);
+          bounds ??= objectBounds(c.removed, c.added)!;
           this.invalidate(level,bounds,isCur);
         }else{
           for (const o of c.removed) this.invalidate(level, o.bbox, isCur);
@@ -400,18 +398,17 @@ export class TileCache {
     return { tiles: this.cur?.tiles.size ?? 0, ready, canvases };
   }
 
-  /** Плитки уровня, покрывающие видимую область: [i0, i1, j0, j1]. */
-  private range(level: Level, v: Viewport, exact: boolean): [number, number, number, number] {
-    if (exact) {
-      const tx = v.tx;
-      const ty = v.ty;
-      return [Math.floor(-tx / TILE), Math.floor((v.width - 1 - tx) / TILE), Math.floor(-ty / TILE), Math.floor((v.height - 1 - ty) / TILE)];
-    }
-    const b = matBBox(level.D, v.worldBounds());
-    return [Math.floor(b.minX / TILE), Math.floor(b.maxX / TILE), Math.floor(b.minY / TILE), Math.floor(b.maxY / TILE)];
+  /** Поворот и dpr текущего уровня уже совпадают с видом. Двойной переход через
+   * мировую рамку при 45° захватил бы целые ряды плиток за экраном. */
+  private range(v: Viewport, stretch: number): [number, number, number, number] {
+    const size = TILE * stretch, tx = v.tx, ty = v.ty;
+    return [
+      Math.floor(-tx / size), Math.ceil((v.width - tx) / size) - 1,
+      Math.floor(-ty / size), Math.ceil((v.height - ty) / size) - 1,
+    ];
   }
 
-  /** Возвращает true, если в плитке что-то нарисовали или она стала готовой. */
+  /** Возвращает true, если изменилась видимая часть плитки. */
   private renderTile(level: Level, t: Tile, deadline: number): boolean {
     if(t.editing&&(!t.baseReady||!t.canonical))return this.renderEdited(level,t,deadline);
     if(t.region&&t.front)return this.renderRegion(level,t,deadline);
@@ -455,7 +452,9 @@ export class TileCache {
       t.queue = null;
       t.ready = true;t.canonical=false;t.approximate=false;
     }
-    return true;
+    // Пока compose показывает front или запасной уровень, промежуточные
+    // порции back не требуют заново собирать всю сцену с сеткой.
+    return t.ready || (!t.front && !this.old);
   }
 
   /** Новый объект поверх всех: дорисовать на готовых плитках, не перерисовывая их. */

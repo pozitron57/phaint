@@ -50,6 +50,19 @@ test('ластик: несколько пересечений петли ост�
   near(parts[1][0],56); near(parts[1].at(-3)!,56);
 });
 
+test('ластик: поздний разрез сохраняет точки до него и убирает дубли на стыках',()=>{
+  const pts=Float32Array.of(0,0,1, 10,0,2, 10,0,2, 20,0,3, 30,0,4, 30,50,4);
+  const original=makeStroke(1,1,0,0,pts,'#246');
+  const miss={x:10,y:25},hit={x:30,y:25};
+  for(const o of [original,{...original,nibAngle:Math.PI/2,nibAspect:.5}]){
+    assert.equal(eraseStroke(o,miss,miss,3),null);
+    assert.deepEqual(eraseStroke(o,hit,hit,3),[
+      Float32Array.of(0,0,1, 10,0,2, 20,0,3, 30,0,4, 30,20,4),
+      Float32Array.of(30,30,4, 30,50,4),
+    ]);
+  }
+});
+
 test('перо: ластик проверяет эллиптический отпечаток, включая косой край', () => {
   const nibAngle = .64, c = Math.cos(nibAngle), s = Math.sin(nibAngle);
   const dot = {...makeStroke(1,1,100,-80,Float32Array.of(0,0,20),'#246'), nibAngle};

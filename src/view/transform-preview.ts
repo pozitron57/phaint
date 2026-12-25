@@ -1,8 +1,8 @@
 // Предпросмотр переноса, размера и поворота в X. Кэшируем соседние объекты одного слоя,
 // чтобы каждый кадр сразу показывал новое положение всего выделения.
 import type { Doc } from '../core/doc.ts';
-import { bboxIntersects, bboxPad, bboxUnion, matBBox, matInvert, matMul, type BBox, type Mat } from '../core/geom.ts';
-import { usesMultiply, type Obj } from '../core/types.ts';
+import { bboxIntersects, bboxPad, matBBox, matInvert, matMul, type BBox, type Mat } from '../core/geom.ts';
+import { objectBounds, usesMultiply, type Obj } from '../core/types.ts';
 import type { GridSettings } from '../core/settings.ts';
 import { transformObject } from '../core/transform.ts';
 import { drawObj } from './draw.ts';
@@ -66,7 +66,7 @@ export class TransformPreview {
     const coverage={minX:source.minX-mx,minY:source.minY-my,maxX:source.maxX+mx,maxY:source.maxY+my};
     this.fixedCoverage=bboxPad(visible,192/(this.view.scale*this.view.dpr));
     const fixed=this.doc.query(this.fixedCoverage).filter(o=>!this.ids.has(o.id));
-    this.fixedBounds=fixed.length?fixed.reduce((b,o)=>bboxUnion(b,o.bbox),fixed[0].bbox):null;
+    this.fixedBounds=objectBounds(fixed);
     const moving=this.originals.filter(o=>this.resizing&&o.kind==='stroke'&&!o.marker||bboxIntersects(o.bbox,coverage));
     this.separate=!this.resizing&&this.bulkWidth===undefined&&!!this.fixedBounds&&!bboxIntersects(this.fixedBounds,matBBox(this.matrix,this.bounds));
     // Раздвижение вниз часто оставляет две непересекающиеся области даже при чередующихся z.
@@ -92,7 +92,7 @@ export class TransformPreview {
       const direct=layer.objects.length===1&&(first.kind==='image'||first.kind==='stroke')&&!first.erasures?.length;
       if(layer.space==='reshaped'||usesMultiply(first)||direct)continue;
       const moving=layer.space==='moving',target=moving?density:this.view.scale*this.view.dpr;
-      const bounds=bboxPad(layer.objects.map(o=>o.bbox).reduce(bboxUnion),2/target);
+      const bounds=bboxPad(objectBounds(layer.objects)!,2/target);
       const box=intersect(bounds,moving?coverage:this.fixedCoverage);
       const w=box.maxX-box.minX,h=box.maxY-box.minY;
       if(w<=0||h<=0||remaining<=0)continue;
@@ -170,7 +170,7 @@ export class TransformPreview {
   draw(ctx:CanvasRenderingContext2D,tiles:TileCache,grid:GridSettings,redraw?:()=>void):void {
     // Быстрое нажатие стрелки заканчивается до первого кадра. Для него снимок не нужен.
     this.ids??=new Set(this.originals.map(o=>o.id));
-    this.bounds??=this.originals.map(o=>o.bbox).reduce(bboxUnion);
+    this.bounds??=objectBounds(this.originals)!;
     const fixed=this.view.matrix(),moving=matMul(fixed,this.matrix),visible=this.view.worldBounds();
     const source=matBBox(matInvert(moving),{minX:0,minY:0,maxX:this.view.width,maxY:this.view.height});
     const density=Math.max(Math.hypot(moving.a,moving.b),Math.hypot(moving.c,moving.d));

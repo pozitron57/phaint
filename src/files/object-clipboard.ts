@@ -26,7 +26,7 @@ export class ObjectClipboard {
       }
       const data=this.app.files.selectionSnapshot(objects);data.grid={...data.grid,save:false};
       const svg=await this.app.files.worker.run<string>('svg',data);
-      await this.app.platform.writeClipboardSvg(svg);
+      if(!await this.app.platform.writeClipboardSvg(svg))return;
       if(cut&&this.app.files.generation===generation){
         // За время записи в буфер объект мог измениться; новые версии не удаляем.
         const removed=objects.filter(o=>this.app.doc.get(o.id)===o);
@@ -38,17 +38,20 @@ export class ObjectClipboard {
   async paste():Promise<void>{
     if(this.app.input.blocked||this.app.files.busy)return;
     const {app}=this,generation=app.files.generation,pos=app.input.position;
+    const stale=()=>generation!==app.files.generation||app.input.blocked;
     const target=app.view.toWorld(pos?.x??app.view.width/app.view.dpr/2,pos?.y??app.view.height/app.view.dpr/2);
     if(this.copying)await this.copying;
-    if(this.busy||app.input.blocked||app.files.busy||generation!==app.files.generation)return;
+    if(this.busy||app.files.busy||stale())return;
     app.input.finishCurrent();this.busy=true;
     try{
       const svg=await app.platform.readClipboardSvg();
+      // Пока соседнее окно готовило копию, здесь могли открыть другой файл.
+      if(stale())return;
       if(!svg){await app.pasteImage('free');return;}
       const data=await openSvg(svg,app.files.worker,app.settings.grid,app.view.width/app.view.dpr,app.view.height/app.view.dpr,{fitToWidth:false});
-      if(!data.objects.length)return;
+      if(!data.objects.length||stale())return;
       await prepareObjects(data.objects);
-      if(generation!==app.files.generation||app.input.blocked)return;
+      if(stale())return;
       const matrix=app.view.matrix(),screen=data.objects.map(o=>matBBox(matrix,o.bbox)).reduce(bboxUnion);
       const anchor=app.view.toWorld(screen.minX/app.view.dpr,screen.minY/app.view.dpr),dx=target.x-anchor.x,dy=target.y-anchor.y;
       let z=app.doc.topZ();

@@ -11,15 +11,42 @@ export interface Edit {
   readonly removed: readonly Obj[];
 }
 
-interface Entry { edit: Edit; before: number; after: number; group?: object; redoBefore?: Entry[] }
+interface Entry { edit: Edit | GroupEdit; before: number; after: number; group?: object; redoBefore?: Entry[] }
 
-/** Последовательные правки: промежуточные фрагменты не попадают в итоговую отмену. */
-function combine(first: Edit, next: Edit): Edit {
-  const added = new Map(first.added.map(o => [o.id, o]));
-  const removed = new Map(first.removed.map(o => [o.id, o]));
-  for (const o of next.removed) if (!added.delete(o.id)) removed.set(o.id, o);
-  for (const o of next.added) added.set(o.id, o);
-  return { added: [...added.values()], removed: [...removed.values()] };
+/** Внутри жеста обновляем только затронутые объекты. Иначе каждый новый
+ * разрез ластика заново перебирает все фрагменты с начала прохода. */
+class GroupEdit {
+  private added = new Map<number, Obj>();
+  private removed = new Map<number, Obj>();
+
+  /** Приближённый размер двух временных таблиц без самих объектов. */
+  get tableBytes(): number {
+    return 2 * 128 + (this.added.size + this.removed.size) * 32;
+  }
+
+  append(edit: Edit, memory: HistoryMemory): void {
+    // Сначала удерживаем новые версии: они могут делить данные со старыми.
+    for (const o of edit.added) memory.retain(o);
+    for (const o of edit.removed) {
+      const intermediate = this.added.get(o.id);
+      if (intermediate) {
+        this.added.delete(o.id);
+        memory.release(intermediate);
+      } else {
+        this.removed.set(o.id, o);
+        memory.retain(o);
+      }
+    }
+    for (const o of edit.added) this.added.set(o.id, o);
+  }
+
+  finish(memory: HistoryMemory): Edit {
+    const edit = { added: [...this.added.values()], removed: [...this.removed.values()] };
+    memory.retain(edit);
+    for (const o of edit.added) memory.release(o);
+    for (const o of edit.removed) memory.release(o);
+    return edit;
+  }
 }
 
 export class History {
@@ -30,7 +57,10 @@ export class History {
   private memory = new HistoryMemory();
   readonly maxBytes: number;
   onTrim?: (oversized: boolean) => void;
-  get bytes(): number { return this.memory.bytes; }
+  get bytes(): number {
+    const edit = this.done.at(-1)?.edit;
+    return this.memory.bytes + (edit instanceof GroupEdit ? edit.tableBytes : 0);
+  }
   /** Идентификатор состояния: отмена к сохранённому состоянию снимает признак изменений. */
   state = 0;
 
@@ -53,27 +83,43 @@ export class History {
     const previous = this.done.at(-1);
     if (previous?.group && previous.group !== group) this.endGroup(previous.group);
     const last = this.done.at(-1);
-    const entry: Entry = group && last?.group === group ? last
-      : { edit, before: this.state, after: this.state, group, redoBefore: group ? [...this.undone] : undefined };
-    if (entry === last) {
-      const next = combine(entry.edit, edit);
-      this.memory.retain(next); this.memory.release(entry.edit); entry.edit = next;
+    let entry: Entry;
+    if (group && last?.group === group) {
+      entry = last;
+      // Для одиночной правки, даже при сдвиге всего рисунка, таблицы не нужны.
+      if (!(entry.edit instanceof GroupEdit)) {
+        const changes = new GroupEdit();
+        changes.append(entry.edit, this.memory);
+        this.memory.release(entry.edit);
+        entry.edit = changes;
+      }
+      entry.edit.append(edit, this.memory);
     } else {
+      entry = { edit, before: this.state, after: this.state, group, redoBefore: group ? this.undone : undefined };
       this.done.push(entry); this.memory.retain(edit);
-      if (!group) for (const old of this.undone) this.memory.release(old.edit);
+      if (group) this.undone = [];
+      else {
+        for (const old of this.undone) this.memory.release(old.edit);
+        this.undone.length = 0;
+      }
     }
     entry.after = ++this.sequence;
     this.state = entry.after;
-    this.undone.length = 0;
     // Незавершённый жест и прежний Redo временно удерживаются для точного Esc.
     if (!group) this.trim();
     this.doc.apply(edit.added, edit.removed, priority);
+  }
+
+  private snapshot(entry: Entry): Edit {
+    if (entry.edit instanceof GroupEdit) entry.edit = entry.edit.finish(this.memory);
+    return entry.edit;
   }
 
   /** Один проход ластика — одна отмена, даже если он менял документ во многих кадрах. */
   endGroup(group: object): void {
     const entry = this.done.at(-1);
     if (entry?.group === group) {
+      this.snapshot(entry);
       for (const old of entry.redoBefore ?? []) this.memory.release(old.edit);
       delete entry.group; delete entry.redoBefore; this.trim();
     }
@@ -92,7 +138,7 @@ export class History {
     };
     const last=this.done.at(-1);
     if(last?.group===group){
-      const {added,removed}=last.edit;
+      const {added,removed}=this.snapshot(last);
       const before=new Set(removed);
       // Проход по просвету буквы не должен ни менять документ, ни лишать Redo.
       // Два быстрых прохода могут также полностью стереть один и тот же объект.
@@ -101,7 +147,7 @@ export class History {
       }
     }
     const update=(entry:Entry)=>{
-      const old=entry.edit;
+      const old=this.snapshot(entry);
       if(!old.added.some(o=>replace(o)!==o)&&!old.removed.some(o=>replace(o)!==o))return;
       const remap=(objects:readonly Obj[])=>objects.map(replace).filter(o=>o!==null);
       const edit={added:remap(old.added),removed:remap(old.removed)};
@@ -127,9 +173,10 @@ export class History {
     const entry = this.done.at(-1);
     if (entry?.group !== group) return;
     this.done.pop(); this.state = entry.before;
-    this.memory.release(entry.edit);
+    const edit = this.snapshot(entry);
+    this.memory.release(edit);
     this.undone = entry.redoBefore ?? [];
-    this.doc.apply(entry.edit.removed, entry.edit.added);
+    this.doc.apply(edit.removed, edit.added);
   }
 
   undo(): boolean {
@@ -137,7 +184,7 @@ export class History {
     if (pending) this.endGroup(pending);
     const entry = this.done.pop();
     if (!entry) return false;
-    const { edit } = entry;
+    const edit = this.snapshot(entry);
     this.state = entry.before;
     this.undone.push(entry);
     this.doc.apply(edit.removed, edit.added);
@@ -147,7 +194,7 @@ export class History {
   redo(): boolean {
     const entry = this.undone.pop();
     if (!entry) return false;
-    const { edit } = entry;
+    const edit = this.snapshot(entry);
     this.state = entry.after;
     this.done.push(entry);
     this.doc.apply(edit.added, edit.removed);

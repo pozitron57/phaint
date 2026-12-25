@@ -109,7 +109,7 @@ export class App {
     this.palette = new Palette(this);
     this.toolbar = new Toolbar(this);
     this.history.onTrim = oversized => {
-      this.toolbar.update();
+      this.toolbar.updateHistory();
       if(oversized)this.hud.toast(t('tool.historyTooLarge'));
     };
     this.uiRoot.append(this.toolbar.el, this.panels.brush.el, this.panels.background.el, this.palette.el);
@@ -120,7 +120,7 @@ export class App {
       this.recentArrow=undefined;
       if(change.reset)this.curveAxesId=undefined;
       this.imageText.documentChanged();
-      this.toolbar.update();
+      this.toolbar.updateHistory();
       if(this.tool instanceof SelectTool)this.tool.changed(change);
       if(this.tool instanceof ShapeTool)this.tool.changed(change);
     });
