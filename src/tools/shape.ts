@@ -1,5 +1,5 @@
 // Фигуры: параметры остаются редактируемыми после фиксации и открытия SVG.
-// Парабола задаётся двумя жестами: концы, затем точка изгиба; Esc отменяет оба этапа.
+// Парабола задаётся концами и точкой изгиба. С Shift рисуем из вершины за один жест.
 import { t } from '../core/language.ts';
 import type { App } from '../app.ts';
 import { arrowHeadStyle, inkDash, rebuildShape, shapeData, shapePoints, withShapeBounds, type ShapeKind, type ShapeData } from '../core/shapes.ts';
@@ -113,7 +113,7 @@ export class ShapeTool implements Tool {
     if(!this.start)return;
     this.readModifiers(s);
     if(s.released)this.clearMotion();
-    else if(usesCellTargets(this.id)||this.id==='coordinates'||this.shape.pv)this.trackMotion(s);
+    else if(usesCellTargets(this.id)||this.id==='coordinates'||(this.id==='parabola'&&this.stage===0)||this.shape.pv)this.trackMotion(s);
     this.tip=this.app.view.toWorld(s.x,s.y);this.update();
   }
   /** Считаем смещение от последнего заметного движения в экранных пикселях.
@@ -180,7 +180,10 @@ export class ShapeTool implements Tool {
       s.period=this.app.settings.sine.period;s.amplitude=this.app.settings.sine.amplitude;
       s.cycles=Math.min(1000,Math.abs(dx)/s.period);s.frame.a=dx<0?-1:1;
     } else if(this.id==='parabola'){
-      s.length=dx;s.height=this.ctrl?0:dy;s.bend=-Math.hypot(s.length,s.height)*.3;
+      const end=snap?snapPoint(this.tip,this.app.settings.grid.step):this.tip;
+      s.length=end.x-this.origin!.x;s.height=end.y-this.origin!.y;
+      // При bend = −height/4 в shapePoints остаётся y = height·t² с горизонтальной касательной в начале.
+      s.bend=this.ctrl?-s.height/4:-Math.hypot(s.length,s.height)*.3;
     } else if(this.id==='hyperbola'||this.id==='adiabat'){
       if(this.id==='adiabat')s.gamma=this.app.settings.hyperbola.gamma;
       if(s.pv){
@@ -222,13 +225,23 @@ export class ShapeTool implements Tool {
   end():void {
     if(this.curveOriginal){this.app.history.endGroup(this.curveGroup);this.curveOriginal=null;this.app.renderer.busy=false;this.app.renderer.invalidateLive();return;}
     if(!this.start)return;
-    if(this.id==='parabola'&&this.stage===0){this.parabolaEnd={x:this.shape.length,y:this.shape.height};this.stage=1;this.app.renderer.busy=false;this.app.hud.toast(`${t('tool.parabolaDragToSetCurvature')}${this.app.actions.hint('gesture.parabola')?' · '+this.app.actions.hint('gesture.parabola')+t('tool.toLevelEndpoints'):''}`);return;}
+    // При потере контакта нет pointerup. Привязываем конец до перехода к изгибу параболы.
+    if(this.snapTimer!==undefined){this.clearMotion();this.update();}
+    if(this.id==='parabola'&&this.stage===0){
+      const {length,height}=this.shape;
+      if(!length&&!height){this.cancel();return;}
+      if(!this.ctrl){
+        this.parabolaEnd={x:length,y:height};this.stage=1;
+        this.app.renderer.busy=false;
+        const hint=this.app.actions.hint('gesture.parabola');
+        this.app.hud.toast(t('tool.parabolaDragToSetCurvature')+(hint?' · '+hint+t('tool.toLevelEndpoints'):''));
+        return;
+      }
+    }
     this.finishPending();
   }
   finishPending():void {
     if(!this.start)return;
-    // Быстрый отрыв, потеря захвата и смена инструмента фиксируют точную геометрию без ожидания.
-    if(this.snapTimer!==undefined){this.clearMotion();this.update();}
     if((this.id==='rectangle'||this.id==='ellipse')&&(!this.shape.length||!this.shape.height)){this.cancel();return;}
     if(this.shape.pv&&Math.abs(this.shape.pv.end/this.shape.pv.start-1)<1e-9){this.cancel();return;}
     const {doc,history}=this.app,o=this.object(doc.nextId(),doc.topZ());history.commit({added:[o],removed:[]});this.cancel();this.lastId=o.id;

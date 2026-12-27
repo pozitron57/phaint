@@ -1,4 +1,4 @@
-// Кривые: фиксированное начало на сетке и свободная остальная геометрия. Подсказки инструмента.
+// Привязка начала кривых и второго конца параболы. Подсказки инструмента.
 const {app,test}=window.__phaint;
 const assert=(v,m)=>{if(!v)throw new Error(m);},near=(a,b)=>Math.abs(a-b)<.002;
 const up=code=>window.dispatchEvent(new KeyboardEvent('keyup',{code,bubbles:true}));
@@ -18,29 +18,37 @@ for(const id of ['sine','parabola','hyperbola','adiabat'])for(const defaultOn of
   pointer('pointermove',293,337);o=preview();
   const before=JSON.stringify(o.shape);
   if(alt)up('AltLeft');else test.key('AltLeft');
-  const toggled=preview();assert(near(toggled.ox,ox)&&near(toggled.oy,oy)&&JSON.stringify(toggled.shape)===before,`${id}: поздний Alt не меняет кривую`);
-  if(!alt)up('AltLeft');
+  const toggled=preview();assert(near(toggled.ox,ox)&&near(toggled.oy,oy)&&JSON.stringify(toggled.shape)===before,`${id}: поздний Alt не меняет кривую в движении`);
   assert(near(end(o).x,293),`${id}: длина до пера не округляется к сетке`);
-  if(id==='parabola')assert(near(end(o).y,337),'конец параболы свободен по обеим осям');
+  if(id==='parabola')assert(near(end(o).y,337),'конец параболы следует за пером по обеим осям');
   if(id==='hyperbola'||id==='adiabat')assert(near(end(o).y,oy+293-ox),'масштаб обеих осей равен свободному смещению');
   pointer('pointerup',293,337);
+  if(!alt)up('AltLeft');
   if(id==='parabola'){
-    const mid=(ox+293)/2;pointer('pointerdown',mid,189);pointer('pointermove',mid,181);
+    // Между касанием и отрывом Alt переключили один раз.
+    const x=anchored?293:288,y=anchored?337:336,mid=(ox+x)/2,tip=end(preview());
+    assert(app.tool.pending&&near(tip.x,x)&&near(tip.y,y),'конец учитывает Alt при отрыве');
+    pointer('pointerdown',mid,189);pointer('pointermove',mid,181);
     o=preview();assert(near(o.ox+o.pts[48*3],mid)&&near(o.oy+o.pts[48*3+1],181),'точка изгиба остаётся под пером, не на узле');
-    assert(near(end(o).x,293)&&near(end(o).y,337),'изгиб не двигает конец');pointer('pointerup',mid,181);
+    pointer('pointerup',mid,181);o=[...app.doc.values()].at(-1);
+    assert(near(end(o).x,x)&&near(end(o).y,y),'изгиб не двигает конец');
   }
   const saved=[...app.doc.values()].at(-1);assert(near(saved.ox,ox)&&near(saved.oy,oy),`${id}: начало сохраняется после отрыва`);cases++;
 }
-// Shift у параболы выравнивает концы относительно уже привязанного начала.
+// Парабола из вершины подчиняется той же привязке.
 app.settings.snapToGrid=true;app.selectTool('parabola',false);
-pointer('pointerdown',397,395);pointer('pointermove',541,446,{shiftKey:true});pointer('pointerup',541,446,{shiftKey:true});
-pointer('pointerdown',474.5,301);pointer('pointerup',474.5,301);
-let o=[...app.doc.values()].at(-1);assert(near(o.ox,408)&&near(o.oy,384)&&near(end(o).x,541)&&near(end(o).y,384),'Shift сохраняет горизонтальные концы со свободной длиной');
+for(const altKey of [false,true]){
+  const mods={shiftKey:true,altKey};
+  pointer('pointerdown',397,395,mods);pointer('pointermove',541,446,mods);pointer('pointerup',541,446,mods);
+  const o=[...app.doc.values()].at(-1);
+  assert(!app.tool.pending&&near(o.ox,altKey?397:408)&&near(o.oy,altKey?395:384),'Alt управляет привязкой вершины');
+  assert(near(end(o).x,altKey?541:552)&&near(end(o).y,altKey?446:456)&&near(o.shape.bend,-o.shape.height/4),'конец определяет изгиб с учётом привязки');
+}
 // Привязка использует координаты холста после масштаба и поворота вида.
 app.view.restore({x:400,y:300,scale:1.7,rotSteps:1});app.selectTool('hyperbola',false);
 const a=app.view.toScreen(133,251),b=app.view.toScreen(293,337);
 pointer('pointerdown',a.x,a.y);pointer('pointermove',b.x,b.y);pointer('pointerup',b.x,b.y);
-o=[...app.doc.values()].at(-1);assert(near(o.ox,144)&&near(o.oy,240)&&near(end(o).x,293),'узлы остаются в системе координат холста');
+const o=[...app.doc.values()].at(-1);assert(near(o.ox,144)&&near(o.oy,240)&&near(end(o).x,293),'узлы остаются в системе координат холста');
 // Подсказки берут собственные настройки каждого инструмента, а не предыдущего.
 app.doc.replace([]);app.history.clear();app.view.reset();app.actions.run('view.grid');
 app.setStylePerTool(true);

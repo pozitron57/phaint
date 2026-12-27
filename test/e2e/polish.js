@@ -1,4 +1,4 @@
-// Настройки головок/штрихов, горизонтальные концы параболы и видимый отклик SVG-ластика.
+// Настройки головок/штрихов, режимы параболы и видимый отклик SVG-ластика.
 const {app,test}=window.__phaint;
 // Геометрия прежних сценариев — без автоматической привязки; оба режима проверяет grid-crop.
 app.settings.snapToGrid=false;
@@ -29,11 +29,18 @@ const saved=await app.files.worker.run('native',await app.files.worker.run('svg'
 await test.shot('settings');app.closePanels();tool('arrow');await drag([450,500],[490,500]);await test.shot('heads');
 
 await reset();tool('parabola');
-pointer('pointerdown',300,400);pointer('pointermove',700,480);test.key('ShiftLeft');pointer('pointerup',700,480);keyup('ShiftLeft');
-assert(app.tool.shape.height===0,'горизонтальные концы сохраняются после первого отрыва и отпускания Shift');
-await drag([500,200],[500,170]);assert(last().shape.height===0&&Math.abs(last().pts.at(-2))<.001,'парабола с горизонтальными концами');
-await drag([760,430],[1100,500]);pointer('pointerdown',930,250);test.key('ShiftLeft');pointer('pointermove',930,200);pointer('pointerup',930,200);keyup('ShiftLeft');
-assert(last().shape.height===0,'Shift выравнивает концы и на втором этапе');await test.shot('parabolas');
+pointer('pointerdown',160,180);pointer('pointermove',430,420);test.key('ShiftLeft');
+assert(app.tool.shape.bend===-60,'Shift меняет дугу без движения пера');
+pointer('pointerup',430,420);keyup('ShiftLeft');
+assert(!app.tool.pending&&app.doc.size===1&&last().pts[48*3+1]===60,'из вершины вправо за один жест, в середине четверть высоты');
+app.undo();assert(!app.doc.size,'парабола из вершины отменяется одним шагом');app.redo();
+await drag([760,420],[490,180],{shiftKey:true});
+assert(last().shape.length===-270&&last().pts[48*3+1]===-60,'из вершины влево и вверх');
+test.key('ShiftLeft');pointer('pointerdown',820,420);pointer('pointermove',1090,500);keyup('ShiftLeft');pointer('pointerup',1090,500);
+assert(app.tool.pending&&app.doc.size===2,'отпускание Shift до отрыва возвращает обычную параболу');
+await drag([955,250],[955,180],{shiftKey:true});
+assert(last().shape.height===0&&last().pts.at(-2)===0,'Shift выравнивает концы на втором этапе');
+app.hud.clearToast();await test.shot('parabolas');
 
 // Один большой контур: следующий отсчёт пера не должен отменять видимое обновление.
 const path=[];for(let y=100;y<720;y+=20)for(let x=80;x<1140;x+=20)path.push(`M${x} ${y}h8v8h-8Z`);

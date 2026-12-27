@@ -1,4 +1,4 @@
-// При движении от середины клетки линия не перескакивает на соседние ряды сетки.
+// До паузы или отрыва движущаяся точка фигуры следует за пером.
 const {app,test}=window.__phaint;
 const assert=(ok,message)=>{if(!ok)throw new Error(message);};
 const down=(x,y)=>test.pointer('pointerdown',x,y,.5);
@@ -52,4 +52,21 @@ assert(ends(last(),480,240,600,300),'смена инструмента до па
 app.settings.snapToGrid=false;down(503,247);move(555,247);await test.sleep(230);
 assert(preview().ox===503&&preview().shape.length===52,'выключенная привязка не включается после паузы');
 lift(555,247);await test.idle();
+
+app.settings.snapToGrid=true;test.key('KeyP');
+const before=app.history.state;
+down(162,399);move(168,402);lift(168,402);
+assert(!app.tool.pending&&app.history.state===before,'возврат в узел начала не оставляет точку или ожидающий изгиб');
+down(162,399);move(392,531);
+assert(ends(preview(),160,400,392,531),'до паузы двигается только конец параболы');
+await test.sleep(230);
+assert(ends(preview(),160,400,400,520),'после паузы конец параболы в узле');
+test.key('AltLeft');
+assert(ends(preview(),160,400,392,531),'Alt освобождает конец без движения пера');
+window.dispatchEvent(new KeyboardEvent('keyup',{code:'AltLeft',bubbles:true}));
+assert(ends(preview(),160,400,400,520),'отпускание Alt возвращает привязку');
+move(474,549);test.pointer('pointermove',700,560,0,'pen',{buttons:0});
+assert(app.tool.pending&&ends(preview(),160,400,480,560),'при потере контакта конец привязывается до перехода к изгибу');
+down(320,391);lift(320,391);
+assert(ends(last(),160,400,480,560),'после задания изгиба оба конца остаются в узлах');
 return {ok:true};

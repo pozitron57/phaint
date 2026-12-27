@@ -277,7 +277,9 @@ export class App {
     this.palette.hide();this.panels.brush.sync();this.toolbar.update();this.updateCursor();
     const hint=(action:string,text:string)=>this.actions.hint(action)?` · ${this.actions.hint(action)} — ${text}`:'';
     const snap=hint('gesture.grid',this.settings.snapToGrid?t('tool.noSnapping'):t('tool.grid'));
-    const names:Record<string,string>={pen:t('action.tool.pen'),fountain:t('action.tool.fountain'),line:`${t('action.tool.line')}${snap}`,arrow:`${this.settings.arrow.both?t('action.tool.arrowBoth'):t('action.tool.arrow')}${snap}`,coordinates:`${t('tool.axesHint')}${snap}`,ellipse:`${t('tool.circle')}${hint('gesture.ellipse',t('tool.ellipse'))}${snap}`,sine:`${t('action.tool.sine')}${snap}`,parabola:`${t('tool.parabolaSetTheEndpoints')}${snap}`,hyperbola:`${t('tool.hyperbolaHint')}${snap}`,adiabat:`${t('tool.adiabatHint')}${hint('ui.brush','γ')}${snap}`,marker:`${t('action.tool.marker')}${hint('gesture.marker',t('tool.straightLine'))}`,eraser:t('action.tool.eraser'),select:t('tool.selectionHint')};
+    const names:Record<string,string>={pen:t('action.tool.pen'),fountain:t('action.tool.fountain'),line:`${t('action.tool.line')}${snap}`,arrow:`${this.settings.arrow.both?t('action.tool.arrowBoth'):t('action.tool.arrow')}${snap}`,coordinates:`${t('tool.axesHint')}${snap}`,ellipse:`${t('tool.circle')}${hint('gesture.ellipse',t('tool.ellipse'))}${snap}`,sine:`${t('action.tool.sine')}${snap}`,
+      parabola:`${t('tool.parabolaSetTheEndpoints')}${hint('gesture.parabola',t('tool.parabolaFromVertex'))}${snap}`,
+      hyperbola:`${t('tool.hyperbolaHint')}${snap}`,adiabat:`${t('tool.adiabatHint')}${hint('ui.brush','γ')}${snap}`,marker:`${t('action.tool.marker')}${hint('gesture.marker',t('tool.straightLine'))}`,eraser:t('action.tool.eraser'),select:t('tool.selectionHint')};
     names.space=t('tool.spaceHint');
     if(this.selection?.dragMode==='box')names.select=t('action.tool.selectBox');
     names.rectangle=t('action.tool.rectangle')+hint('gesture.square',t('tool.square'))+snap;

@@ -30,7 +30,7 @@ Click **Gestures** for the current tool or pick another tool from the list. Clic
 
 ## Tools
 
-With snapping enabled, the first point snaps immediately. In **L, A, O, R, C**, the other end follows the pen and snaps when you pause for 0.2 seconds or lift the pen. For sine waves, parabolas and free curves drawn with **H** or **Shift+H**, only the first point snaps to the grid.
+With snapping enabled, the first point snaps immediately. In **L, A, O, R, C, P**, the other end follows the pen and snaps when you pause for 0.2 seconds or lift the pen. For sine waves and free curves drawn with **H** or **Shift+H**, only the first point snaps to the grid.
 
 ### Selection — X
 
@@ -123,7 +123,11 @@ Drag horizontally to the end of the section you want to draw. Press **B** to set
 
 ### Parabola — P
 
-Drag from one endpoint of the arc to the other and lift the pen. Touch down again to set the bend, then lift. Hold **Shift** at either stage to keep the endpoints level. Press **Esc** between gestures to cancel the arc. To adjust the bend later, use **X** and drag the orange square.
+To draw the path of an object launched horizontally, hold **Shift** and drag from the vertex to the landing point. Lift the pen to finish the arc.
+
+To set the bend yourself, drag between the endpoints and lift the pen without holding **Shift**. Drag again to set the bend. Hold **Shift** during this second gesture to level the endpoints. Press **Esc** between gestures to cancel the arc.
+
+In both modes, the endpoints snap to grid intersections. Hold **Option** after touching down to toggle snapping for just the second endpoint. To adjust the bend later, use **X** and drag the orange square.
 
 ### Hyperbola (isotherm) — H
 

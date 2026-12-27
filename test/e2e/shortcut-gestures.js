@@ -26,8 +26,11 @@ pointer('pointerup',333,299,{altKey:true});line=last();assert(near(line.ox,133)&
 await reset();app.settings.snapToGrid=false;tool('marker');pointer('pointerdown',200,250);pointer('pointermove',250,320);pointer('pointermove',400,250);
 test.key('AltLeft');pointer('pointerup',400,250);up('AltLeft');assert(last().marker&&last().pts.length===6&&near(last().pts[4],0),'новый модификатор выпрямляет маркер');
 await test.pen([[200,350,.5],[250,420,.5],[400,350,.5]],2);assert(last().pts.length>6,'свободный маркер сохраняет траекторию');
-// Парабола: новый модификатор работает и во втором жесте.
-await reset();tool('parabola');await drag([200,350],[500,410]);
+// Парабола: переназначенные жесты геометрии и сетки независимы.
+await reset();tool('parabola');await drag([200,350],[500,410],{altKey:true});
+assert(!app.tool.pending&&near(last().shape.bend,-15),'новый Alt строит параболу из вершины');
+await drag([200,350],[500,410],{shiftKey:true});
+assert(app.tool.pending&&near(app.tool.shape.length,312),'новый Shift привязывает оба конца и оставляет второй жест');
 await drag([350,280],[350,220],{altKey:true});assert(near(last().shape.height,0),'новый модификатор выравнивает концы параболы');
 // Группа выделяется новым Cmd; прежний Shift не добавляет объект.
 await reset();tool('ellipse');await drag([300,300],[350,300]);const first=last();await drag([550,300],[600,300]);const second=last();
