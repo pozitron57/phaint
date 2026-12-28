@@ -110,7 +110,7 @@ test('перенос профиля пера сохраняет раскрыти
   assert.equal(s.version, 18);
   assert.deepEqual(penRange(nib), {min: 2.418624, max: 9.984576});
   assert.ok(Math.abs(thinRatio(nib) - .289/1.632) < 1e-9);
-  assert.equal(nib.curve, Math.log(1.2)/Math.log(3));
+  assert.ok(nib.curve > 0 && nib.curve < PEN_CURVE_LIMIT);
   for (const [p, response] of [[.1, 0], [.5, .5**1.2], [.9, 1]]) {
     const expected = old.width * (1 + old.pressure*(2*response - 1));
     const b = new StrokeBuilder(nib, identity, 1, 0, 0);

@@ -1,7 +1,7 @@
 // Касание, короткие движения, огибающая круглой кисти и совпадение штриха до и после отрыва.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PEN_CURVE_LIMIT, penRange, penWidth, setPenRange, type PenSettings } from '../src/core/brush.ts';
+import { PEN_CURVE_LIMIT, penRange, penWidth, setPenRange, smoothPenPressure, type PenSettings } from '../src/core/brush.ts';
 import { discLoop, penOutline } from '../src/core/outline.ts';
 import { StrokeBuilder } from '../src/core/stroke-builder.ts';
 
@@ -34,6 +34,22 @@ test('один отсчёт сильного или слабого нажима 
     assert.equal(live.at(-1), Math.fround(1.54));
     b.releaseAt(40, 0);
     assert.deepEqual(b.finish(), live);
+  }
+});
+
+test('мелкие колебания нажима сглажены и у краёв, быстрый выход на границу не даёт скачка', () => {
+  for (const p of [.12, .5, .88]) {
+    for (const delta of [-.01, .01]) {
+      assert.ok(Math.abs(smoothPenPressure(p, p+delta) - (p+delta/2)) < 1e-12);
+    }
+  }
+  for (const previous of [.1, .2, .5, .8, .9]) {
+    let last = smoothPenPressure(previous, .1);
+    for (let i = 11; i <= 90; i++) {
+      const current = smoothPenPressure(previous, i/100);
+      assert.ok(current > last && current - last <= .015 + 1e-12);
+      last = current;
+    }
   }
 });
 
@@ -171,8 +187,8 @@ test('при спаде нажима сохраняются поворот пр�
   assert.deepEqual(b.finish(), Float32Array.of(...live, 16, 6, b.tipWidth));
 
   const thin = new StrokeBuilder(settings, identity, 1, 0, 0);
-  thin.add(0, 0, .8, 0);
-  thin.add(8, 0, .2, 16);
+  thin.add(0, 0, .6, 0);
+  thin.add(8, 0, .4, 16);
   thin.add(16, 0, .5, 32); // Сглаженный нажим держится на 0,5.
   thin.releaseAt(16, 0);
   const pts = thin.finish()!;

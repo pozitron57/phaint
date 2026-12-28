@@ -109,8 +109,11 @@ export function mergeSettings(raw:unknown):Settings {
   base.pen.speed=Math.max(0,Math.min(1,base.pen.speed));
   base.fountain.contrast=Math.max(0,Math.min(1,base.fountain.contrast));
   base.fountain.slant=Math.max(-45,Math.min(45,base.fountain.slant));
-  // Раньше у пера был постоянный показатель 1,2 независимо от жёсткости ручки.
-  if(version<17 && (profile?.fountain || version<15 && profile?.pen))base.fountain.curve=Math.log(1.2)/Math.log(3);
+  // До v17 жёсткости у пера не было. Сохраняем толщину при половине нажима
+  // для прежней степени 1,2 на шкале от линейной до кубической кривой.
+  if(version<17 && (profile?.fountain || version<15 && profile?.pen)){
+    base.fountain.curve=PEN_CURVE_LIMIT*(.5-.5**1.2)/(.5-.5**3);
+  }
   for(const brush of [base.pen,base.fountain]){
     brush.smoothing=Math.max(0,Math.min(1,brush.smoothing));
     brush.pressure=Math.max(0,Math.min(1,brush.pressure));

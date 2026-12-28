@@ -51,6 +51,7 @@ export const parameters={
   'panel.nibRight':['degrees'],
   'panel.ofBroad':['percent'],
   'panel.straightStroke':['key'],
+  'panel.widthAtHalf':['width'],
   'pdf.openProgress':['page','total'],
   'settings.addShortcutFor':['action'],
   'settings.changeShortcut':['action','shortcut'],

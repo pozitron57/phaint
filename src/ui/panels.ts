@@ -1,13 +1,13 @@
 // Выдвижные панели настроек рядом с панелью инструментов: «Кисть» и «Фон и сетка».
 // Панель не закрывается при рисовании: можно крутить ползунок и сразу пробовать штрих.
 import { t, type LabelKey } from '../core/language.ts';
-import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_PREDICTION, PEN_CURVE_LIMIT, NIB_MIN_RATIO, thinRatio, setThinRatio } from '../core/brush.ts';
+import { DEFAULT_PEN, DEFAULT_FOUNTAIN, DEFAULT_PREDICTION, PEN_CURVE_LIMIT, NIB_MIN_RATIO, penRange, penWidth, thinRatio, setThinRatio, type WritingSettings } from '../core/brush.ts';
 import type { App } from '../app.ts';
 import { isMarker } from '../core/types.ts';
 import { rebuildShape, DEFAULT_GAMMA, MIN_GAMMA, MAX_GAMMA } from '../core/shapes.ts';
 import { h, icon } from './dom.ts';
 import { writingSamples } from './writing-sample.ts';
-import { penRangeControl } from './pen-range.ts';
+import { penRangeControl, widthLabel } from './pen-range.ts';
 import { selectionWidth } from './selection-width.ts';
 
 export class Panel {
@@ -78,25 +78,45 @@ export class Panel {
       this.attribute(input,'aria-label',label);
       row.append(h('div',{class:'scale-labels'},h('span',null,this.label(ends[0])),h('span',null,this.label(ends[1]))));
     }
+    const updateValue = (): void => {
+      value.textContent = text(get());
+      if(ends)input.setAttribute('aria-valuetext',value.textContent);
+    };
     const sync = (): void => {
       input.value = String(get());
-      value.textContent = text(get());
+      updateValue();
       input.disabled=disabled();row.classList.toggle('disabled',input.disabled);
     };
     input.addEventListener('input', () => {
       if(input.disabled)return;
       set(Number(input.value));
-      value.textContent = text(get());
+      updateValue();
     });
-    let pointer=-1;
+    const radius=8;
+    let pointer=-1,offset=0;
     const apply=(e:PointerEvent):void=>{
       if(input.disabled)return;
-      const r=input.getBoundingClientRect(),t=Math.max(0,Math.min(1,(e.clientX-r.left-8)/(r.width-16)));
+      const r=input.getBoundingClientRect(),t=Math.max(0,Math.min(1,(e.clientX-offset-r.left-radius)/(r.width-2*radius)));
       const v=Math.max(min,Math.min(max,min+Math.round(t*(max-min)/step)*step));
       input.value=String(v);input.dispatchEvent(new Event('input',{bubbles:true}));
     };
     const stop=():void=>{if(pointer<0)return;const id=pointer;pointer=-1;try{input.releasePointerCapture(id);}catch{}input.dispatchEvent(new Event('change',{bubbles:true}));input.blur();};
-    input.addEventListener('pointerdown',e=>{if(e.button!==0||input.disabled)return;e.preventDefault();pointer=e.pointerId;input.dispatchEvent(new Event('editstart',{bubbles:true}));try{input.setPointerCapture(pointer);}catch{}apply(e);});
+    input.addEventListener('pointerdown',e=>{
+      if(e.button!==0||input.disabled||pointer!==-1)return;
+      e.preventDefault();
+      pointer=e.pointerId;
+      input.dispatchEvent(new Event('editstart',{bubbles:true}));
+      try{input.setPointerCapture(pointer);}catch{}
+      offset=0;
+      if(ends){
+        // Жёсткость часто поправляют на пару шагов. Сохраняем место захвата
+        // кружка, а при касании самой шкалы сразу переходим в выбранную точку.
+        const r=input.getBoundingClientRect();
+        const center=r.left+radius+(r.width-2*radius)*(input.valueAsNumber-min)/(max-min);
+        if(Math.abs(e.clientX-center)<=radius){offset=e.clientX-center;return;}
+      }
+      apply(e);
+    });
     window.addEventListener('pointermove',e=>{if(e.pointerId===pointer){e.preventDefault();apply(e);}});
     window.addEventListener('pointerup',e=>{if(e.pointerId===pointer)stop();});
     window.addEventListener('pointercancel',e=>{if(e.pointerId===pointer)stop();});
@@ -180,6 +200,8 @@ export class Panel {
 }
 
 const percent = (v: number): string => `${Math.round(v * 100)} %`;
+const widthAtHalf = (brush: WritingSettings): string =>
+  t('panel.widthAtHalf',{width:widthLabel(penWidth(penRange(brush),brush.curve,.5))});
 
 export function brushPanel(app:App):Panel {
   // Закрытая панель отслеживает исходную толщину выделения. Остальные
@@ -221,7 +243,7 @@ export function brushPanel(app:App):Panel {
   p.section('action.tool.pen',isPen,()=>{
     const pen=app.settings.pen, fixed=()=>pen.pressure===0;
     p.control(penRangeControl(()=>pen,changed),isPen);
-    p.slider('panel.penHardness',-PEN_CURVE_LIMIT,PEN_CURVE_LIMIT,.02,()=>pen.curve,v=>{pen.curve=v;changed();},()=>'',fixed,['panel.soft','panel.hard']);
+    p.slider('panel.penHardness',-PEN_CURVE_LIMIT,PEN_CURVE_LIMIT,.02,()=>pen.curve,v=>{pen.curve=v;changed();},()=>widthAtHalf(pen),fixed,['panel.soft','panel.hard']);
     p.control(writingSamples(()=>pen,()=>app.ink),isPen);
     p.slider('panel.smoothing',0,1,.01,()=>pen.smoothing,v=>{pen.smoothing=v;changed();},percent);
     p.slider('panel.endTaper',0,1,.01,()=>pen.taper,v=>{pen.taper=v;changed();},percent,fixed);
@@ -239,7 +261,7 @@ export function brushPanel(app:App):Panel {
     p.control(penRangeControl(()=>nib,changed),isFountain);
     p.slider('panel.thinStroke',Math.ceil(NIB_MIN_RATIO*100)/100,1,.01,()=>thinRatio(nib),v=>{setThinRatio(nib,v);changed();},
       v=>t('panel.ofBroad',{percent:percent(v)}));
-    p.slider('panel.nibHardness',-PEN_CURVE_LIMIT,PEN_CURVE_LIMIT,.02,()=>nib.curve,v=>{nib.curve=v;changed();},()=>'',
+    p.slider('panel.nibHardness',-PEN_CURVE_LIMIT,PEN_CURVE_LIMIT,.02,()=>nib.curve,v=>{nib.curve=v;changed();},()=>widthAtHalf(nib),
       ()=>nib.pressure===0,['panel.softNib','panel.hardNib']);
     // Угол отсчитывается от вертикали вниз. На шкале положительное направление — вправо.
     p.slider('panel.nibSlant',-45,45,1,()=>-nib.slant,v=>{nib.slant=-v;changed();},

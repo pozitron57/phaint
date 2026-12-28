@@ -633,6 +633,7 @@
     "panel.mediumPressure": "Средний нажим",
     "panel.strongPressure": "Сильный нажим",
     "panel.penHardness": "Жёсткость ручки",
+    "panel.widthAtHalf": "{width} при 50 %",
     "panel.soft": "Мягкая",
     "panel.hard": "Жёсткая",
     "panel.purple": "Фиолетовый",

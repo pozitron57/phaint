@@ -109,20 +109,21 @@ function contactPressure(p: number): number {
   return p;
 }
 
-/** На последних 10 % с каждой стороны плавно убираем отставание от нажима.
- * Даже одного отсчёта достаточно для минимальной или максимальной толщины. */
+/** Усредняем мелкие колебания и возле границ. При быстром движении к границе
+ * отставание не превышает половины оставшегося расстояния до неё. */
 export function smoothPenPressure(previous: number, pressure: number): number {
   const p = contactPressure(pressure);
-  const edge = Math.min(p - LIGHT, FIRM - p);
-  return p + (previous - p) * .5 * Math.min(1, edge / .1);
+  const delta = contactPressure(previous) - p;
+  return p + .5 * Math.max(p - FIRM, Math.min(p - LIGHT, delta));
 }
 
 /** Скорость в экранных пикселях в секунду уменьшает только прибавку к минимуму. */
 export function penWidth(range: PenRange, curve: number, pressure: number, speedEffect = 0, speed = 0): number {
   const p = (contactPressure(pressure) - LIGHT) / (FIRM - LIGHT);
-  // Зеркальная кривая даёт плавный старт и у самой мягкой ручки.
-  const power = 3 ** Math.abs(curve);
-  const response = curve < 0 ? 1 - (1 - p) ** power : p ** power;
+  // Линейно переходим к кубической кривой или её отражению. Наклон в пределах
+  // рабочего нажима не выше 3, а при половине нажима все шаги ползунка равны.
+  const extreme = curve < 0 ? 1 - (1 - p) ** 3 : p ** 3;
+  const response = p + (extreme - p) * (Math.abs(curve) / PEN_CURVE_LIMIT);
   const factor = 1 - .6 * speedEffect * Math.min(1, Math.max(0, speed / 1500));
   return range.min + (range.max - range.min) * response * factor;
 }

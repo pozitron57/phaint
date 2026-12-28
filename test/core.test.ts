@@ -116,8 +116,8 @@ test('жёсткость D: при любом положении доступн�
   }
   assert.ok(Math.abs(penWidth(range, 0, .3) - 2.805) < 1e-9);
   assert.ok(Math.abs(penWidth(range, 0, .7) - 5.335) < 1e-9);
-  assert.ok(penWidth(range, -PEN_CURVE_LIMIT, .2) > 4.5);
-  assert.ok(penWidth(range, PEN_CURVE_LIMIT, .8) < 3.6);
+  assert.ok(Math.abs(penWidth(range, -PEN_CURVE_LIMIT, .2) - 3.21) < .001);
+  assert.ok(Math.abs(penWidth(range, PEN_CURVE_LIMIT, .8) - 4.93) < .001);
   for (const dir of [-1, 1]) {
     const s = mergeSettings({version:18,pen:{curve:3*dir},fountain:{curve:3*dir}});
     assert.equal(s.pen.curve, PEN_CURVE_LIMIT*dir);
@@ -126,12 +126,27 @@ test('жёсткость D: при любом положении доступн�
   }
 });
 
+test('жёсткость D и F: равномерный шаг при среднем нажиме и плавный выход на границы', () => {
+  const range = {min: 0, max: 1};
+  const steps = PEN_CURVE_LIMIT * 50;
+  for (let i = -steps; i <= steps; i++) {
+    const width = (p: number) => penWidth(range, i/50, p);
+    assert.ok(Math.abs(width(.5) - (.5 - .375*i/steps)) < 1e-12);
+    // При любом положении 1 % нажима даёт не больше 3,75 % размаха.
+    for (let j = 10; j < 90; j++) {
+      const delta = width((j+1)/100) - width(j/100);
+      assert.ok(delta > 0 && delta <= .0375);
+      assert.ok(Math.abs(width(j/100) + penWidth(range, -i/50, 1-j/100) - 1) < 1e-12);
+    }
+  }
+});
+
 test('границы толщины ручки: старые настройки, независимость, одинаковые значения и крайние размеры', () => {
   const settings = mergeSettings({version: 15, pen: {width: 4.6, pressure: .8, curve: .7, speed: .6}});
   const p = settings.pen;
   assert.deepEqual(penRange(p), {min: .92, max: 8.28});
   assert.equal(p.curve, .7);
-  assert.ok(Math.abs(penWidth(penRange(p), p.curve, .5) - 2.57) < .001);
+  assert.ok(Math.abs(penWidth(penRange(p), p.curve, .5) - 3.527) < .001);
   assert.deepEqual(penRange(mergeSettings({version: 15, pen: {width: 4, pressure: 1}}).pen), {min: .48, max: 8});
   for (const [min,max] of [[.92, 8.28], [2, 2], [PEN_MIN, PEN_MAX], [.2, .22], [100, 110]]) {
     setPenRange(p, min, max);
@@ -314,7 +329,8 @@ test('прежний флажок и назначение I переходят �
   const pen = {fountain: true, width: 3.15, pressure: .53, curve: .70, taper: .07, speed: .60, color: '#743151'};
   const s = mergeSettings({version: 14, pen, keys});
   assert.equal(s.writingTool, 'fountain');
-  const curve = Math.log(1.2)/Math.log(3);
+  const {curve} = s.fountain;
+  assert.ok(Math.abs(penWidth({min:0, max:1}, curve, .5) - .5**1.2) < 1e-12);
   assert.deepEqual(s.fountain, {...defaultSettings().fountain, width: 3.15, pressure: .53, curve, color: '#743151'});
   assert.equal(s.pen.taper, .07);
   assert.deepEqual(s.keys, {'tool.fountain': ['KeyJ']});

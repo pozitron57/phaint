@@ -13,6 +13,7 @@ const track = section.querySelector('.pen-range'), rail = track.querySelector('.
 const [min, max] = track.querySelectorAll('input[type=range]');
 const [low, high] = section.querySelectorAll('.range-values input');
 const curve = section.querySelector('[aria-label="Жёсткость ручки"]');
+const mediumWidth = () => curve.closest('label').querySelector('.row-label span:last-child').textContent;
 const rows = [...section.querySelectorAll('.pen-sample')];
 const images = () => rows.map(c => c.toDataURL());
 const change = (el, v) => {
@@ -31,10 +32,11 @@ const shot = async name => {
 };
 const center = el => {const r = el.getBoundingClientRect();return r.left+r.width/2;};
 const drag = (from, to, end='pointerup', target=track) => {
-  for (const [type,x] of [['pointerdown',from],['pointermove',to],[end,to]]) {
+  const events = from===to ? [['pointerdown',from],[end,to]] : [['pointerdown',from],['pointermove',to],[end,to]];
+  for (const [type,x] of events) {
     (type === 'pointerdown'?target:window).dispatchEvent(new PointerEvent(type,{
       pointerId:71,pointerType:'pen',button:0,buttons:type===end?0:1,clientX:x,
-      clientY:target.getBoundingClientRect().top+(type==='pointerdown'?10:200),bubbles:true,cancelable:true
+      clientY:target.getBoundingClientRect().top+(type==='pointerdown'||from===to?10:200),bubbles:true,cancelable:true
     }));
   }
 };
@@ -144,20 +146,35 @@ const reset = await app.platform.loadSettings();
 assert(reset.pen.width===3.7 && reset.pen.curve===.82 && !reset.input.predict,'Сброс ручки сохранён в профиле');
 await shot('defaults');
 
-// Один и тот же ход Wacom во всех трёх положениях. На краях нажима — по одному отсчёту.
 edit(low,'1,54'); edit(high,'6,6');
+change(curve,0);
+assert(mediumWidth()==='4,07 при 50 %', 'Показание ручки при среднем нажиме');
+app.changeLanguage('en');
+assert(mediumWidth()==='4.07 at 50%', 'Перевод показания при среднем нажиме');
+app.changeLanguage('ru');
+
+// Захват за край кружка не должен менять жёсткость, пока перо не сдвинулось.
 const slider = curve.getBoundingClientRect(), response = [];
-for (const [i,x] of [slider.left,center(curve),slider.right].entries()) {
+const travel = slider.width-16, grab = center(curve)+6;
+drag(grab, grab, 'pointerup', curve);
+assert(+curve.value===0 && app.settings.pen.curve===0, 'Касание края бегунка сдвинуло жёсткость');
+drag(grab, grab+travel/60, 'pointerup', curve);
+assert(close(+curve.value,.06) && close(app.settings.pen.curve,.06), 'При движении потерялось смещение захвата');
+change(curve,0);
+
+// Один и тот же ход Wacom через каждую четверть шкалы. На краях нажима — по одному отсчёту.
+for (const [i,x] of [slider.left,center(curve)-travel/4,center(curve),center(curve)+travel/4,slider.right].entries()) {
   drag(center(curve), x, 'pointerup', curve);
-  const y = 260 + i*52;
+  const y = 260 + i*26;
   await test.pen([[430,y,.5],[530,y,.5]],1);
   const mid = widths()[0];
+  const expected = 1.54+(6.6-1.54)*(.875-i*.75/4);
+  assert(close(+curve.value,-1.8+i*.9) && close(mid,expected), 'Неравномерный шаг толщины ручки при половине нажима '+[curve.value,mid]);
   await test.pen(Array.from({length:81},(_,j)=>[560+j*5,y,.1+j/100]),1);
   const w = widths();
   assert(close(w[0],1.54) && close(w.at(-1),6.6), 'Ручка не достигла обеих границ при жёсткости '+curve.value);
   response.push([+curve.value,mid]);
 }
-assert(response[0][1]>6.5 && close(response[1][1],4.07) && response[2][1]<1.64, 'Разница отклика при половине нажима');
 await app.flushSettings();
 assert((await app.platform.loadSettings()).pen.curve===1.8, 'Сохранение максимальной жёсткости ручки');
 await test.idle();

@@ -10,6 +10,7 @@ const samples = [...panel.querySelectorAll('.nib-sample')];
 const section = samples[0].closest('fieldset');
 const [low, high] = section.querySelectorAll('.range-values input');
 const [ratio, hardness, slant, smoothing] = section.querySelectorAll('label.row > input');
+const mediumWidth = () => hardness.closest('label').querySelector('.row-label span:last-child').textContent;
 const reset = section.querySelector('button');
 const defaults = () => low.value==='2,2' && high.value==='5,6' && +ratio.value===.2 &&
   +hardness.value===.16 && +slant.value===-20 && +smoothing.value===.51;
@@ -66,6 +67,7 @@ assert(app.settings.fountain.slant===-35 && section.textContent.includes('35° �
   images().every((url,i)=>url!==hard[i]), 'Направление широкого хода вправо');
 app.changeLanguage('en');
 app.chooseColor('#ffffff');
+assert(mediumWidth()==='3 at 50%', 'Перевод толщины широкого хода при среднем нажиме');
 assert(section.textContent.includes('Medium pressure') && section.textContent.includes('35° right') && reset.textContent==='Restore defaults' &&
   samples.every(c=>c.classList.contains('dark-paper')), 'Перевод и видимость белых образцов');
 await shot('white');
@@ -97,11 +99,13 @@ for (const [i,[wide,thin]] of widths.entries()) {
   assert(Math.abs(wide-(2+4*i)) < .001 && Math.abs(thin-wide*.2) < .001, 'Толщина на холсте '+[i,wide,thin]);
 }
 const response = [];
-for (const curve of [-1.8,1.8]) {
+for (const [i,curve] of [-1.8,-.9,0,.9,1.8].entries()) {
   change(hardness,curve);
   const [light,mid,firm] = [.1,.5,.9].map(p=>stroke(p,true));
   assert(Math.abs(light-2)<.001 && Math.abs(firm-10)<.001, 'Перо не достигло обеих границ при жёсткости '+curve);
-  assert(curve<0 ? mid>9.9 : mid<2.1, 'Жёсткость пера слабо влияет на широкий ход при среднем нажиме');
+  const expected = 9-i*1.5;
+  assert(Math.abs(mid-expected)<.001, 'Неравномерный шаг толщины пера при половине нажима '+[curve,mid]);
+  assert(mediumWidth()===expected.toLocaleString('ru')+' при 50 %', 'Показание широкого хода при среднем нажиме');
   assert(Math.abs(stroke(.5,false)-mid*.2)<.001, 'Пропорция тонкого штриха изменилась при смене жёсткости');
   response.push([curve,light,mid,firm]);
 }

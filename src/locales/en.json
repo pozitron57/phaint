@@ -633,6 +633,7 @@
     "panel.mediumPressure": "Medium pressure",
     "panel.strongPressure": "Firm pressure",
     "panel.penHardness": "Pen firmness",
+    "panel.widthAtHalf": "{width} at 50%",
     "panel.soft": "Soft",
     "panel.hard": "Firm",
     "panel.purple": "Purple",
